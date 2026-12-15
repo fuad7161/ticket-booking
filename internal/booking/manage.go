@@ -1,0 +1,415 @@
+package booking
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/jackc/pgx/v5"
+
+	"bookingapp/internal/store"
+)
+
+// CancelInput cancels one booking.
+type CancelInput struct {
+	ProviderID int64
+	BookingID  int64
+	Actor      Actor  // Customer (via the manage link, before the cut-off) or Provider
+	Reason     string // optional; shown to the customer when the provider cancels
+}
+
+// Cancel cancels a confirmed booking, frees its spots and, when the slot
+// becomes empty, frees the provider's time (unless the slot reserves time).
+func (e *Engine) Cancel(ctx context.Context, in CancelInput) (Booking, error) {
+	reason := cleanReason(in.Reason)
+	var out Booking
+	err := e.withBooking(ctx, in.ProviderID, in.BookingID, nil, func(tx pgx.Tx, q *store.Queries, l locked) error {
+		slot := l.slots[l.booking.SlotID]
+		svc, err := q.GetService(ctx, store.GetServiceParams{ID: slot.ServiceID, ProviderID: in.ProviderID})
+		if err != nil {
+			return err
+		}
+		now := e.clock.Now()
+		if err := CheckTransition(Status(l.booking.Status), StatusCancelled, in.Actor.Kind, now,
+			slot.StartTime, minutes(svc.CancelCutoffMinutes)); err != nil {
+			return err
+		}
+		before, err := getBooking(ctx, q, in.ProviderID, in.BookingID)
+		if err != nil {
+			return err
+		}
+		if err := cancelLocked(ctx, q, l.booking, in.Actor, reason, now); err != nil {
+			return err
+		}
+		count, err := q.AddBookedCount(ctx, store.AddBookedCountParams{
+			Delta: -l.booking.Quantity, ID: slot.ID, ProviderID: in.ProviderID,
+		})
+		if err != nil {
+			return err
+		}
+		if err := releaseIfUnused(ctx, q, slot, count); err != nil {
+			return err
+		}
+		if out, err = getBooking(ctx, q, in.ProviderID, in.BookingID); err != nil {
+			return err
+		}
+		if err := audit(ctx, q, in.ProviderID, in.Actor, "booking.cancel", "booking", out.ID, auditState(before), auditState(out)); err != nil {
+			return err
+		}
+		if err := notifyOtherSide(ctx, q, out, in.Actor, "cancelled", reason); err != nil {
+			return err
+		}
+		return e.runHooks(ctx, tx, Event{Kind: EventCancelled, Booking: out, Actor: in.Actor})
+	})
+	return out, err
+}
+
+// RescheduleInput moves a booking to another time of the same service.
+type RescheduleInput struct {
+	ProviderID int64
+	BookingID  int64
+	NewSlotID  int64
+	Actor      Actor
+}
+
+// Reschedule moves a booking in one transaction. Leaving the old time
+// follows the cancel rules (customer cut-off); taking the new time follows
+// the Create rules (open, booking window, spots, provider not busy). The
+// old time is freed before the new one is reserved, so moving within an
+// overlapping range (10:00 → 10:15) works.
+func (e *Engine) Reschedule(ctx context.Context, in RescheduleInput) (Booking, error) {
+	var out Booking
+	err := e.withBooking(ctx, in.ProviderID, in.BookingID, []int64{in.NewSlotID}, func(tx pgx.Tx, q *store.Queries, l locked) error {
+		bk := l.booking
+		if bk.SlotID == in.NewSlotID {
+			return ErrSameSlot
+		}
+		if Status(bk.Status) != StatusConfirmed {
+			return &TransitionError{From: Status(bk.Status), To: StatusConfirmed}
+		}
+		oldSlot, newSlot := l.slots[bk.SlotID], l.slots[in.NewSlotID]
+		if newSlot.ServiceID != oldSlot.ServiceID {
+			return ErrDifferentService
+		}
+		svc, err := q.GetService(ctx, store.GetServiceParams{ID: oldSlot.ServiceID, ProviderID: in.ProviderID})
+		if err != nil {
+			return err
+		}
+		if err := CheckTransition(StatusConfirmed, StatusCancelled, in.Actor.Kind, e.clock.Now(),
+			oldSlot.StartTime, minutes(svc.CancelCutoffMinutes)); err != nil {
+			return err
+		}
+		if err := e.checkBookable(newSlot, svc, in.Actor.Kind); err != nil {
+			return err
+		}
+		if err := checkSpots(newSlot, int(bk.Quantity)); err != nil {
+			return err
+		}
+		before, err := getBooking(ctx, q, in.ProviderID, bk.ID)
+		if err != nil {
+			return err
+		}
+
+		count, err := q.AddBookedCount(ctx, store.AddBookedCountParams{Delta: -bk.Quantity, ID: oldSlot.ID, ProviderID: in.ProviderID})
+		if err != nil {
+			return err
+		}
+		if err := releaseIfUnused(ctx, q, oldSlot, count); err != nil {
+			return err
+		}
+		if err := ReserveSlotTx(ctx, tx, newSlot); err != nil {
+			return err
+		}
+		if _, err := q.AddBookedCount(ctx, store.AddBookedCountParams{Delta: bk.Quantity, ID: newSlot.ID, ProviderID: in.ProviderID}); err != nil {
+			return err
+		}
+		if err := q.MoveBooking(ctx, store.MoveBookingParams{SlotID: newSlot.ID, ID: bk.ID, ProviderID: in.ProviderID}); err != nil {
+			return err
+		}
+
+		if out, err = getBooking(ctx, q, in.ProviderID, bk.ID); err != nil {
+			return err
+		}
+		if err := audit(ctx, q, in.ProviderID, in.Actor, "booking.reschedule", "booking", bk.ID, auditState(before), auditState(out)); err != nil {
+			return err
+		}
+		if err := notifyOtherSide(ctx, q, out, in.Actor, "rescheduled", ""); err != nil {
+			return err
+		}
+		return e.runHooks(ctx, tx, Event{Kind: EventRescheduled, Booking: out, Actor: in.Actor})
+	})
+	return out, err
+}
+
+// CheckIn marks the booking with this code as attended (the code is shown
+// at the venue, or scanned from the ticket QR).
+func (e *Engine) CheckIn(ctx context.Context, providerID int64, code string, by Actor) (Booking, error) {
+	id, err := store.New(e.db).GetBookingIDByCode(ctx, store.GetBookingIDByCodeParams{
+		ProviderID: providerID, Code: NormalizeCode(code),
+	})
+	if err != nil {
+		return Booking{}, notFound(err)
+	}
+	return e.setAttendance(ctx, providerID, id, StatusAttended, by)
+}
+
+// MarkAttended marks a booking as attended (a tap on the Today screen), or
+// corrects a no-show to attended.
+func (e *Engine) MarkAttended(ctx context.Context, providerID, bookingID int64, by Actor) (Booking, error) {
+	return e.setAttendance(ctx, providerID, bookingID, StatusAttended, by)
+}
+
+// MarkNoShow marks a booking as a no-show (only after it started), or
+// corrects an attended booking to no-show.
+func (e *Engine) MarkNoShow(ctx context.Context, providerID, bookingID int64, by Actor) (Booking, error) {
+	return e.setAttendance(ctx, providerID, bookingID, StatusNoShow, by)
+}
+
+func (e *Engine) setAttendance(ctx context.Context, providerID, bookingID int64, to Status, by Actor) (Booking, error) {
+	var out Booking
+	err := e.withBooking(ctx, providerID, bookingID, nil, func(tx pgx.Tx, q *store.Queries, l locked) error {
+		from := Status(l.booking.Status)
+		now := e.clock.Now()
+		if err := CheckTransition(from, to, by.Kind, now, l.slots[l.booking.SlotID].StartTime, 0); err != nil {
+			return err
+		}
+		before, err := getBooking(ctx, q, providerID, bookingID)
+		if err != nil {
+			return err
+		}
+		if err := q.SetBookingStatus(ctx, store.SetBookingStatusParams{
+			Status: string(to), ChangedAt: now, ID: bookingID, ProviderID: providerID,
+		}); err != nil {
+			return err
+		}
+		if out, err = getBooking(ctx, q, providerID, bookingID); err != nil {
+			return err
+		}
+		action := "booking." + string(to)
+		if from != StatusConfirmed {
+			action = "booking.correct"
+		}
+		if err := audit(ctx, q, providerID, by, action, "booking", bookingID, auditState(before), auditState(out)); err != nil {
+			return err
+		}
+		return e.runHooks(ctx, tx, Event{Kind: EventAttendance, Booking: out, Actor: by})
+	})
+	return out, err
+}
+
+// CancelSlotInput cancels a whole time (sick day, event cancelled).
+type CancelSlotInput struct {
+	ProviderID int64
+	SlotID     int64
+	Actor      Actor
+	Reason     string
+}
+
+// CancelSlot cancels a slot that hasn't started and every confirmed booking
+// in it, and returns the cancelled bookings so the provider gets a call
+// list. Each customer's booking page shows the cancellation and the reason.
+func (e *Engine) CancelSlot(ctx context.Context, in CancelSlotInput) ([]Booking, error) {
+	if in.Actor.Kind == ActorCustomer {
+		return nil, ErrNotAllowed
+	}
+	reason := cleanReason(in.Reason)
+	var affected []Booking
+	err := e.inTx(ctx, func(tx pgx.Tx, q *store.Queries) error {
+		slot, err := q.GetSlot(ctx, store.GetSlotParams{ID: in.SlotID, ProviderID: in.ProviderID})
+		if err != nil {
+			return notFound(err)
+		}
+		if err := LockResourceTx(ctx, q, in.ProviderID, slot.ResourceID); err != nil {
+			return err
+		}
+		slots, err := lockSlots(ctx, q, in.ProviderID, slot.ID)
+		if err != nil {
+			return err
+		}
+		slot = slots[slot.ID]
+		now := e.clock.Now()
+		if slot.Status == "cancelled" {
+			return ErrSlotCancelled
+		}
+		if !now.Before(slot.StartTime) {
+			return ErrAlreadyStarted
+		}
+
+		bookings, err := q.LockSlotBookings(ctx, store.LockSlotBookingsParams{ProviderID: in.ProviderID, SlotID: slot.ID})
+		if err != nil {
+			return err
+		}
+		var total int32
+		befores := make([]Booking, 0, len(bookings))
+		for _, bk := range bookings {
+			before, err := getBooking(ctx, q, in.ProviderID, bk.ID)
+			if err != nil {
+				return err
+			}
+			befores = append(befores, before)
+			if err := cancelLocked(ctx, q, bk, in.Actor, reason, now); err != nil {
+				return err
+			}
+			total += bk.Quantity
+		}
+		count := slot.BookedCount
+		if total > 0 {
+			if count, err = q.AddBookedCount(ctx, store.AddBookedCountParams{Delta: -total, ID: slot.ID, ProviderID: in.ProviderID}); err != nil {
+				return err
+			}
+		}
+		if err := q.SetSlotStatus(ctx, store.SetSlotStatusParams{
+			Status: "cancelled", CancelReason: &reason, ID: slot.ID, ProviderID: in.ProviderID,
+		}); err != nil {
+			return err
+		}
+		prevStatus := slot.Status
+		slot.Status = "cancelled"
+		if err := releaseIfUnused(ctx, q, slot, count); err != nil {
+			return err
+		}
+		if err := audit(ctx, q, in.ProviderID, in.Actor, "slot.cancel", "slot", slot.ID,
+			map[string]any{"status": prevStatus},
+			map[string]any{"status": "cancelled", "reason": reason, "bookings_cancelled": len(bookings)}); err != nil {
+			return err
+		}
+
+		for i, bk := range bookings {
+			out, err := getBooking(ctx, q, in.ProviderID, bk.ID)
+			if err != nil {
+				return err
+			}
+			if err := audit(ctx, q, in.ProviderID, in.Actor, "booking.cancel", "booking", bk.ID, auditState(befores[i]), auditState(out)); err != nil {
+				return err
+			}
+			if err := notify(ctx, q, in.ProviderID, recipientCustomer, bk.ID, "cancelled", reason); err != nil {
+				return err
+			}
+			if err := e.runHooks(ctx, tx, Event{Kind: EventCancelled, Booking: out, Actor: in.Actor}); err != nil {
+				return err
+			}
+			affected = append(affected, out)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return affected, nil
+}
+
+// Get returns one of the provider's bookings.
+func (e *Engine) Get(ctx context.Context, providerID, bookingID int64) (Booking, error) {
+	return getBooking(ctx, store.New(e.db), providerID, bookingID)
+}
+
+// FindByManageToken returns the booking behind a manage link.
+func (e *Engine) FindByManageToken(ctx context.Context, token string) (Booking, error) {
+	q := store.New(e.db)
+	ref, err := q.GetBookingRefByTokenHash(ctx, hashToken(token))
+	if err != nil {
+		return Booking{}, notFound(err)
+	}
+	return getBooking(ctx, q, ref.ProviderID, ref.ID)
+}
+
+// FindByCode returns the provider's booking with this code.
+func (e *Engine) FindByCode(ctx context.Context, providerID int64, code string) (Booking, error) {
+	q := store.New(e.db)
+	id, err := q.GetBookingIDByCode(ctx, store.GetBookingIDByCodeParams{ProviderID: providerID, Code: NormalizeCode(code)})
+	if err != nil {
+		return Booking{}, notFound(err)
+	}
+	return getBooking(ctx, q, providerID, id)
+}
+
+// ---- shared helpers ----
+
+// locked is a booking with its locks held.
+type locked struct {
+	booking store.Booking
+	slots   map[int64]store.Slot // the booking's slot plus any extra slots asked for
+}
+
+var errMoved = errors.New("booking: moved during locking")
+
+// withBooking runs fn in a transaction holding, in this order: the resource
+// locks (ascending ID), the slot locks (the booking's slot plus extraSlots,
+// ascending ID), then the booking row. This is the one lock order for every
+// change (PLAN.md §6 rule 1), so concurrent changes can't deadlock.
+//
+// The booking's slot is read before it is locked; if a concurrent
+// reschedule moved it in between, the transaction is retried.
+func (e *Engine) withBooking(ctx context.Context, providerID, bookingID int64, extraSlots []int64,
+	fn func(pgx.Tx, *store.Queries, locked) error) error {
+	for range 3 {
+		err := e.inTx(ctx, func(tx pgx.Tx, q *store.Queries) error {
+			cur, err := q.GetBookingDetail(ctx, store.GetBookingDetailParams{ID: bookingID, ProviderID: providerID})
+			if err != nil {
+				return notFound(err)
+			}
+			slotIDs := append([]int64{cur.SlotID}, extraSlots...)
+			resources := []int64{cur.ResourceID}
+			for _, id := range extraSlots {
+				s, err := q.GetSlot(ctx, store.GetSlotParams{ID: id, ProviderID: providerID})
+				if err != nil {
+					return notFound(err)
+				}
+				resources = append(resources, s.ResourceID)
+			}
+			slices.Sort(resources)
+			for _, r := range slices.Compact(resources) {
+				if err := LockResourceTx(ctx, q, providerID, r); err != nil {
+					return err
+				}
+			}
+			slots, err := lockSlots(ctx, q, providerID, slotIDs...)
+			if err != nil {
+				return err
+			}
+			bk, err := q.LockBooking(ctx, store.LockBookingParams{ID: bookingID, ProviderID: providerID})
+			if err != nil {
+				return notFound(err)
+			}
+			if bk.SlotID != cur.SlotID {
+				return errMoved
+			}
+			return fn(tx, q, locked{booking: bk, slots: slots})
+		})
+		if !errors.Is(err, errMoved) {
+			return err
+		}
+	}
+	return errors.New("booking: changed by someone else too many times, try again")
+}
+
+func cancelLocked(ctx context.Context, q *store.Queries, bk store.Booking, by Actor, reason string, now time.Time) error {
+	cancelledBy := ActorProvider // the system acts on the provider's behalf
+	if by.Kind == ActorCustomer {
+		cancelledBy = ActorCustomer
+	}
+	n, err := q.CancelBooking(ctx, store.CancelBookingParams{
+		CancelledBy: string(cancelledBy), CancelReason: reason, ChangedAt: now, ID: bk.ID, ProviderID: bk.ProviderID,
+	})
+	if err != nil {
+		return err
+	}
+	if n != 1 {
+		return &TransitionError{From: Status(bk.Status), To: StatusCancelled}
+	}
+	return nil
+}
+
+func cleanReason(s string) string {
+	s = strings.TrimSpace(s)
+	if utf8.RuneCountInString(s) > 500 {
+		s = strings.TrimSpace(string([]rune(s)[:500]))
+	}
+	return s
+}
+
+func minutes(n int32) time.Duration { return time.Duration(n) * time.Minute }
+func days(n int32) time.Duration    { return time.Duration(n) * 24 * time.Hour }

@@ -1,0 +1,22 @@
+@import "tailwindcss";
+
+@source "../components";
+
+@layer components {
+  .btn {
+    @apply inline-flex items-center justify-center rounded-lg bg-slate-900 px-4 py-2.5 text-sm font-medium text-white
+      hover:bg-slate-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-900
+      disabled:opacity-50;
+  }
+
+  .toast {
+    @apply fixed inset-x-4 bottom-4 mx-auto max-w-md rounded-lg bg-slate-900 px-4 py-3 text-sm text-white shadow-lg;
+  }
+}
+
+/* While an HTMX request runs, disable the element that triggered it
+   (prevents double submits together with the idempotency key). */
+.htmx-request.btn,
+.htmx-request .btn[type="submit"] {
+  @apply pointer-events-none opacity-60;
+}

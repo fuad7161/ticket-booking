@@ -1,0 +1,52 @@
+package server
+
+import (
+	"context"
+	"io/fs"
+	"net/http"
+	"time"
+
+	"bookingapp/web/components"
+)
+
+// healthz says the process is up. It does not touch the database, so a slow
+// database doesn't make the platform restart a healthy process.
+func (s *Server) healthz(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	_, _ = w.Write([]byte("ok"))
+}
+
+// readyz says the app can serve traffic: the database answers a real query.
+func (s *Server) readyz(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+	defer cancel()
+
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	if err := s.DB.Ping(ctx); err != nil {
+		Logger(ctx).Error("readyz: ping failed", "error", err)
+		http.Error(w, "database unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	if _, err := s.Queries.Ping(ctx); err != nil {
+		Logger(ctx).Error("readyz: query failed", "error", err)
+		http.Error(w, "database query failed", http.StatusServiceUnavailable)
+		return
+	}
+	_, _ = w.Write([]byte("ready"))
+}
+
+func (s *Server) home(w http.ResponseWriter, r *http.Request) {
+	s.render(w, r, http.StatusOK, components.Home())
+}
+
+func staticHandler(fsys fs.FS, prod bool) http.Handler {
+	files := http.FileServerFS(fsys)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if prod {
+			w.Header().Set("Cache-Control", "public, max-age=3600")
+		} else {
+			w.Header().Set("Cache-Control", "no-cache")
+		}
+		files.ServeHTTP(w, r)
+	})
+}

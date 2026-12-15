@@ -1,0 +1,151 @@
+# Booking app: common commands. Run `make help` for the list.
+
+# Load local settings (copy .env.example to .env first).
+-include .env
+export
+
+TAILWIND_VERSION := v4.3.5
+HTMX_VERSION     := 2.0.11
+TAILWIND         := bin/tailwindcss
+# templ, sqlc, goose and staticcheck are pinned in tools/go.mod and built into bin/.
+TEMPL            := bin/templ
+SQLC             := bin/sqlc
+GOOSE            := bin/goose
+STATICCHECK      := bin/staticcheck
+
+.DEFAULT_GOAL := help
+
+.PHONY: help
+help: ## Show this help
+	@grep -h -E '^[a-zA-Z_-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*## "}{printf "  \033[36m%-16s\033[0m %s\n", $$1, $$2}'
+
+# ---------- setup ----------
+
+.PHONY: setup
+setup: .env tools web/static/js/htmx.min.js db-up generate migrate ## First-time setup: env file, tools, database, generated code
+	@echo "Setup done. Run: make dev"
+
+.env:
+	cp .env.example .env
+
+.PHONY: tools
+tools: $(TEMPL) $(SQLC) $(GOOSE) $(STATICCHECK) $(TAILWIND) ## Build the pinned dev tools into bin/
+
+$(TEMPL): tools/go.mod
+	go -C tools build -o ../$@ github.com/a-h/templ/cmd/templ
+$(SQLC): tools/go.mod
+	go -C tools build -o ../$@ github.com/sqlc-dev/sqlc/cmd/sqlc
+$(GOOSE): tools/go.mod
+	go -C tools build -o ../$@ github.com/pressly/goose/v3/cmd/goose
+$(STATICCHECK): tools/go.mod
+	go -C tools build -o ../$@ honnef.co/go/tools/cmd/staticcheck
+
+$(TAILWIND):
+	@mkdir -p bin
+	curl -sSL -o $(TAILWIND) https://github.com/tailwindlabs/tailwindcss/releases/download/$(TAILWIND_VERSION)/tailwindcss-linux-x64
+	chmod +x $(TAILWIND)
+
+web/static/js/htmx.min.js:
+	curl -sSL -o $@ https://unpkg.com/htmx.org@$(HTMX_VERSION)/dist/htmx.min.js
+
+# ---------- run ----------
+
+.PHONY: run
+run: generate ## Build assets and run the server
+	go run ./cmd/app serve
+
+.PHONY: dev
+dev: $(TEMPL) $(TAILWIND) ## Run with live reload, open http://localhost:7331
+	@trap 'kill 0' EXIT; \
+	$(TAILWIND) -i web/styles/input.css -o web/static/css/app.css --watch=always & \
+	$(TEMPL) generate --watch --proxy="http://localhost:8080" -open-browser=false \
+		--cmd="go run ./cmd/app serve" --watch-pattern='(.+\.go$$)|(.+\.templ$$)|(.+\.css$$)'
+
+.PHONY: build
+build: generate ## Build the binary into bin/app
+	CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o bin/app ./cmd/app
+
+# ---------- code generation ----------
+
+.PHONY: generate
+generate: templ sqlc css ## Run all code generators
+
+.PHONY: templ
+templ: $(TEMPL) ## Generate Go code from .templ files
+	$(TEMPL) generate -path web
+
+.PHONY: sqlc
+sqlc: $(SQLC) ## Generate Go code from SQL queries
+	$(SQLC) generate
+
+.PHONY: css
+css: $(TAILWIND) ## Build Tailwind CSS
+	$(TAILWIND) -i web/styles/input.css -o web/static/css/app.css --minify
+
+# ---------- quality ----------
+
+.PHONY: test
+test: ## Run tests (DB tests use TEST_DATABASE_URL)
+	go test ./...
+
+.PHONY: test-race
+test-race: ## Run tests with the race detector
+	go test -race ./...
+
+.PHONY: test-stress
+test-stress: ## Engine + generator 50x with -race (run before closing a milestone)
+	go test -race -count=50 -timeout=60m ./internal/booking/... ./internal/schedule/...
+
+.PHONY: lint
+lint: $(STATICCHECK) ## go vet + staticcheck
+	go vet ./...
+	$(STATICCHECK) ./...
+
+.PHONY: fmt
+fmt: $(TEMPL) ## Format Go and templ files
+	gofmt -w cmd internal migrations web
+	$(TEMPL) fmt web
+
+.PHONY: check-generated
+check-generated: generate ## Fail if generated code is out of date (used in CI)
+	@git diff --exit-code -- internal/store web || (echo "Generated code is out of date: run 'make generate' and commit." && exit 1)
+
+# ---------- database ----------
+
+.PHONY: db-up
+db-up: ## Start Postgres in Docker
+	docker compose up -d --wait
+
+.PHONY: db-down
+db-down: ## Stop Docker services (data is kept)
+	docker compose down
+
+.PHONY: db-reset
+db-reset: ## Delete ALL local data and start fresh
+	docker compose down -v
+	$(MAKE) db-up migrate
+
+.PHONY: migrate
+migrate: ## Apply all migrations
+	go run ./cmd/app migrate up
+
+.PHONY: migrate-down
+migrate-down: ## Roll back the last migration (dev only)
+	go run ./cmd/app migrate down
+
+.PHONY: migrate-status
+migrate-status: ## Show migration status
+	go run ./cmd/app migrate status
+
+.PHONY: migration
+migration: $(GOOSE) ## Create a new migration: make migration name=add_providers
+	@test -n "$(name)" || (echo "usage: make migration name=add_providers" && exit 1)
+	$(GOOSE) -dir migrations -s create $(name) sql
+
+.PHONY: seed
+seed: ## Add demo providers (barber + yoga studio) and generate their slots
+	go run ./cmd/app seed
+
+.PHONY: psql
+psql: ## Open a psql shell on the dev database
+	psql "$(DATABASE_URL)"

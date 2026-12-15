@@ -1,0 +1,16 @@
+# Local settings and secrets
+.env
+.env.*
+!.env.example
+
+# Build output and downloaded tools
+/bin/
+/tmp/
+
+# templ watch-mode temporary files
+*_templ.txt
+
+# Editors / OS
+.idea/
+.vscode/
+.DS_Store
