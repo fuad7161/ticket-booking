@@ -15,10 +15,10 @@ func TestLoadDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if cfg.Env != EnvDev || cfg.Addr != ":8080" || cfg.RequestTimeout != 15*time.Second {
+	if cfg.Env != EnvDev || cfg.Addr != ":8082" || cfg.RequestTimeout != 15*time.Second {
 		t.Fatalf("unexpected defaults: %+v", cfg)
 	}
-	if cfg.BaseURL.String() != "http://localhost:8080" {
+	if cfg.BaseURL.String() != "http://localhost:8082" {
 		t.Fatalf("unexpected base URL: %s", cfg.BaseURL)
 	}
 }

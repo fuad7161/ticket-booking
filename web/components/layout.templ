@@ -1,10 +1,23 @@
 package components
 
-// Layout is the base page. Every full page renders inside it.
+// DocOptions configures the HTML document shell shared by every page.
+type DocOptions struct {
+	Title       string
+	Description string
+	BodyClass   string
+	// HeadScripts run before first paint (keep them tiny).
+	HeadScripts []string
+	// Scripts are classic deferred scripts; Modules are ES modules. Both
+	// run in document order after parsing, after htmx and app.js.
+	Scripts []string
+	Modules []string
+}
+
+// Document is the HTML shell: head, global scripts, toast region.
 //
 // htmx-config: allow swapping 422 responses, so form validation errors
 // (rendered with status 422) replace the form like a normal response.
-templ Layout(title string) {
+templ Document(o DocOptions) {
 	<!DOCTYPE html>
 	<html lang="en">
 		<head>
@@ -14,16 +27,38 @@ templ Layout(title string) {
 				name="htmx-config"
 				content='{"includeIndicatorStyles":false,"allowEval":false,"responseHandling":[{"code":"204","swap":false},{"code":"[23]..","swap":true},{"code":"422","swap":true},{"code":"[45]..","swap":false,"error":true}]}'
 			/>
-			<title>{ title }</title>
+			<title>{ o.Title }</title>
+			if o.Description != "" {
+				<meta name="description" content={ o.Description }/>
+			}
+			<meta name="theme-color" content="#fafaf7"/>
+			<link rel="icon" href="/static/favicon.svg" type="image/svg+xml"/>
+			<link rel="preload" href="/static/fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin/>
 			<link rel="stylesheet" href="/static/css/app.css"/>
+			for _, src := range o.HeadScripts {
+				<script src={ src }></script>
+			}
 			<script src="/static/js/htmx.min.js" defer></script>
 			<script src="/static/js/app.js" defer></script>
+			for _, src := range o.Scripts {
+				<script src={ src } defer></script>
+			}
+			for _, src := range o.Modules {
+				<script type="module" src={ src }></script>
+			}
 		</head>
-		<body class="min-h-screen bg-slate-50 text-slate-900 antialiased">
-			<main class="mx-auto max-w-xl px-4 py-8">
-				{ children... }
-			</main>
+		<body class={ o.BodyClass }>
+			{ children... }
 			<div id="toast" role="status" aria-live="polite" class="toast" hidden></div>
 		</body>
 	</html>
+}
+
+// Layout is the base page for app screens. Every full app page renders inside it.
+templ Layout(title string) {
+	@Document(DocOptions{Title: title, BodyClass: "min-h-screen bg-paper text-ink-900 antialiased"}) {
+		<main class="mx-auto max-w-xl px-4 py-8">
+			{ children... }
+		</main>
+	}
 }

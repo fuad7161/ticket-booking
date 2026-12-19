@@ -1,0 +1,142 @@
+package landing
+
+// features: a bento grid. Each card has a small UI illustration that
+// responds to hover (CSS only) and a pointer-following spotlight.
+templ features() {
+	<section id="features" class="section" aria-labelledby="features-title">
+		<div class="container-x">
+			<div class="mx-auto max-w-2xl text-center">
+				<p class="section-kicker" data-reveal>Features</p>
+				<h2 id="features-title" class="section-title" data-reveal>Everything a small business needs. Nothing it doesn't.</h2>
+				<p class="section-lead" data-reveal>Plain words, smart defaults, and a phone-first design for you and your customers.</p>
+			</div>
+			<div class="mt-16 grid gap-4 md:grid-cols-2 lg:mt-20 lg:grid-cols-3">
+				<article class="feature-card md:col-span-2" data-reveal data-spotlight>
+					<div class="feature-art flex flex-col justify-center" aria-hidden="true">
+						<div class="mb-2 flex justify-between px-1 text-[0.625rem] font-medium text-ink-400 tabular-nums">
+							<span>10:00</span><span>10:30</span><span>11:00</span><span>11:30</span><span>12:00</span>
+						</div>
+						<div class="relative">
+							<div class="lane">
+								<span class="lane-block lane-booked">
+									@icon("check", "h-3 w-3")
+									<span>Haircut<span class="hidden sm:inline"> · Rahim</span></span>
+								</span>
+								<span class="lane-block lane-break">Break</span>
+							</div>
+							<span class="lane-block lane-try">
+								@icon("lock", "h-3 w-3")
+								<span><span class="hidden sm:inline">Beard trim </span>10:15? Taken</span>
+							</span>
+						</div>
+					</div>
+					<h3>Never double-booked. Not even by a second.</h3>
+					<p class="max-w-xl">
+						You're one person, so you can only be in one place. Overlapping times disappear once one is booked, breaks and time off block bookings too, and the database itself refuses a clash, so two taps at the same moment can't both win.
+					</p>
+				</article>
+				<article class="feature-card" data-reveal data-spotlight>
+					<div class="feature-art" aria-hidden="true">
+						<div class="seg relative">
+							<span class="seg-thumb"></span>
+							<span class="seg-opt seg-on">One at a time</span>
+							<span class="seg-opt seg-off">Group</span>
+						</div>
+						<div class="preset-a">
+							<p class="text-[0.6875rem] font-medium text-ink-400">Spots per time</p>
+							<p class="mt-1 text-3xl font-semibold tracking-tight text-ink-950">1</p>
+							<p class="mt-1 text-xs text-ink-500">Haircut · every 30 min</p>
+						</div>
+						<div class="preset-b">
+							<p class="text-[0.6875rem] font-medium text-ink-400">Spots per time</p>
+							<p class="mt-1 text-3xl font-semibold tracking-tight text-ink-950">20</p>
+							<p class="mt-1 text-xs text-ink-500">Morning Yoga · up to 5 per booking</p>
+						</div>
+					</div>
+					<h3>Appointments or classes</h3>
+					<p>Answer “How many people can book the same time?” and everything sets itself up. Change it any time.</p>
+				</article>
+				<article class="feature-card" data-reveal data-spotlight>
+					<div class="feature-art flex items-center" aria-hidden="true">
+						<div class="w-full">
+							<div class="bubble bubble-out max-w-[95%]! text-[0.8125rem]!">Hi Rahim, reminder: Haircut tomorrow at 10:00. Reply if you can't come.</div>
+							<div class="mt-3 flex items-center gap-2">
+								<span class="inline-flex h-8 items-center gap-1.5 rounded-full bg-[#e7f8ee] px-3 text-xs font-semibold text-[#128c4a]">
+									@icon("chat", "h-3.5 w-3.5")
+									Remind
+								</span>
+								<span class="inline-flex h-8 items-center gap-1.5 rounded-full bg-ink-50 px-3 text-xs font-semibold text-ink-700">
+									@icon("phone", "h-3.5 w-3.5")
+									Call
+								</span>
+							</div>
+						</div>
+					</div>
+					<h3>Call &amp; WhatsApp, one tap away</h3>
+					<p>Tap “Remind” and WhatsApp opens with the message already written. It goes from your own phone, so it costs nothing.</p>
+				</article>
+				<article class="feature-card" data-reveal data-spotlight>
+					<div class="feature-art flex items-center justify-center" aria-hidden="true">
+						<div class="surface-soft w-full max-w-[15rem] p-3.5">
+							<div class="flex items-center gap-2.5">
+								<span class="icon-tile">
+									@icon("calendar", "h-4 w-4")
+								</span>
+								<span class="text-xs leading-tight">
+									<span class="block font-semibold text-ink-950">Haircut at Karim's</span>
+									<span class="text-ink-500">Sat 10:00 – 10:30</span>
+								</span>
+							</div>
+							<div class="mt-3 flex items-center gap-1.5 rounded-lg bg-ink-50 px-2.5 py-1.5 text-[0.6875rem] text-ink-600">
+								@icon("bell", "h-3 w-3")
+								Alert 2 hours before
+							</div>
+						</div>
+					</div>
+					<h3>Reminders on their own phone</h3>
+					<p>“Add to calendar” comes with a built-in alarm, and customers can turn on free browser notifications for changes.</p>
+				</article>
+				<article class="feature-card" data-reveal data-spotlight>
+					<div class="feature-art flex items-center gap-5" aria-hidden="true">
+						<div class="surface-soft p-2.5">
+							@qr("qr")
+						</div>
+						<div class="min-w-0 flex-1">
+							<span class="flex h-9 items-center gap-1.5 truncate rounded-full bg-ink-50 px-3 text-xs font-medium text-ink-700">
+								@icon("link", "h-3.5 w-3.5 flex-none text-brand-600")
+								<span class="truncate">/karims-barber</span>
+							</span>
+							<span class="mt-2 flex h-9 items-center justify-center rounded-full bg-ink-950 text-xs font-semibold text-white">Copy link</span>
+						</div>
+					</div>
+					<h3>Share it anywhere</h3>
+					<p>Your own link, a WhatsApp share button and a printable QR poster for the counter or the door.</p>
+				</article>
+				<article class="feature-card md:col-span-2 lg:col-span-3 lg:grid lg:grid-cols-[1fr_1.1fr] lg:items-center lg:gap-12" data-reveal data-spotlight>
+					<div class="feature-art mb-6! h-auto! lg:mb-0!" aria-hidden="true">
+						<div class="grid grid-cols-3 gap-3">
+							<div class="rounded-2xl bg-ink-50 p-4">
+								<p class="text-[0.6875rem] font-medium text-ink-500">SMS fees</p>
+								<p class="mt-1 text-2xl font-semibold tracking-tight text-ink-950">৳0</p>
+							</div>
+							<div class="rounded-2xl bg-ink-50 p-4">
+								<p class="text-[0.6875rem] font-medium text-ink-500">Customer emails</p>
+								<p class="mt-1 text-2xl font-semibold tracking-tight text-ink-950">None</p>
+							</div>
+							<div class="rounded-2xl bg-brand-50 p-4">
+								<p class="text-[0.6875rem] font-medium text-brand-700">Updates</p>
+								<p class="mt-1 text-2xl font-semibold tracking-tight text-brand-800">Free</p>
+							</div>
+						</div>
+					</div>
+					<div>
+						<h3>No messaging bills. Ever.</h3>
+						<p>
+							Changes show up on each customer's booking page and as optional browser notifications. Cancel a sick day and you get a call list with Call and WhatsApp buttons to reach everyone.
+						</p>
+					</div>
+				</article>
+			</div>
+		</div>
+	</section>
+}

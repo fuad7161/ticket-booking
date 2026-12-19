@@ -23,7 +23,7 @@ const (
 // Config holds every setting the app needs. Load it once at startup.
 type Config struct {
 	Env      Env
-	Addr     string // listen address, e.g. ":8080"
+	Addr     string // listen address, e.g. ":8082"
 	BaseURL  *url.URL
 	LogLevel slog.Level
 
@@ -49,7 +49,7 @@ func LoadFrom(getenv func(string) string) (Config, error) {
 
 	cfg := Config{
 		Env:             Env(r.str("APP_ENV", "dev")),
-		Addr:            r.str("ADDR", ":8080"),
+		Addr:            r.str("ADDR", ":8082"),
 		DatabaseURL:     r.str("DATABASE_URL", ""),
 		DBMaxConns:      int32(r.int("DB_MAX_CONNS", 10)),
 		MigrateOnStart:  r.bool("MIGRATE_ON_START", false),
@@ -57,7 +57,7 @@ func LoadFrom(getenv func(string) string) (Config, error) {
 		RequestTimeout:  r.duration("REQUEST_TIMEOUT", 15*time.Second),
 		ShutdownTimeout: r.duration("SHUTDOWN_TIMEOUT", 20*time.Second),
 	}
-	cfg.BaseURL = r.url("BASE_URL", "http://localhost:8080")
+	cfg.BaseURL = r.url("BASE_URL", "http://localhost:8082")
 	cfg.LogLevel = r.logLevel("LOG_LEVEL", "info")
 
 	if cfg.Env != EnvDev && cfg.Env != EnvProd {

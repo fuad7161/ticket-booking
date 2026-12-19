@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"time"
 
-	"bookingapp/web/components"
+	"bookingapp/web/components/landing"
 )
 
 // healthz says the process is up. It does not touch the database, so a slow
@@ -36,7 +36,7 @@ func (s *Server) readyz(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) home(w http.ResponseWriter, r *http.Request) {
-	s.render(w, r, http.StatusOK, components.Home())
+	s.render(w, r, http.StatusOK, landing.Page())
 }
 
 func staticHandler(fsys fs.FS, prod bool) http.Handler {

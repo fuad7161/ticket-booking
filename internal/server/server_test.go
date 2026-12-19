@@ -14,6 +14,7 @@ import (
 	"bookingapp/internal/platform/clock"
 	"bookingapp/internal/platform/config"
 	"bookingapp/internal/store"
+	"bookingapp/web/components/landing"
 )
 
 type fakeDB struct{ err error }
@@ -77,7 +78,7 @@ func TestHomeRendersLayout(t *testing.T) {
 		t.Fatalf("got %d", rec.Code)
 	}
 	body := rec.Body.String()
-	for _, want := range []string{"<!doctype html>", "/static/js/htmx.min.js", "Booking app"} {
+	for _, want := range []string{"<!doctype html>", "/static/js/htmx.min.js", landing.Brand, "/static/js/landing/main.js"} {
 		if !strings.Contains(strings.ToLower(body), strings.ToLower(want)) {
 			t.Errorf("body should contain %q", want)
 		}

@@ -6,6 +6,11 @@ export
 
 TAILWIND_VERSION := v4.3.5
 HTMX_VERSION     := 2.0.11
+GSAP_VERSION     := 3.15.1
+LENIS_VERSION    := 1.3.32
+INTER_VERSION    := 5.3.2
+VENDOR_JS        := web/static/js/vendor/gsap.min.js web/static/js/vendor/ScrollTrigger.min.js web/static/js/vendor/lenis.min.js
+FONTS            := web/static/fonts/inter-latin-wght-normal.woff2
 TAILWIND         := bin/tailwindcss
 # templ, sqlc, goose and staticcheck are pinned in tools/go.mod and built into bin/.
 TEMPL            := bin/templ
@@ -22,7 +27,7 @@ help: ## Show this help
 # ---------- setup ----------
 
 .PHONY: setup
-setup: .env tools web/static/js/htmx.min.js db-up generate migrate ## First-time setup: env file, tools, database, generated code
+setup: .env tools web/static/js/htmx.min.js $(VENDOR_JS) $(FONTS) db-up generate migrate ## First-time setup: env file, tools, database, generated code
 	@echo "Setup done. Run: make dev"
 
 .env:
@@ -48,6 +53,20 @@ $(TAILWIND):
 web/static/js/htmx.min.js:
 	curl -sSL -o $@ https://unpkg.com/htmx.org@$(HTMX_VERSION)/dist/htmx.min.js
 
+# Homepage motion libraries and font (committed; served by our own origin
+# because the CSP only allows 'self').
+web/static/js/vendor/gsap.min.js web/static/js/vendor/ScrollTrigger.min.js:
+	@mkdir -p $(@D)
+	curl -sSLf -o $@ https://unpkg.com/gsap@$(GSAP_VERSION)/dist/$(@F)
+
+web/static/js/vendor/lenis.min.js:
+	@mkdir -p $(@D)
+	curl -sSLf https://unpkg.com/lenis@$(LENIS_VERSION)/dist/lenis.min.js | sed 's#//\# sourceMappingURL=.*##' > $@
+
+web/static/fonts/inter-latin-wght-normal.woff2:
+	@mkdir -p $(@D)
+	curl -sSLf -o $@ https://cdn.jsdelivr.net/npm/@fontsource-variable/inter@$(INTER_VERSION)/files/$(@F)
+
 # ---------- run ----------
 
 .PHONY: run
@@ -58,7 +77,7 @@ run: generate ## Build assets and run the server
 dev: $(TEMPL) $(TAILWIND) ## Run with live reload, open http://localhost:7331
 	@trap 'kill 0' EXIT; \
 	$(TAILWIND) -i web/styles/input.css -o web/static/css/app.css --watch=always & \
-	$(TEMPL) generate --watch --proxy="http://localhost:8080" -open-browser=false \
+	$(TEMPL) generate --watch --proxy="http://localhost:8082" -open-browser=false \
 		--cmd="go run ./cmd/app serve" --watch-pattern='(.+\.go$$)|(.+\.templ$$)|(.+\.css$$)'
 
 .PHONY: build

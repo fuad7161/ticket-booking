@@ -23,6 +23,6 @@ Email: in development, emails are printed to the terminal (`MAIL_DRIVER=console`
 | Service | URL |
 |---|---|
 | App (live reload) | http://localhost:7331 |
-| App (direct) | http://localhost:8080 |
+| App (direct) | http://localhost:8082 |
 | Health / readiness | `/healthz`, `/readyz` |
 | Postgres | `localhost:5433` (user/pass `booking`) |

@@ -1,0 +1,96 @@
+package landing
+
+// problem: before → after → the "two people, one time" guarantee, in
+// alternating text / visual rows.
+templ problem() {
+	<section id="why" class="section" aria-labelledby="why-title">
+		<div class="container-x">
+			<div class="mx-auto max-w-2xl text-center">
+				<p class="section-kicker" data-reveal>The problem</p>
+				<h2 id="why-title" class="section-title" data-reveal>Your calendar shouldn't live in a chat thread.</h2>
+				<p class="section-lead" data-reveal>
+					Phone calls, WhatsApp messages and a paper notebook work, until two people get the same time, someone forgets, and you spend your evening replying to “is 5pm free?”.
+				</p>
+			</div>
+			<div class="mt-20 grid gap-24 lg:mt-28 lg:gap-36">
+				@featureRow("Before", "Every booking is a conversation.", "You stop mid-haircut to answer messages, check the notebook, and hope nobody else asked for the same time. Some days that's an hour of replies.", false) {
+					<div class="visual-frame visual-frame-warm" data-reveal-clip>
+						@chatChaos()
+					</div>
+				}
+				@featureRow("After", "One link. Bookings arrive on their own.", "Share your page once: on WhatsApp, Instagram or a printed QR poster. Customers see your free times and book themselves. You open one clear list for the day.", true) {
+					<div class="visual-frame visual-frame-brand" data-reveal-clip>
+						<div class="mx-auto max-w-md" data-parallax="0.5">
+							@todayBoard(false)
+						</div>
+					</div>
+				}
+				@featureRow("The guarantee", "Two people. One 10:00. One booking.", "When two customers tap the same time at the same moment, exactly one gets it. The other instantly sees the nearest free times, and nothing they typed is lost.", false) {
+					<div class="visual-frame" data-reveal-clip>
+						@raceVisual()
+					</div>
+				}
+			</div>
+		</div>
+	</section>
+}
+
+// featureRow lays out text and a visual side by side; flip puts the
+// visual first on large screens.
+templ featureRow(kicker, title, body string, flip bool) {
+	<div class="grid items-center gap-10 lg:grid-cols-2 lg:gap-20">
+		<div class={ "max-w-lg", templ.KV("lg:order-2", flip) }>
+			<p class="section-kicker" data-reveal>{ kicker }</p>
+			<h3 class="mt-3 text-3xl font-semibold tracking-[-0.03em] text-ink-950 sm:text-4xl" data-reveal>{ title }</h3>
+			<p class="mt-5 text-lg leading-relaxed text-ink-500" data-reveal>{ body }</p>
+		</div>
+		<div class={ templ.KV("lg:order-1", flip) }>
+			{ children... }
+		</div>
+	</div>
+}
+
+templ chatChaos() {
+	<div class="mx-auto flex max-w-md flex-col gap-3" aria-hidden="true">
+		<div class="bubble bubble-in" data-parallax="0.3">is 5pm free tomorrow?<span class="bubble-meta">+880 17•• •••• 21 · 16:02</span></div>
+		<div class="bubble bubble-in" data-parallax="0.6">bhai can I come at 4 instead?? <span class="bubble-meta">Sadia · 16:04</span></div>
+		<div class="bubble bubble-out" data-parallax="0.15">Sorry who is this? Let me check the book<span class="bubble-meta">16:19 ✓✓</span></div>
+		<div class="bubble bubble-in" data-parallax="0.45">Missed call (2)<span class="bubble-meta">Unknown · 16:21</span></div>
+		<div class="bubble bubble-in" data-parallax="0.25">I'm outside, are you open? I booked 5pm<span class="bubble-meta">Imran · 17:01</span></div>
+		<div class="bubble bubble-out" data-parallax="0.5">Someone else is already here at 5 😬<span class="bubble-meta">17:03 ✓✓</span></div>
+	</div>
+}
+
+templ raceVisual() {
+	<div class="mx-auto grid max-w-lg gap-4 sm:grid-cols-2" aria-hidden="true">
+		<div class="surface-soft p-5" data-parallax="0.35">
+			<div class="flex items-center gap-2 text-xs text-ink-500">
+				@icon("user", "h-3.5 w-3.5")
+				Customer A · 09:41:07
+			</div>
+			<div class="mt-4 flex items-center gap-3">
+				<span class="grid h-9 w-9 place-items-center rounded-full bg-brand-500 text-white">
+					@icon("check", "h-4.5 w-4.5")
+				</span>
+				<span>
+					<span class="block text-sm font-semibold text-ink-950">You're booked</span>
+					<span class="block text-xs text-ink-500">Haircut · Today 10:00</span>
+				</span>
+			</div>
+			<p class="mt-4 rounded-xl bg-brand-50 px-3 py-2 font-mono text-xs font-semibold tracking-widest text-brand-800">K7QX 3MWD</p>
+		</div>
+		<div class="surface-soft p-5 sm:mt-10" data-parallax="0.7">
+			<div class="flex items-center gap-2 text-xs text-ink-500">
+				@icon("user", "h-3.5 w-3.5")
+				Customer B · 09:41:07
+			</div>
+			<p class="mt-4 text-sm font-semibold text-ink-950">Sorry, someone just booked that time.</p>
+			<p class="mt-1 text-xs text-ink-500">Here are the nearest free times:</p>
+			<div class="mt-4 grid grid-cols-3 gap-1.5">
+				<span class="chip-time">10:30</span>
+				<span class="chip-time">11:00</span>
+				<span class="chip-time">11:30</span>
+			</div>
+		</div>
+	</div>
+}

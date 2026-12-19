@@ -1,16 +1,82 @@
 @import "tailwindcss";
+@import "./landing.css";
 
 @source "../components";
 
+/* ---------- Design tokens ----------
+   One brand colour (evergreen), warm neutrals ("ink" on "paper") and one
+   small warm accent for "new" states. Everything else derives from these. */
+@theme {
+  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+
+  --color-paper: #fafaf7;
+
+  --color-ink-950: #0a1014;
+  --color-ink-900: #111a1f;
+  --color-ink-800: #1d282e;
+  --color-ink-700: #2d3940;
+  --color-ink-600: #45525a;
+  --color-ink-500: #5d6a72;
+  --color-ink-400: #88939a;
+  --color-ink-300: #b8c0c5;
+  --color-ink-200: #dde2e4;
+  --color-ink-100: #edf0f0;
+  --color-ink-50: #f5f6f5;
+
+  --color-brand-50: #edf8f4;
+  --color-brand-100: #d4efe5;
+  --color-brand-200: #a9dfcc;
+  --color-brand-300: #73c8ab;
+  --color-brand-400: #3eab88;
+  --color-brand-500: #17906d;
+  --color-brand-600: #0c7759;
+  --color-brand-700: #0b5f49;
+  --color-brand-800: #0c4b3b;
+  --color-brand-900: #0b3d31;
+
+  --color-sun-400: #f6b13d;
+  --color-sun-100: #fdf0d6;
+
+  --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-out-quart: cubic-bezier(0.25, 1, 0.5, 1);
+
+  --shadow-soft: 0 1px 2px rgb(10 16 20 / 0.04), 0 6px 20px -8px rgb(10 16 20 / 0.1);
+  --shadow-lift: 0 2px 4px rgb(10 16 20 / 0.04), 0 18px 40px -16px rgb(10 16 20 / 0.22);
+  --shadow-float: 0 1px 2px rgb(10 16 20 / 0.05), 0 24px 60px -20px rgb(10 16 20 / 0.28);
+}
+
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("/static/fonts/inter-latin-wght-normal.woff2") format("woff2");
+}
+
+@layer base {
+  html {
+    font-feature-settings: "cv11", "ss01";
+    -webkit-tap-highlight-color: transparent;
+  }
+  ::selection {
+    background: var(--color-brand-200);
+    color: var(--color-ink-950);
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-brand-500);
+    outline-offset: 3px;
+  }
+}
+
 @layer components {
   .btn {
-    @apply inline-flex items-center justify-center rounded-lg bg-slate-900 px-4 py-2.5 text-sm font-medium text-white
-      hover:bg-slate-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-900
+    @apply inline-flex items-center justify-center rounded-lg bg-ink-900 px-4 py-2.5 text-sm font-medium text-white
+      hover:bg-ink-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink-900
       disabled:opacity-50;
   }
 
   .toast {
-    @apply fixed inset-x-4 bottom-4 mx-auto max-w-md rounded-lg bg-slate-900 px-4 py-3 text-sm text-white shadow-lg;
+    @apply fixed inset-x-4 bottom-4 z-50 mx-auto max-w-md rounded-lg bg-ink-900 px-4 py-3 text-sm text-white shadow-lg;
   }
 }
 
