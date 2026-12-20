@@ -11,7 +11,8 @@ RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /app ./cmd/app
 # distroless/static ships CA certificates and tzdata (needed for provider timezones).
 FROM gcr.io/distroless/static-debian12:nonroot
 COPY --from=build /app /app
-ENV APP_ENV=prod ADDR=:10000
+# Render overrides PORT; 10000 is its default and is used for a plain `docker run`.
+ENV APP_ENV=prod PORT=10000
 EXPOSE 10000
 ENTRYPOINT ["/app"]
 CMD ["serve"]

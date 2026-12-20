@@ -49,7 +49,7 @@ func LoadFrom(getenv func(string) string) (Config, error) {
 
 	cfg := Config{
 		Env:             Env(r.str("APP_ENV", "dev")),
-		Addr:            r.str("ADDR", ":8082"),
+		Addr:            listenAddr(getenv),
 		DatabaseURL:     r.str("DATABASE_URL", ""),
 		DBMaxConns:      int32(r.int("DB_MAX_CONNS", 10)),
 		MigrateOnStart:  r.bool("MIGRATE_ON_START", false),
@@ -57,7 +57,9 @@ func LoadFrom(getenv func(string) string) (Config, error) {
 		RequestTimeout:  r.duration("REQUEST_TIMEOUT", 15*time.Second),
 		ShutdownTimeout: r.duration("SHUTDOWN_TIMEOUT", 20*time.Second),
 	}
-	cfg.BaseURL = r.url("BASE_URL", "http://localhost:8082")
+	// Render sets RENDER_EXTERNAL_URL (https://<service>.onrender.com), so
+	// BASE_URL is only needed there for a custom domain.
+	cfg.BaseURL = r.url("BASE_URL", r.str("RENDER_EXTERNAL_URL", "http://localhost:8082"))
 	cfg.LogLevel = r.logLevel("LOG_LEVEL", "info")
 
 	if cfg.Env != EnvDev && cfg.Env != EnvProd {
@@ -82,6 +84,18 @@ func LoadFrom(getenv func(string) string) (Config, error) {
 		return Config{}, fmt.Errorf("invalid config:\n  %w", errors.Join(r.errs...))
 	}
 	return cfg, nil
+}
+
+// listenAddr picks the listen address: ADDR if set, else the PORT that hosts
+// like Render inject, else :8082 for local development.
+func listenAddr(getenv func(string) string) string {
+	if v := strings.TrimSpace(getenv("ADDR")); v != "" {
+		return v
+	}
+	if v := strings.TrimSpace(getenv("PORT")); v != "" {
+		return ":" + v
+	}
+	return ":8082"
 }
 
 // reader collects every problem instead of stopping at the first, so one

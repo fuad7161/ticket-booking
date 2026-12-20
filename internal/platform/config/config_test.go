@@ -50,3 +50,28 @@ func TestLoadProdValid(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 }
+
+func TestLoadHostDefaults(t *testing.T) {
+	tests := []struct {
+		name     string
+		env      map[string]string
+		wantAddr string
+		wantBase string
+	}{
+		{"local", map[string]string{}, ":8082", "http://localhost:8082"},
+		{"render", map[string]string{"PORT": "10000", "RENDER_EXTERNAL_URL": "https://app.onrender.com"}, ":10000", "https://app.onrender.com"},
+		{"explicit wins", map[string]string{"ADDR": ":9000", "PORT": "10000", "BASE_URL": "https://book.example.com", "RENDER_EXTERNAL_URL": "https://app.onrender.com"}, ":9000", "https://book.example.com"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			tt.env["DATABASE_URL"] = "postgres://x"
+			cfg, err := LoadFrom(env(tt.env))
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if cfg.Addr != tt.wantAddr || cfg.BaseURL.String() != tt.wantBase {
+				t.Fatalf("got addr %q base %q, want %q %q", cfg.Addr, cfg.BaseURL, tt.wantAddr, tt.wantBase)
+			}
+		})
+	}
+}

@@ -1,0 +1,30 @@
+# Render Blueprint: https://render.com/docs/blueprint-spec
+# Create the service with Render → New → Blueprint → pick this repo.
+# Render builds the Dockerfile, injects PORT and RENDER_EXTERNAL_URL (the app
+# reads both), and asks for the values marked sync: false on first setup.
+services:
+  - type: web
+    name: booking-app
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    plan: free
+    region: singapore # closest Render region to the Supabase database (ap-south-1)
+    healthCheckPath: /healthz
+    envVars:
+      # Supabase Session pooler URL (port 5432, ?sslmode=require).
+      # Not the direct db.<ref>.supabase.co host (IPv6 only) and not the
+      # Transaction pooler on 6543 (breaks prepared statements and LISTEN/NOTIFY).
+      - key: DATABASE_URL
+        sync: false
+      - key: SESSION_SECRET
+        generateValue: true
+      - key: DB_MAX_CONNS
+        value: "5"
+      - key: LOG_LEVEL
+        value: info
+      # The free plan has no pre-deploy command, so pending migrations run at startup.
+      - key: MIGRATE_ON_START
+        value: "true"
+      # BASE_URL defaults to RENDER_EXTERNAL_URL. Set it only for a custom domain:
+      # - key: BASE_URL
+      #   value: https://book.example.com

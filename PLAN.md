@@ -526,7 +526,7 @@ Operations:
 - [ ] Email usage on the admin page (today / this month vs. limit) + an alert at 80% and when emails are skipped
 
 Deploy:
-- [ ] Multi-stage Dockerfile (small, non-root image)
+- [x] Multi-stage Dockerfile (small, non-root image) *(distroless, `render.yaml` Blueprint for Render)*
 - [ ] Production config and secrets management
 - [ ] HTTPS + domain (also required for web push and service workers)
 - [ ] Staging environment matching production. Migrations run on staging first

@@ -18,6 +18,17 @@ make dev     # http://localhost:7331 (live reload)
 
 Other useful commands: `make help`.
 
+## Deploy (Render + Supabase)
+The repo is set up for [Render](https://render.com) through `render.yaml` (a Blueprint) and the `Dockerfile`.
+
+1. Render → **New → Blueprint** → pick this repo. It creates the `booking-app` web service (Docker, free plan, Singapore).
+2. When asked, set `DATABASE_URL` to the Supabase **Session pooler** URL (port 5432, ending in `?sslmode=require`). Don't use the direct `db.<ref>.supabase.co` host (IPv6 only) or the Transaction pooler on 6543 (breaks prepared statements and the job queue).
+3. Deploy. Every push to `main` deploys again.
+
+You don't need to set `PORT`, `BASE_URL` or `SESSION_SECRET`: the app reads Render's `PORT` and `RENDER_EXTERNAL_URL`, and the Blueprint generates the secret. Pending migrations run at startup (`MIGRATE_ON_START=true`). Set `BASE_URL` only when you add a custom domain.
+
+In Supabase, turn off **Project Settings → Data API**, so tables in `public` are not exposed through its REST API.
+
 Email: in development, emails are printed to the terminal (`MAIL_DRIVER=console`). Set `MAIL_DRIVER=smtp` and the SMTP settings to send through the free-tier service; those sends use the real quota.
 
 | Service | URL |

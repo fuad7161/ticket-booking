@@ -5,6 +5,7 @@
 
 # Build output and downloaded tools
 /bin/
+/app
 /tmp/
 
 # templ watch-mode temporary files
