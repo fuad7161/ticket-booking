@@ -1,0 +1,10 @@
+.git
+.env
+.env.*
+!.env.example
+bin
+tools/bin
+docs
+*.md
+docker-compose.yml
+tmp
