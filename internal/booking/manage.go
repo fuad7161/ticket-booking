@@ -1,6 +1,7 @@
 package booking
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"slices"
@@ -72,7 +73,10 @@ type RescheduleInput struct {
 	ProviderID int64
 	BookingID  int64
 	NewSlotID  int64
-	Actor      Actor
+	// AnyResource moves to the new slot's start time with whoever is free.
+	// The person or place booked now is kept when they are free then.
+	AnyResource bool
+	Actor       Actor
 }
 
 // Reschedule moves a booking in one transaction. Leaving the old time
@@ -81,6 +85,41 @@ type RescheduleInput struct {
 // old time is freed before the new one is reserved, so moving within an
 // overlapping range (10:00 → 10:15) works.
 func (e *Engine) Reschedule(ctx context.Context, in RescheduleInput) (Booking, error) {
+	if !in.AnyResource {
+		return e.rescheduleOnce(ctx, in)
+	}
+	cur, err := e.Get(ctx, in.ProviderID, in.BookingID)
+	if err != nil {
+		return Booking{}, err
+	}
+	ids, err := e.sameTimeSlots(ctx, in.ProviderID, in.NewSlotID)
+	if err != nil {
+		return Booking{}, err
+	}
+	if slices.Contains(ids, cur.SlotID) {
+		return Booking{}, ErrSameSlot
+	}
+	for i, id := range ids {
+		s, err := store.New(e.db).GetSlot(ctx, store.GetSlotParams{ID: id, ProviderID: in.ProviderID})
+		if err != nil {
+			return Booking{}, notFound(err)
+		}
+		if s.ResourceID == cur.ResourceID {
+			ids = slices.Insert(slices.Delete(ids, i, i+1), 0, id)
+			break
+		}
+	}
+	var out Booking
+	err = firstFree(ids, func(slotID int64) error {
+		in.NewSlotID = slotID
+		var err error
+		out, err = e.rescheduleOnce(ctx, in)
+		return err
+	})
+	return out, err
+}
+
+func (e *Engine) rescheduleOnce(ctx context.Context, in RescheduleInput) (Booking, error) {
 	var out Booking
 	err := e.withBooking(ctx, in.ProviderID, in.BookingID, []int64{in.NewSlotID}, func(tx pgx.Tx, q *store.Queries, l locked) error {
 		bk := l.booking
@@ -103,6 +142,9 @@ func (e *Engine) Reschedule(ctx context.Context, in RescheduleInput) (Booking, e
 			return err
 		}
 		if err := e.checkBookable(newSlot, svc, in.Actor.Kind); err != nil {
+			return err
+		}
+		if err := checkDoesService(ctx, q, newSlot); err != nil {
 			return err
 		}
 		if err := checkSpots(newSlot, int(bk.Quantity)); err != nil {
@@ -324,6 +366,58 @@ func (e *Engine) FindByCode(ctx context.Context, providerID int64, code string) 
 		return Booking{}, notFound(err)
 	}
 	return getBooking(ctx, q, providerID, id)
+}
+
+// ManageToken returns the manage-link token of a booking whose customer has
+// proved who they are another way ("Find my booking": phone + code). Only
+// the token's hash is stored, so it is derived again from the booking's key.
+//
+// If TokenKey has changed since the booking was made, the derived token no
+// longer matches. The booking then moves to the new link (audited), because
+// the old token can't be recovered.
+func (e *Engine) ManageToken(ctx context.Context, providerID, bookingID int64) (string, error) {
+	ref, err := store.New(e.db).GetBookingLinkRef(ctx, store.GetBookingLinkRefParams{ID: bookingID, ProviderID: providerID})
+	if err != nil {
+		return "", notFound(err)
+	}
+	token := e.manageToken(providerID, ref.IdempotencyKey)
+	hash := hashToken(token)
+	if bytes.Equal(hash, ref.ManageTokenHash) {
+		return token, nil
+	}
+	err = e.withBooking(ctx, providerID, bookingID, nil, func(_ pgx.Tx, q *store.Queries, _ locked) error {
+		if err := q.SetManageTokenHash(ctx, store.SetManageTokenHashParams{
+			ManageTokenHash: hash, ID: bookingID, ProviderID: providerID,
+		}); err != nil {
+			return err
+		}
+		return audit(ctx, q, providerID, Customer, "booking.new_link", "booking", bookingID, nil, nil)
+	})
+	if err != nil {
+		return "", err
+	}
+	return token, nil
+}
+
+// Update is one entry on the customer's booking page: something the
+// provider did or said.
+type Update struct {
+	Kind    string // cancelled, rescheduled, reminder, message
+	Message string
+	At      time.Time
+}
+
+// CustomerUpdates returns the booking's updates for the customer, newest first.
+func (e *Engine) CustomerUpdates(ctx context.Context, providerID, bookingID int64) ([]Update, error) {
+	rows, err := store.New(e.db).ListCustomerUpdates(ctx, store.ListCustomerUpdatesParams{ProviderID: providerID, BookingID: bookingID})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Update, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, Update{Kind: r.Kind, Message: r.Message, At: r.CreatedAt.UTC()})
+	}
+	return out, nil
 }
 
 // ---- shared helpers ----

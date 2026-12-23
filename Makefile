@@ -77,7 +77,7 @@ run: generate ## Build assets and run the server
 dev: $(TEMPL) $(TAILWIND) ## Run with live reload, open http://localhost:7331
 	@trap 'kill 0' EXIT; \
 	$(TAILWIND) -i web/styles/input.css -o web/static/css/app.css --watch=always & \
-	$(TEMPL) generate --watch --proxy="http://localhost:8082" -open-browser=false \
+	$(TEMPL) generate --watch --proxy="http://localhost:8082" --proxybind="0.0.0.0" -open-browser=false \
 		--cmd="go run ./cmd/app serve" --watch-pattern='(.+\.go$$)|(.+\.templ$$)|(.+\.css$$)'
 
 .PHONY: build
@@ -162,7 +162,7 @@ migration: $(GOOSE) ## Create a new migration: make migration name=add_providers
 	$(GOOSE) -dir migrations -s create $(name) sql
 
 .PHONY: seed
-seed: ## Add demo providers (barber + yoga studio) and generate their slots
+seed: ## Add demo providers (barbers, yoga, turf) and generate their slots
 	go run ./cmd/app seed
 
 .PHONY: psql

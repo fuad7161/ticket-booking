@@ -33,7 +33,7 @@ func AssertInvariants(t testing.TB, db *pgxpool.Pool) {
 	}
 }
 
-// Provider is a provider with its one resource.
+// Provider is a provider with its first resource (see Person for more).
 type Provider struct {
 	DB       *pgxpool.Pool
 	Q        *store.Queries
@@ -95,25 +95,54 @@ func (p Provider) Service(t testing.TB, s store.CreateServiceParams) store.Servi
 	if err != nil {
 		t.Fatalf("create service: %v", err)
 	}
+	p.Link(t, svc, p.Resource)
 	return svc
 }
 
-// Slot creates an open manual slot with the service's settings. Like the
+// Link says who or what else does the service.
+func (p Provider) Link(t testing.TB, svc store.Service, resources ...store.Resource) {
+	t.Helper()
+	for _, r := range resources {
+		if err := p.Q.LinkServiceResource(context.Background(), store.LinkServiceResourceParams{
+			ProviderID: p.Provider.ID, ServiceID: svc.ID, ResourceID: r.ID,
+		}); err != nil {
+			t.Fatalf("link service: %v", err)
+		}
+	}
+}
+
+// Person adds another person or place to the provider.
+func (p Provider) Person(t testing.TB, name string) store.Resource {
+	t.Helper()
+	r, err := p.Q.CreateResource(context.Background(), store.CreateResourceParams{ProviderID: p.Provider.ID, Name: name})
+	if err != nil {
+		t.Fatalf("create resource: %v", err)
+	}
+	return r
+}
+
+// Slot creates a slot for the provider's first resource (see SlotFor).
+func (p Provider) Slot(t testing.TB, svc store.Service, start time.Time) store.Slot {
+	t.Helper()
+	return p.SlotFor(t, svc, p.Resource, start)
+}
+
+// SlotFor creates an open manual slot with the service's settings. Like the
 // generator, a slot of a service that reserves time gets its busy block
 // right away when the time is free.
-func (p Provider) Slot(t testing.TB, svc store.Service, start time.Time) store.Slot {
+func (p Provider) SlotFor(t testing.TB, svc store.Service, r store.Resource, start time.Time) store.Slot {
 	t.Helper()
 	ctx := context.Background()
 	end := start.Add(time.Duration(svc.DurationMinutes) * time.Minute)
 	var slot store.Slot
 	err := pgx.BeginFunc(ctx, p.DB, func(tx pgx.Tx) error {
 		q := store.New(tx)
-		if err := booking.LockResourceTx(ctx, q, p.Provider.ID, p.Resource.ID); err != nil {
+		if err := booking.LockResourceTx(ctx, q, p.Provider.ID, r.ID); err != nil {
 			return err
 		}
 		var err error
 		slot, err = q.InsertSlot(ctx, store.InsertSlotParams{
-			ProviderID: p.Provider.ID, ServiceID: svc.ID, ResourceID: p.Resource.ID,
+			ProviderID: p.Provider.ID, ServiceID: svc.ID, ResourceID: r.ID,
 			StartTime: start.UTC(), EndTime: end.UTC(),
 			BusyUntil: end.Add(time.Duration(svc.BufferAfterMinutes) * time.Minute).UTC(),
 			Capacity:  svc.Capacity, ReservesTime: svc.ReservesTime, Origin: "manual",

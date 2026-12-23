@@ -1,0 +1,138 @@
+package public
+
+import "strconv"
+
+// ManagePage is one booking: the confirmation right after booking, and the
+// page to view, move or cancel it later.
+templ ManagePage(m Manage) {
+	@shell("Your booking: "+m.Business.Name, &m.Business) {
+		if m.New {
+			<h1 class="page-title">You're booked!</h1>
+			<p class="mt-2 text-ink-600">See you soon, { m.Name }. Keep this page: we don't send texts or emails.</p>
+		} else {
+			<h1 class="page-title">Your booking</h1>
+		}
+		if len(m.Updates) > 0 {
+			<section class="mt-5 grid gap-2" aria-label="Updates">
+				for _, u := range m.Updates {
+					<div class="update">
+						<p class="font-semibold">{ u.Text }</p>
+						if u.Message != "" {
+							<p class="mt-0.5 break-words">“{ u.Message }”</p>
+						}
+						<p class="mt-0.5 text-sm">{ u.At }</p>
+					</div>
+				}
+			</section>
+		}
+		<section class="card mt-5" aria-label="Booking details">
+			<div class="flex items-start justify-between gap-3">
+				<div class="min-w-0">
+					<h2 class="font-semibold text-ink-950">{ m.Service }</h2>
+					if m.With != "" {
+						<p class="mt-0.5 font-medium text-ink-800">{ m.With }</p>
+					}
+					<p class="mt-0.5 text-ink-800">{ m.When }</p>
+					<p class="text-sm text-ink-600">{ m.Business.Zone }</p>
+				</div>
+				@statusPill(m.StatusKind, m.Status)
+			</div>
+			<dl class="details">
+				<div><dt>Name</dt><dd>{ m.Name }</dd></div>
+				if m.Quantity > 1 {
+					<div><dt>People</dt><dd>{ strconv.Itoa(m.Quantity) }</dd></div>
+				}
+				<div>
+					<dt>Price</dt>
+					<dd>
+						{ m.Total }
+						if m.Upcoming && m.Total != "Free" {
+							<span class="font-normal text-ink-600">(pay at the visit)</span>
+						}
+					</dd>
+				</div>
+			</dl>
+			<div class="ticket">
+				<p class="text-sm text-ink-600">Booking code</p>
+				<p class="ticket-code">{ m.Code }</p>
+				if m.QR != "" {
+					<svg class="ticket-qr" viewBox={ qrBox(m.QRSize) } role="img" aria-label="QR code with your booking code" shape-rendering="crispEdges">
+						<path d={ m.QR } fill="currentColor"></path>
+					</svg>
+				}
+				if m.Upcoming {
+					<p class="mt-2 text-sm text-ink-600">Show this when you arrive. Tip: take a screenshot.</p>
+				}
+			</div>
+		</section>
+		if m.Upcoming {
+			<section class="mt-7" aria-labelledby="keep-title">
+				<h2 id="keep-title" class="section-heading">Don't forget it</h2>
+				<div class="mt-3 grid gap-3">
+					<a href={ templ.SafeURL(m.CalendarURL) } class="btn-secondary">
+						@icon("calendar")
+						Add to calendar, with a reminder
+					</a>
+					<a href={ templ.SafeURL(m.GoogleURL) } target="_blank" rel="noopener noreferrer" class="btn-secondary">
+						@icon("calendar")
+						Add to Google Calendar
+					</a>
+					<a href={ templ.SafeURL(m.WhatsAppSelf) } target="_blank" rel="noopener noreferrer" class="btn-secondary">
+						@icon("chat")
+						Send to myself on WhatsApp
+					</a>
+					<button type="button" class="btn-secondary" data-copy={ m.Link } hidden>
+						@icon("link")
+						<span data-copy-text>Copy booking link</span>
+					</button>
+					<button
+						type="button"
+						class="btn-secondary"
+						data-save-booking
+						data-slug={ m.Business.Slug }
+						data-token={ m.Token }
+						data-code={ m.Code }
+						data-start={ m.StartUnix }
+						if m.New {
+							data-auto
+						}
+						hidden
+					>
+						@icon("save")
+						<span data-save-text aria-live="polite">Save to this phone</span>
+					</button>
+				</div>
+				<p class="mt-3 text-sm text-ink-600">Anyone with your booking link can change this booking, so share it with care.</p>
+			</section>
+		}
+		if m.MoveURL != "" || m.CanCancel || m.ChangeNote != "" || (m.StatusKind != "confirmed" && m.RebookURL != "") {
+			<section class="mt-7" aria-labelledby="change-title">
+				if m.StatusKind == "confirmed" {
+					<h2 id="change-title" class="section-heading">Change of plans?</h2>
+				} else {
+					<h2 id="change-title" class="section-heading">Come again</h2>
+				}
+				if m.ChangeNote != "" {
+					<p class="card mt-3 text-ink-700">{ m.ChangeNote }</p>
+				}
+				<div class="mt-3 grid gap-3">
+					if m.MoveURL != "" {
+						<a href={ templ.SafeURL(m.MoveURL) } class="btn-secondary">Move to another time</a>
+					}
+					if m.CanCancel {
+						<details class="cancel">
+							<summary class="btn-secondary">Cancel booking</summary>
+							<form method="post" action={ templ.SafeURL(m.CancelURL) } class="card mt-3" data-once>
+								<p class="text-ink-700">Cancel { m.Service } on { m.When }? You can't undo this.</p>
+								<button type="submit" class="btn-danger mt-4 w-full">Yes, cancel it</button>
+							</form>
+						</details>
+					}
+					if m.StatusKind != "confirmed" && m.RebookURL != "" {
+						<a href={ templ.SafeURL(m.RebookURL) } class="btn-primary">Book another time</a>
+					}
+				</div>
+			</section>
+		}
+	}
+}

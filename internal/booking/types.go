@@ -54,6 +54,8 @@ type Booking struct {
 	SlotID        int64
 	ServiceID     int64
 	CustomerID    int64
+	ResourceID    int64 // the person or place that is booked
+	ResourceName  string
 	Quantity      int
 	Status        Status
 	Code          string
@@ -77,6 +79,8 @@ func bookingFromRow(r store.GetBookingDetailRow) Booking {
 		SlotID:       r.SlotID,
 		ServiceID:    r.ServiceID,
 		CustomerID:   r.CustomerID,
+		ResourceID:   r.ResourceID,
+		ResourceName: r.ResourceName,
 		Quantity:     int(r.Quantity),
 		Status:       Status(r.Status),
 		Code:         r.Code,
@@ -109,8 +113,11 @@ type CustomerInput struct {
 
 // CreateInput is everything Create needs.
 type CreateInput struct {
-	ProviderID     int64
-	SlotID         int64
+	ProviderID int64
+	SlotID     int64
+	// AnyResource books the slot's start time with whoever is free, not
+	// just the slot's own person or place.
+	AnyResource    bool
 	Customer       CustomerInput
 	Quantity       int
 	IdempotencyKey string // generated when the form renders; 16–100 chars

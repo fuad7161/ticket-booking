@@ -69,20 +69,16 @@ func releaseIfUnused(ctx context.Context, q *store.Queries, s store.Slot, booked
 	return ReleaseSlotTx(ctx, q, s.ProviderID, s.ID)
 }
 
-// AddTimeOff blocks [start, end) on the provider's resource (holiday,
-// break). It returns ErrTimeTaken if anything is already booked or reserved
+// AddTimeOff blocks [start, end) for one person or place (holiday, break,
+// repairs). It returns ErrTimeTaken if anything is already booked or reserved
 // in that time. (The editor that lists the conflicts comes in M4.)
-func (e *Engine) AddTimeOff(ctx context.Context, providerID int64, start, end time.Time, note string, by Actor) (int64, error) {
+func (e *Engine) AddTimeOff(ctx context.Context, providerID, resourceID int64, start, end time.Time, note string, by Actor) (int64, error) {
 	if !end.After(start) {
 		return 0, &InputError{Field: "end", Problem: "must be after start"}
 	}
 	var id int64
 	err := e.inTx(ctx, func(tx pgx.Tx, q *store.Queries) error {
-		res, err := q.GetDefaultResource(ctx, providerID)
-		if err != nil {
-			return notFound(err)
-		}
-		if err := LockResourceTx(ctx, q, providerID, res.ID); err != nil {
+		if err := LockResourceTx(ctx, q, providerID, resourceID); err != nil {
 			return err
 		}
 		sp, err := tx.Begin(ctx)
@@ -90,7 +86,7 @@ func (e *Engine) AddTimeOff(ctx context.Context, providerID int64, start, end ti
 			return err
 		}
 		id, err = store.New(sp).InsertTimeOff(ctx, store.InsertTimeOffParams{
-			ProviderID: providerID, ResourceID: res.ID, StartTime: start.UTC(), EndTime: end.UTC(), Note: note,
+			ProviderID: providerID, ResourceID: resourceID, StartTime: start.UTC(), EndTime: end.UTC(), Note: note,
 		})
 		if err != nil {
 			_ = sp.Rollback(ctx)
@@ -103,7 +99,7 @@ func (e *Engine) AddTimeOff(ctx context.Context, providerID int64, start, end ti
 			return err
 		}
 		return audit(ctx, q, providerID, by, "time_off.create", "busy_block", id, nil,
-			map[string]any{"start": start.UTC(), "end": end.UTC()})
+			map[string]any{"resource_id": resourceID, "start": start.UTC(), "end": end.UTC()})
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		err = ErrNotFound

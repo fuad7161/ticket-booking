@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"runtime/debug"
+	"strings"
 	"time"
 )
 
@@ -65,12 +66,25 @@ func accessLog(next http.Handler) http.Handler {
 		}
 		Logger(r.Context()).Log(r.Context(), level, "request",
 			"method", r.Method,
-			"path", r.URL.Path,
+			"path", logPath(r.URL.Path),
 			"status", rec.status,
 			"duration_ms", time.Since(start).Milliseconds(),
 			"htmx", r.Header.Get("HX-Request") == "true",
 		)
 	})
+}
+
+// logPath hides the secret part of manage links: whoever has it can change
+// the booking, so it must not end up in the logs.
+func logPath(p string) string {
+	rest, ok := strings.CutPrefix(p, "/b/")
+	if !ok {
+		return p
+	}
+	if _, after, found := strings.Cut(rest, "/"); found {
+		return "/b/***/" + after
+	}
+	return "/b/***"
 }
 
 // recoverPanic turns a panic into a 500 response and logs the stack trace,

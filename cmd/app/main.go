@@ -8,6 +8,7 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -22,6 +23,7 @@ import (
 	"github.com/riverqueue/river"
 	"github.com/riverqueue/river/riverdriver/riverpgxv5"
 
+	"bookingapp/internal/booking"
 	"bookingapp/internal/platform/clock"
 	"bookingapp/internal/platform/config"
 	"bookingapp/internal/platform/db"
@@ -99,17 +101,26 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 		}
 	}
 
+	// Hashed so the key has a fixed length and differs from other uses of
+	// the secret.
+	tokenKey := sha256.Sum256([]byte("booking-manage-links\x00" + cfg.SessionSecret))
+	engine, err := booking.New(booking.Config{DB: pool, Clock: clock.Real{}, TokenKey: tokenKey[:]})
+	if err != nil {
+		return err
+	}
+
 	jobs, err := startJobs(ctx, pool, logger)
 	if err != nil {
 		return err
 	}
 
 	handler := server.New(server.Deps{
-		Config:  cfg,
-		Logger:  logger,
-		Clock:   clock.Real{},
-		DB:      pool,
-		Queries: store.New(pool),
+		Config:   cfg,
+		Logger:   logger,
+		Clock:    clock.Real{},
+		DB:       pool,
+		Queries:  store.New(pool),
+		Bookings: engine,
 	})
 	srv := server.NewHTTPServer(cfg.Addr, handler)
 

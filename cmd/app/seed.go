@@ -23,11 +23,13 @@ import (
 type seedService struct {
 	params store.CreateServiceParams
 	rules  []store.CreateAvailabilityRuleParams
+	by     []int           // who or what does it, as indexes of people; empty: all
 	oneOff []time.Duration // one-off times, as an offset from next Saturday 00:00 local
 }
 
 type seedProvider struct {
 	provider store.CreateProviderParams
+	people   []string // people or places to book; empty: just the business itself
 	services []seedService
 }
 
@@ -41,8 +43,18 @@ func weekly(from, to int, days ...time.Weekday) []store.CreateAvailabilityRulePa
 	return out
 }
 
+func hourly(name string, minutes int32, minor int64) store.CreateServiceParams {
+	return store.CreateServiceParams{
+		Name: name, PriceMinor: price(minor), DurationMinutes: minutes,
+		Capacity: 1, MaxPerBooking: 1, MinNoticeMinutes: 60, MaxAdvanceDays: 30, CancelCutoffMinutes: 720, Preset: "appointment",
+	}
+}
+
 // Bangladesh: the weekend is Friday.
-var satToThu = []time.Weekday{time.Saturday, time.Sunday, time.Monday, time.Tuesday, time.Wednesday, time.Thursday}
+var (
+	satToThu = []time.Weekday{time.Saturday, time.Sunday, time.Monday, time.Tuesday, time.Wednesday, time.Thursday}
+	everyDay = append([]time.Weekday{time.Friday}, satToThu...)
+)
 
 var seedData = []seedProvider{
 	{
@@ -91,6 +103,27 @@ var seedData = []seedProvider{
 			},
 		},
 	},
+	{ // two barbers; only the first trims beards
+		provider: store.CreateProviderParams{
+			Slug: "two-chairs", Name: "Two Chairs Salon", Timezone: "Asia/Dhaka", Currency: "BDT", Phone: "+8801711000003",
+		},
+		people: []string{"Rahim", "Sumon"},
+		services: []seedService{
+			{params: hourly("Haircut", 30, 40000), rules: weekly(10*60, 20*60, satToThu...)},
+			{params: hourly("Beard trim", 15, 20000), rules: weekly(10*60, 20*60, satToThu...), by: []int{0}},
+		},
+	},
+	{ // two turfs, several games on each
+		provider: store.CreateProviderParams{
+			Slug: "goal-box", Name: "Goal Box Turf", Timezone: "Asia/Dhaka", Currency: "BDT", Phone: "+8801711000004",
+		},
+		people: []string{"Turf A", "Turf B"},
+		services: []seedService{
+			{params: hourly("Football, 1 hour", 60, 250000), rules: weekly(8*60, 23*60, everyDay...)},
+			{params: hourly("Football, 2 hours", 120, 450000), rules: weekly(8*60, 22*60, everyDay...)},
+			{params: hourly("Cricket, 1 hour", 60, 200000), rules: weekly(8*60, 23*60, everyDay...), by: []int{1}},
+		},
+	},
 }
 
 func seed(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
@@ -123,8 +156,17 @@ func seed(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 				return err
 			}
 			providerID = p.ID
-			if _, err := q.CreateResource(ctx, store.CreateResourceParams{ProviderID: p.ID, Name: p.Name}); err != nil {
-				return err
+			names := sp.people
+			if len(names) == 0 {
+				names = []string{p.Name}
+			}
+			var people []int64
+			for _, name := range names {
+				res, err := q.CreateResource(ctx, store.CreateResourceParams{ProviderID: p.ID, Name: name})
+				if err != nil {
+					return err
+				}
+				people = append(people, res.ID)
 			}
 			loc, err := time.LoadLocation(p.Timezone)
 			if err != nil {
@@ -136,6 +178,18 @@ func seed(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 				if err != nil {
 					return err
 				}
+				does := people
+				if len(ss.by) > 0 {
+					does = nil
+					for _, i := range ss.by {
+						does = append(does, people[i])
+					}
+				}
+				for _, id := range does {
+					if err := q.LinkServiceResource(ctx, store.LinkServiceResourceParams{ProviderID: p.ID, ServiceID: svc.ID, ResourceID: id}); err != nil {
+						return err
+					}
+				}
 				for _, r := range ss.rules {
 					r.ProviderID, r.ServiceID = p.ID, svc.ID
 					if _, err := q.CreateAvailabilityRule(ctx, r); err != nil {
@@ -145,7 +199,7 @@ func seed(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 				for _, off := range ss.oneOff {
 					start := nextSaturday(clk.Now().In(loc)).Add(off)
 					oneOffs = append(oneOffs, func() error {
-						_, err := gen.AddSlot(ctx, p.ID, svc.ID, start, booking.System)
+						_, err := gen.AddSlot(ctx, p.ID, svc.ID, does[0], start, booking.System)
 						return err
 					})
 				}

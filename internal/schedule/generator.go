@@ -1,10 +1,12 @@
 package schedule
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"slices"
 	"time"
 
@@ -21,6 +23,7 @@ var (
 	ErrSlotExists      = errors.New("schedule: this service already has a time at that start")
 	ErrInPast          = errors.New("schedule: that time has already passed")
 	ErrServiceArchived = errors.New("schedule: the service is archived")
+	ErrNotDoingService = errors.New("schedule: this person or place doesn't do that service")
 )
 
 // Generator turns availability rules into slots. Slot rows are created and
@@ -84,25 +87,36 @@ func (g *Generator) SyncService(ctx context.Context, providerID, serviceID int64
 		if err != nil {
 			return notFound(err)
 		}
-		resource, err := q.GetDefaultResource(ctx, providerID)
+		// Lock every person and place, in ID order, before reading what
+		// they do: someone who no longer does this service may still have
+		// times to close.
+		all, err := q.ListResources(ctx, providerID)
 		if err != nil {
-			return notFound(err)
-		}
-		if err := booking.LockResourceTx(ctx, q, providerID, resource.ID); err != nil {
 			return err
+		}
+		for _, r := range all {
+			if err := booking.LockResourceTx(ctx, q, providerID, r.ID); err != nil {
+				return err
+			}
 		}
 
 		now := g.clock.Now()
-		want := map[int64]time.Time{} // unix seconds → start
+		want := map[slotKey]time.Time{}
 		if svc.ArchivedAt == nil && provider.ArchivedAt == nil {
 			rows, err := q.ListServiceRules(ctx, store.ListServiceRulesParams{ProviderID: providerID, ServiceID: serviceID})
 			if err != nil {
 				return err
 			}
+			doing, err := q.ListServiceResources(ctx, store.ListServiceResourcesParams{ProviderID: providerID, ServiceID: serviceID})
+			if err != nil {
+				return err
+			}
 			today := DateOf(now.In(loc))
-			for _, s := range Starts(rulesFrom(rows), loc, minutes(svc.DurationMinutes), today, today.AddDays(int(svc.MaxAdvanceDays)+1)) {
-				if s.After(now) {
-					want[s.Unix()] = s
+			for _, r := range doing {
+				for _, s := range Starts(rulesFor(rows, r.ID), loc, minutes(svc.DurationMinutes), today, today.AddDays(int(svc.MaxAdvanceDays)+1)) {
+					if s.After(now) {
+						want[slotKey{r.ID, s.Unix()}] = s
+					}
 				}
 			}
 		}
@@ -113,8 +127,9 @@ func (g *Generator) SyncService(ctx context.Context, providerID, serviceID int64
 		}
 		for _, row := range existing {
 			s := row.Slot
-			_, wanted := want[s.StartTime.Unix()]
-			delete(want, s.StartTime.Unix()) // handled: never insert a second slot at this time
+			key := slotKey{s.ResourceID, s.StartTime.Unix()}
+			_, wanted := want[key]
+			delete(want, key) // handled: never insert a second slot at this time
 			switch {
 			case s.Status == "cancelled":
 				// Cancelled by the provider (sick day): never brought back.
@@ -137,8 +152,8 @@ func (g *Generator) SyncService(ctx context.Context, providerID, serviceID int64
 			}
 		}
 
-		for _, start := range sortedTimes(want) {
-			slot, err := q.InsertSlot(ctx, slotParams(svc, resource.ID, start, "rule"))
+		for _, k := range sortedKeys(want) {
+			slot, err := q.InsertSlot(ctx, slotParams(svc, k.resource, want[k], "rule"))
 			if errors.Is(err, pgx.ErrNoRows) {
 				continue // a manual or past slot already holds this start time
 			}
@@ -207,10 +222,11 @@ func reserve(ctx context.Context, tx pgx.Tx, res *Result, s store.Slot) error {
 	return err
 }
 
-// AddSlot adds a one-off time for a service (a workshop, an extra session).
+// AddSlot adds a one-off time for a service (a workshop, an extra session)
+// with one of the people or places that do it.
 // For a service that reserves time it returns booking.ErrTimeTaken when the
 // provider is already busy then.
-func (g *Generator) AddSlot(ctx context.Context, providerID, serviceID int64, start time.Time, by booking.Actor) (store.Slot, error) {
+func (g *Generator) AddSlot(ctx context.Context, providerID, serviceID, resourceID int64, start time.Time, by booking.Actor) (store.Slot, error) {
 	var slot store.Slot
 	err := pgx.BeginTxFunc(ctx, g.db, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
 		q := store.New(tx)
@@ -224,14 +240,22 @@ func (g *Generator) AddSlot(ctx context.Context, providerID, serviceID int64, st
 		if !start.After(g.clock.Now()) {
 			return ErrInPast
 		}
-		resource, err := q.GetDefaultResource(ctx, providerID)
-		if err != nil {
-			return notFound(err)
-		}
-		if err := booking.LockResourceTx(ctx, q, providerID, resource.ID); err != nil {
+		if err := booking.LockResourceTx(ctx, q, providerID, resourceID); err != nil {
+			if errors.Is(err, booking.ErrNotFound) {
+				return ErrNotFound
+			}
 			return err
 		}
-		slot, err = q.InsertSlot(ctx, slotParams(svc, resource.ID, start, "manual"))
+		does, err := q.ResourceDoesService(ctx, store.ResourceDoesServiceParams{
+			ProviderID: providerID, ServiceID: serviceID, ResourceID: resourceID,
+		})
+		if err != nil {
+			return err
+		}
+		if !does {
+			return ErrNotDoingService
+		}
+		slot, err = q.InsertSlot(ctx, slotParams(svc, resourceID, start, "manual"))
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrSlotExists
 		}
@@ -244,7 +268,7 @@ func (g *Generator) AddSlot(ctx context.Context, providerID, serviceID int64, st
 			}
 		}
 		return booking.AuditTx(ctx, q, providerID, by, "slot.create", "slot", slot.ID, nil,
-			map[string]any{"service_id": serviceID, "start": slot.StartTime, "origin": "manual"})
+			map[string]any{"service_id": serviceID, "resource_id": resourceID, "start": slot.StartTime, "origin": "manual"})
 	})
 	return slot, err
 }
@@ -296,9 +320,14 @@ func slotParams(svc store.Service, resourceID int64, start time.Time, origin str
 	}
 }
 
-func rulesFrom(rows []store.AvailabilityRule) []Rule {
+// rulesFor returns the rules of one person or place: the shared ones plus
+// their own.
+func rulesFor(rows []store.AvailabilityRule, resourceID int64) []Rule {
 	out := make([]Rule, 0, len(rows))
 	for _, r := range rows {
+		if r.ResourceID != nil && *r.ResourceID != resourceID {
+			continue
+		}
 		rule := Rule{Weekday: time.Weekday(r.Weekday), Start: int(r.StartMinute), End: int(r.EndMinute)}
 		if r.IntervalMinutes != nil {
 			rule.Every = int(*r.IntervalMinutes)
@@ -316,13 +345,13 @@ func rulesFrom(rows []store.AvailabilityRule) []Rule {
 	return out
 }
 
-func sortedTimes(m map[int64]time.Time) []time.Time {
-	out := make([]time.Time, 0, len(m))
-	for _, t := range m {
-		out = append(out, t)
-	}
-	slices.SortFunc(out, func(a, b time.Time) int { return a.Compare(b) })
-	return out
+// slotKey is one start time of one person or place.
+type slotKey struct{ resource, start int64 } // start in unix seconds
+
+func sortedKeys(m map[slotKey]time.Time) []slotKey {
+	return slices.SortedFunc(maps.Keys(m), func(a, b slotKey) int {
+		return cmp.Or(cmp.Compare(a.start, b.start), cmp.Compare(a.resource, b.resource))
+	})
 }
 
 func notFound(err error) error {

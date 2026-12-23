@@ -36,10 +36,11 @@ SELECT
     b.id, b.provider_id, b.slot_id, b.customer_id, b.quantity, b.status, b.code,
     b.service_name, b.price_minor, b.currency, b.created_via, b.cancelled_by,
     b.cancel_reason, b.cancelled_at, b.status_changed_at, b.created_at,
-    s.service_id, s.resource_id, s.start_time, s.end_time,
+    s.service_id, s.resource_id, r.name AS resource_name, s.start_time, s.end_time,
     c.name AS customer_name, c.phone AS customer_phone
 FROM bookings b
 JOIN slots s ON s.id = b.slot_id AND s.provider_id = b.provider_id
+JOIN resources r ON r.id = s.resource_id AND r.provider_id = s.provider_id
 JOIN customers c ON c.id = b.customer_id AND c.provider_id = b.provider_id
 WHERE b.id = @id AND b.provider_id = @provider_id;
 
@@ -76,3 +77,19 @@ VALUES (@provider_id, @actor_kind, @actor_id, @action, @entity, @entity_id, @bef
 -- name: InsertNotification :exec
 INSERT INTO notifications (provider_id, recipient, booking_id, kind, message)
 VALUES (@provider_id, @recipient, @booking_id, @kind, @message);
+
+-- name: GetBookingLinkRef :one
+-- What is needed to derive a booking's manage token again.
+SELECT idempotency_key, manage_token_hash FROM bookings
+WHERE id = @id AND provider_id = @provider_id;
+
+-- name: SetManageTokenHash :exec
+UPDATE bookings
+SET manage_token_hash = @manage_token_hash, updated_at = now()
+WHERE id = @id AND provider_id = @provider_id;
+
+-- name: ListCustomerUpdates :many
+-- The timeline on the customer's booking page: what the provider did.
+SELECT kind, message, created_at FROM notifications
+WHERE provider_id = @provider_id AND booking_id = @booking_id::bigint AND recipient = 'customer'
+ORDER BY created_at DESC, id DESC;

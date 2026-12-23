@@ -1,6 +1,6 @@
 # Booking App: Plan, Workflow and TODOs
 
-**Stack:** Go + HTMX + PostgreSQL · **Status:** M2 schema + engine done · next: M3 (walking skeleton) · **Last review:** 2026-12-16
+**Stack:** Go + HTMX + PostgreSQL · **Status:** M3 walking skeleton + several people or places done · next: M4 (provider self-serve) · **Last review:** 2026-12-23
 
 ---
 
@@ -36,7 +36,7 @@ Small service businesses (barbers, tutors, therapists, yoga teachers, small even
 6. **Mobile first.** Both providers and customers mostly use phones.
 
 ### Non-goals for v1
-Online payments, multiple staff per business, customer accounts, marketplace or search, **SMS/WhatsApp messages and booking emails to customers (cost or free-tier limits)**, native apps, and billing providers for using the platform.
+Online payments, separate staff logins, customer accounts, marketplace or search, **SMS/WhatsApp messages and booking emails to customers (cost or free-tier limits)**, native apps, and billing providers for using the platform.
 
 ### How we'll know it works (success metrics)
 | Metric | Target |
@@ -80,7 +80,7 @@ The **mode** is only a preset that fills in settings. The engine never checks th
 **Change from the first draft:** the separate `slot_source` setting is gone. Both presets use the **same generator**: recurring rules plus optional one-off times. A weekly yoga class is a rule ("Tue 18:00–19:00, one session"). A haircut is a rule ("Mon–Fri 9:00–17:00, every 30 min"). One-off events are manual slots. So providers can repeat a class instead of creating it by hand every week.
 
 ### The "one person can't be in two places" rule (important)
-In v1 every provider is **one resource**: one person, one chair, one room. A provider offering *Haircut (30 min)* and *Beard trim (15 min)* must not get a haircut at 10:00 **and** a beard trim at 10:15. Per-slot capacity alone does **not** prevent this, so the first draft had a hidden double-booking bug.
+Whatever gets booked is a **resource**: a barber, a doctor, a chair, a room, a turf. A business has one or more. A barber offering *Haircut (30 min)* and *Beard trim (15 min)* must not get a haircut at 10:00 **and** a beard trim at 10:15. Per-slot capacity alone does **not** prevent this, so the first draft had a hidden double-booking bug.
 
 **The rule:** a slot occupies its resource for `[start, end + buffer)`. A resource can only be busy with **one slot at a time**, and that slot can hold up to `capacity` people.
 
@@ -88,7 +88,31 @@ In v1 every provider is **one resource**: one person, one chair, one room. A pro
 - Haircut: one slot with 1 spot. Overlapping start times (10:00, 10:15) disappear once one of them is booked.
 - Time off and breaks go into the **same busy table**, so they block bookings automatically.
 - This is enforced **in the database** with an exclusion constraint (see §6), not only in Go code.
-- When multi-staff arrives in v2, each staff member, chair or room becomes another resource. No redesign is needed.
+- Several barbers or turfs are several resources, each with its own times. Two barbers can work at once; neither can do two things at once.
+
+### Several people or places *(built 2026-12-23, moved up from v2)*
+Three plain questions cover every business we support:
+
+| Question | Internal name |
+|---|---|
+| **Who or what gets booked?** (Karim, Rahim · Turf A) | `resources` |
+| **Which of them do this service?** | `service_resources` |
+| **How many customers at the same time, for each one?** | `capacity` |
+
+- Customers see one list of times and pick **"Any available"** (default) or a name. With one person or place, they see no choice.
+- "Any available" takes whoever is free and has the fewest bookings that day. A group always stays with one person or place.
+- Hours belong to a service and apply to everyone who does it. One person can have extra hours of their own (`availability_rules.resource_id`). Time off is per person or place.
+- **Never raise `capacity` to stand for more staff.** One busy barber would then block the whole shop.
+
+| Business | How it is set up |
+|---|---|
+| Barber with N chairs | N people, spots 1 |
+| Doctor, by appointment | 1 person, spots 1 |
+| Doctor's evening session | 1 person, one session, spots 30 (no serial numbers yet) |
+| Turf (football, cricket…) | each turf is a place; each game and length is a service |
+| Yoga class, workshop | 1 person, spots 20 |
+
+**Doesn't fit, on purpose:** hotels and multi-day rentals (nights, not times), numbered seats, bookings that need two things at once (doctor + operating room, a full field that also splits in halves), restaurants (matching group size to tables).
 
 ---
 
@@ -165,7 +189,7 @@ These are recommendations; change them in the Phase 0 decisions if needed.
 ## 5. Main entities
 
 ```
-Provider ── Resource (v1: exactly one per provider)
+Provider ── Resource (one or more: a person or a place)
    │            │
    │            └── BusyBlock (time a resource is occupied: booked slots, events, time off)
    │
@@ -177,9 +201,10 @@ Provider ── Resource (v1: exactly one per provider)
 ```
 
 - **Provider**: account, business name, slug, timezone, currency, contact phone (shown on cancel-closed pages)
-- **Resource**: provider_id, name. v1 has one per provider (the provider themselves)
+- **Resource**: provider_id, name, archived_at. A person or place that gets booked; at least one per provider
+- **ServiceResource**: which resources do which service
 - **Service**: name, description, price_minor (integer, for example cents), duration, buffer_after, capacity, max_per_booking, reserves_time, min_notice, max_advance, cancel_cutoff, preset (only for UI display), archived_at
-- **AvailabilityRule**: service_id, weekday, start/end local time, interval, valid_from/valid_until
+- **AvailabilityRule**: service_id, resource_id (empty: everyone who does the service), weekday, start/end local time, interval, valid_from/valid_until
 - **Slot**: service_id, resource_id, start/end (UTC), capacity, booked_count, status (`open | closed | cancelled`), origin (`rule | manual`)
 - **BusyBlock**: resource_id, `during tstzrange`, kind (`slot | time_off`), slot_id nullable. Has an **exclusion constraint**: no two blocks on the same resource may overlap
 - **Booking**: slot_id, customer_id, quantity, status, code, manage_token_hash, idempotency_key, **price snapshot + service name snapshot**, cancelled_by, cancel_reason, created_via (`online | provider`)
@@ -253,19 +278,21 @@ stateDiagram-v2
 
 ```go
 // internal/booking (as built in M2). Every call is scoped by ProviderID.
-Create(ctx, CreateInput{ProviderID, SlotID, Customer, Quantity, IdempotencyKey, Via}) (Created{Booking, ManageToken, Replayed}, error)
-Reschedule(ctx, RescheduleInput{ProviderID, BookingID, NewSlotID, Actor}) (Booking, error)
+Create(ctx, CreateInput{ProviderID, SlotID, AnyResource, Customer, Quantity, IdempotencyKey, Via}) (Created{Booking, ManageToken, Replayed}, error)
+Reschedule(ctx, RescheduleInput{ProviderID, BookingID, NewSlotID, AnyResource, Actor}) (Booking, error)
 Cancel(ctx, CancelInput{ProviderID, BookingID, Actor, Reason}) (Booking, error) // customer via token, or provider
 CheckIn(ctx, providerID, code, actor) (Booking, error)                          // → attended
 MarkAttended / MarkNoShow(ctx, providerID, bookingID, actor) (Booking, error)  // incl. corrections
 CancelSlot(ctx, CancelSlotInput{ProviderID, SlotID, Actor, Reason}) (affected []Booking, error) // sick day
-AddTimeOff(ctx, providerID, start, end, note, actor) (id, error)
+AddTimeOff(ctx, providerID, resourceID, start, end, note, actor) (id, error)
 Get / FindByCode / FindByManageToken                                            // lookups
+OpenTimes(ctx, svc) / MoveTimes(ctx, svc, booking) ([]OpenTime, error)          // free times to show (M3); no locks, Create decides
+ManageToken(ctx, providerID, bookingID) (token, error)                          // the link again, after phone + code (M3)
 CheckInvariants(ctx, db) ([]string, error)                                      // tests + nightly job (M6)
 
 // internal/schedule
 SyncService(ctx, providerID, serviceID, actor) (Result{Created, Reopened, Updated, Closed, Blocked, Conflicts}, error)
-AddSlot(ctx, providerID, serviceID, start, actor) (Slot, error)                 // one-off time
+AddSlot(ctx, providerID, serviceID, resourceID, start, actor) (Slot, error)                 // one-off time
 SyncAll(ctx, log)                                                               // daily roll-forward (river job)
 ```
 
@@ -286,6 +313,18 @@ SyncAll(ctx, log)                                                               
 - **Slots snapshot their settings** (`end_time`, `busy_until` = end + buffer, `capacity`, `reserves_time`), so service edits only reach future *empty* slots (the generator refreshes those).
 - **Step 6:** the in-site notification rows are written now. Push/reminder jobs plug in through `booking.Hooks` (runs inside the transaction) in M5.
 - **Busy blocks** are written only by `internal/booking`; the generator uses its exported `*Tx` helpers under the same lock.
+
+**Implementation notes (people and places):**
+- Every person or place has its own slot at a start time: unique (service, resource, start). The exclusion constraint did not change.
+- `AnyResource` tries the people at that time one by one, **each in its own transaction**, so only one resource is locked at a time and nothing can deadlock.
+- The generator locks all of the provider's resources in ID order.
+
+**Implementation notes (M3):**
+- **Links:** `/{slug}`, `/{slug}/services/{id}`, `/{slug}/services/{id}/book`, `/{slug}/find`; the secret link is `/b/{token}`. Its token is hidden in the access log, and its pages are never cached or indexed.
+- **Default country** for phone numbers comes from the provider's own number, so there is no country setting.
+- **The QR holds only the booking code** (what check-in needs), never the secret link.
+- **If `SESSION_SECRET` changes,** old links keep working, but "Find my booking" gives older bookings a new link and the old one stops.
+- **M4 must reserve** the first path parts the app uses (`static`, `healthz`, `readyz`, `signup`, `login`…) so no business can take them as its link.
 
 **Errors are typed and map to friendly messages:**
 | Error | Customer sees |
@@ -368,7 +407,7 @@ Each milestone ends with something you can **demo**. Don't start the next one un
 
 ## M0: Decisions *(1–2 days)*
 Recommended answers are filled in. Change any you disagree with, then tick it.
-- [ ] v1 scope: **one resource (person) per provider**; multi-staff in v2
+- [x] v1 scope: **one or more people or places per provider** *(changed 2026-12-23: several barbers or turfs are too common to leave for v2)*
 - [x] Customer accounts: **no**, guest booking. **Phone number required**, email not asked
 - [x] Notifications: **no SMS, no booking emails in v1.** In-site bell + optional free web push + Call/WhatsApp links. *(decided 2026-12-15)*
 - [x] Email: **free-tier service, provider account emails only** (verify + password reset), protected by the email budget guard (§6). *(decided 2026-12-15)*
@@ -440,24 +479,35 @@ Engine (§7):
 
 **Exit check:** `make test` passes 50 runs in a row (`-count=50 -race`) with no flaky failures. Run it with `make test-stress`. ✅ 50/50 with `-race` (2026-12-16).
 
-## M3: Walking skeleton *(first real booking end-to-end)*
+## M3: Walking skeleton ✅ *(first real booking end-to-end, done 2026-12-23)*
 Uses seeded providers; there's no provider UI yet.
-- [ ] Public provider page `/{slug}` listing services
-- [ ] Service page: next available days shown first, HTMX loads times for a chosen date
-- [ ] "Spots left" + quantity picker only when max_per_booking > 1
-- [ ] Wording adapts: "Book this time" / "Get tickets"
-- [ ] Provider's Call / WhatsApp buttons on the public and booking pages
-- [ ] Customer form: name + phone (validated, country default from provider) → confirm (idempotency key in the form, button disabled while submitting)
-- [ ] Confirmation page: big code (QR for tickets), add-to-calendar (.ics **with alarm** + Google link), copy link, "Send to myself on WhatsApp", screenshot hint
-- [ ] "Save to this phone": manage tokens kept in the browser → **"My bookings"** list on the provider's page
-- [ ] **"Find my booking"**: phone + booking code → manage page (rate-limited)
-- [ ] Manage page via secret link: view status + provider messages, reschedule, cancel
-- [ ] Friendly "just taken" flow with nearest alternatives, keeping the form input
-- [ ] Mobile-first layout, accessible forms (labels, focus, contrast)
+- [x] Public provider page `/{slug}` listing services
+- [x] Service page: next available days shown first, HTMX loads times for a chosen date
+- [x] "Spots left" + quantity picker only when max_per_booking > 1
+- [x] Wording adapts: "Book this time" / "Get tickets"
+- [x] Provider's Call / WhatsApp buttons on the public and booking pages
+- [x] Customer form: name + phone (validated, country default from provider) → confirm (idempotency key in the form, button disabled while submitting)
+- [x] Confirmation page: big code (QR for tickets), add-to-calendar (.ics **with alarm** + Google link), copy link, "Send to myself on WhatsApp", screenshot hint
+- [x] "Save to this phone": manage tokens kept in the browser → **"My bookings"** list on the provider's page
+- [x] **"Find my booking"**: phone + booking code → manage page (rate-limited)
+- [x] Manage page via secret link: view status + provider messages, reschedule, cancel
+- [x] Friendly "just taken" flow with nearest alternatives, keeping the form input
+- [x] Mobile-first layout, accessible forms (labels, focus, contrast)
 
 **Exit check:** on a phone, book → close the browser → find the booking again → reschedule → cancel, with no help needed.
 
+## M3.5: Several people or places ✅ *(done 2026-12-23)*
+- [x] Migration: `service_resources`, own hours per person, slots per person; existing services linked automatically
+- [x] Generator makes times for everyone who does the service; closes empty times when someone stops
+- [x] "Any available" for booking and moving, sharing work fairly
+- [x] Customer pages: choose a name or "Any available"; hidden for a business with one
+- [x] Demo data: Two Chairs Salon (two barbers), Goal Box Turf (two turfs, three services)
+- [x] Tests: two barbers overlap but a third booking can't, 40 customers for 3 barbers, retries, turfs, groups
+
+---
+
 ## M4: Provider self-serve
+- [ ] **People and places:** add, rename, archive; tick who does each service; own hours and time off for each. Hidden until the business says it has more than one
 - [ ] Sign up, log in, log out (bcrypt, sessions, rate-limited)
 - [ ] `Mailer` with two drivers: `smtp` (free tier) and `console` (dev/tests, prints the email). `EmailBudget` counts every real send, including from dev, `EmailBudget` guard with P1 reserve, `email_log`, tests for the limits
 - [ ] Email verification (public page goes live after verifying; "Resend" button with cooldown)
@@ -506,7 +556,7 @@ Security & abuse:
 - [ ] Honeypot on the booking form (captcha such as Turnstile only if bots appear)
 - [ ] Limits: max upcoming bookings per phone number per provider (configurable)
 - [ ] Provider can **block a phone number** (fake or abusive bookings)
-- [ ] Rate-limit "Find my booking" (phone + code) against guessing
+- [x] Rate-limit "Find my booking" (phone + code) against guessing *(done in M3: 10 failed tries per phone number, 30 per visitor, each 15 min)*
 - [ ] Email abuse protection: per-account cooldowns, per-IP limits, honeypot on sign-up and reset forms (§6 rule 18)
 - [ ] Authorization tests: provider A can never read or change provider B's data
 - [ ] Input validation everywhere, with HTMX error partials
@@ -539,7 +589,7 @@ Deploy:
 - [ ] Watch 2–3 of them set up in person (or over a call) and note every hesitation
 - [ ] Track setup time, bookings per week, no-show rate, cancellation rate, booking errors
 - [ ] Weekly feedback call → fix the top 3 issues each week
-- [ ] Decide v2 priorities from real usage (likely candidates: paid automatic reminders, payments/deposits, multi-staff)
+- [ ] Decide v2 priorities from real usage (likely candidates: paid automatic reminders, payments/deposits)
 - [ ] Ask providers: did the free "Remind" button + push reduce no-shows enough, or would they **pay** for automatic SMS/WhatsApp reminders?
 
 **Exit check:** ≥ 60% of pilot providers are still using it after 4 weeks.
@@ -550,7 +600,6 @@ Deploy:
 - [ ] Paid automatic messages (SMS, WhatsApp Business API): could be a **paid add-on** for providers so the platform doesn't carry the cost
 - [ ] Phone verification with an OTP code (needs SMS, so it also costs money)
 - [ ] Online payments and deposits (this brings back **temporary holds** during checkout)
-- [ ] Multiple staff/resources per provider, with staff picked at booking
 - [ ] Waitlist when a slot is full (auto-offer the spot freed by a cancellation)
 - [ ] Per-ticket codes for group bookings and partial check-in
 - [ ] Live walk-in queue mode (third preset)

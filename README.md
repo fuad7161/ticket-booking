@@ -12,7 +12,7 @@ See [PLAN.md](PLAN.md) for the vision, rules and milestones.
 ## Quick start
 ```sh
 make setup   # builds tools, starts Postgres, generates code, runs migrations
-make seed    # optional: demo barber + yoga studio with generated times
+make seed    # optional: demo barbers, yoga studio and turf with generated times
 make dev     # http://localhost:7331 (live reload)
 ```
 

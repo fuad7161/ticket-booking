@@ -23,12 +23,34 @@ INSERT INTO resources (provider_id, name)
 VALUES (@provider_id, @name)
 RETURNING *;
 
--- name: GetDefaultResource :one
--- v1: every provider has exactly one resource (themselves).
-SELECT * FROM resources
-WHERE provider_id = @provider_id
-ORDER BY id
-LIMIT 1;
+-- name: ListResources :many
+-- Everyone and everything that can be booked, archived ones included.
+SELECT * FROM resources WHERE provider_id = @provider_id ORDER BY id;
+
+-- name: LinkServiceResource :exec
+-- This person or place does this service.
+INSERT INTO service_resources (provider_id, service_id, resource_id)
+VALUES (@provider_id, @service_id, @resource_id)
+ON CONFLICT DO NOTHING;
+
+-- name: UnlinkServiceResource :execrows
+DELETE FROM service_resources
+WHERE provider_id = @provider_id AND service_id = @service_id AND resource_id = @resource_id;
+
+-- name: ListServiceResources :many
+-- Who or what does this service now.
+SELECT r.* FROM resources r
+JOIN service_resources sr ON sr.resource_id = r.id AND sr.provider_id = r.provider_id
+WHERE r.provider_id = @provider_id AND sr.service_id = @service_id AND r.archived_at IS NULL
+ORDER BY r.id;
+
+-- name: ResourceDoesService :one
+SELECT EXISTS (
+    SELECT 1 FROM service_resources sr
+    JOIN resources r ON r.id = sr.resource_id AND r.provider_id = sr.provider_id
+    WHERE sr.provider_id = @provider_id AND sr.service_id = @service_id
+      AND sr.resource_id = @resource_id AND r.archived_at IS NULL
+)::boolean;
 
 -- name: LockResource :one
 -- First lock of every booking transaction (PLAN.md §6 rule 1).
@@ -59,10 +81,10 @@ ORDER BY id;
 -- name: CreateAvailabilityRule :one
 INSERT INTO availability_rules (
     provider_id, service_id, weekday, start_minute, end_minute,
-    interval_minutes, valid_from, valid_until
+    interval_minutes, valid_from, valid_until, resource_id
 ) VALUES (
     @provider_id, @service_id, @weekday, @start_minute, @end_minute,
-    @interval_minutes, @valid_from, @valid_until
+    @interval_minutes, @valid_from, @valid_until, @resource_id
 )
 RETURNING *;
 

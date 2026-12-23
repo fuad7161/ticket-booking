@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	"bookingapp/internal/platform/clock"
 	"bookingapp/internal/platform/config"
 	"bookingapp/internal/store"
@@ -30,6 +32,10 @@ type fakeQueries struct {
 }
 
 func (f fakeQueries) Ping(context.Context) (int32, error) { return 1, f.err }
+
+func (f fakeQueries) GetProviderBySlug(context.Context, string) (store.Provider, error) {
+	return store.Provider{}, pgx.ErrNoRows
+}
 
 var _ store.Querier = fakeQueries{}
 
@@ -89,8 +95,10 @@ func TestHomeRendersLayout(t *testing.T) {
 }
 
 func TestUnknownPathIs404(t *testing.T) {
-	if rec := do(newTestHandler(nil), "GET", "/nope", nil); rec.Code != http.StatusNotFound {
-		t.Fatalf("got %d", rec.Code)
+	for _, path := range []string{"/nope", "/signup", "/favicon.ico", "/NO_PE", "/a/b/c/d", "/nope/find", "/nope/services/1"} {
+		if rec := do(newTestHandler(nil), "GET", path, nil); rec.Code != http.StatusNotFound {
+			t.Errorf("%s: got %d", path, rec.Code)
+		}
 	}
 }
 

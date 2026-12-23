@@ -13,12 +13,12 @@ import (
 const createAvailabilityRule = `-- name: CreateAvailabilityRule :one
 INSERT INTO availability_rules (
     provider_id, service_id, weekday, start_minute, end_minute,
-    interval_minutes, valid_from, valid_until
+    interval_minutes, valid_from, valid_until, resource_id
 ) VALUES (
     $1, $2, $3, $4, $5,
-    $6, $7, $8
+    $6, $7, $8, $9
 )
-RETURNING id, provider_id, service_id, weekday, start_minute, end_minute, interval_minutes, valid_from, valid_until, created_at
+RETURNING id, provider_id, service_id, weekday, start_minute, end_minute, interval_minutes, valid_from, valid_until, created_at, resource_id
 `
 
 type CreateAvailabilityRuleParams struct {
@@ -30,6 +30,7 @@ type CreateAvailabilityRuleParams struct {
 	IntervalMinutes *int32
 	ValidFrom       *time.Time
 	ValidUntil      *time.Time
+	ResourceID      *int64
 }
 
 func (q *Queries) CreateAvailabilityRule(ctx context.Context, arg CreateAvailabilityRuleParams) (AvailabilityRule, error) {
@@ -42,6 +43,7 @@ func (q *Queries) CreateAvailabilityRule(ctx context.Context, arg CreateAvailabi
 		arg.IntervalMinutes,
 		arg.ValidFrom,
 		arg.ValidUntil,
+		arg.ResourceID,
 	)
 	var i AvailabilityRule
 	err := row.Scan(
@@ -55,6 +57,7 @@ func (q *Queries) CreateAvailabilityRule(ctx context.Context, arg CreateAvailabi
 		&i.ValidFrom,
 		&i.ValidUntil,
 		&i.CreatedAt,
+		&i.ResourceID,
 	)
 	return i, err
 }
@@ -104,7 +107,7 @@ func (q *Queries) CreateProvider(ctx context.Context, arg CreateProviderParams) 
 const createResource = `-- name: CreateResource :one
 INSERT INTO resources (provider_id, name)
 VALUES ($1, $2)
-RETURNING id, provider_id, name, created_at
+RETURNING id, provider_id, name, created_at, archived_at
 `
 
 type CreateResourceParams struct {
@@ -120,6 +123,7 @@ func (q *Queries) CreateResource(ctx context.Context, arg CreateResourceParams) 
 		&i.ProviderID,
 		&i.Name,
 		&i.CreatedAt,
+		&i.ArchivedAt,
 	)
 	return i, err
 }
@@ -209,26 +213,6 @@ func (q *Queries) DeleteAvailabilityRule(ctx context.Context, arg DeleteAvailabi
 	return result.RowsAffected(), nil
 }
 
-const getDefaultResource = `-- name: GetDefaultResource :one
-SELECT id, provider_id, name, created_at FROM resources
-WHERE provider_id = $1
-ORDER BY id
-LIMIT 1
-`
-
-// v1: every provider has exactly one resource (themselves).
-func (q *Queries) GetDefaultResource(ctx context.Context, providerID int64) (Resource, error) {
-	row := q.db.QueryRow(ctx, getDefaultResource, providerID)
-	var i Resource
-	err := row.Scan(
-		&i.ID,
-		&i.ProviderID,
-		&i.Name,
-		&i.CreatedAt,
-	)
-	return i, err
-}
-
 const getProvider = `-- name: GetProvider :one
 SELECT id, slug, name, timezone, currency, phone, created_at, updated_at, archived_at FROM providers WHERE id = $1
 `
@@ -305,6 +289,24 @@ func (q *Queries) GetService(ctx context.Context, arg GetServiceParams) (Service
 	return i, err
 }
 
+const linkServiceResource = `-- name: LinkServiceResource :exec
+INSERT INTO service_resources (provider_id, service_id, resource_id)
+VALUES ($1, $2, $3)
+ON CONFLICT DO NOTHING
+`
+
+type LinkServiceResourceParams struct {
+	ProviderID int64
+	ServiceID  int64
+	ResourceID int64
+}
+
+// This person or place does this service.
+func (q *Queries) LinkServiceResource(ctx context.Context, arg LinkServiceResourceParams) error {
+	_, err := q.db.Exec(ctx, linkServiceResource, arg.ProviderID, arg.ServiceID, arg.ResourceID)
+	return err
+}
+
 const listActiveProviderIDs = `-- name: ListActiveProviderIDs :many
 SELECT id FROM providers WHERE archived_at IS NULL ORDER BY id
 `
@@ -374,8 +376,78 @@ func (q *Queries) ListActiveServices(ctx context.Context, providerID int64) ([]S
 	return items, nil
 }
 
+const listResources = `-- name: ListResources :many
+SELECT id, provider_id, name, created_at, archived_at FROM resources WHERE provider_id = $1 ORDER BY id
+`
+
+// Everyone and everything that can be booked, archived ones included.
+func (q *Queries) ListResources(ctx context.Context, providerID int64) ([]Resource, error) {
+	rows, err := q.db.Query(ctx, listResources, providerID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Resource{}
+	for rows.Next() {
+		var i Resource
+		if err := rows.Scan(
+			&i.ID,
+			&i.ProviderID,
+			&i.Name,
+			&i.CreatedAt,
+			&i.ArchivedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listServiceResources = `-- name: ListServiceResources :many
+SELECT r.id, r.provider_id, r.name, r.created_at, r.archived_at FROM resources r
+JOIN service_resources sr ON sr.resource_id = r.id AND sr.provider_id = r.provider_id
+WHERE r.provider_id = $1 AND sr.service_id = $2 AND r.archived_at IS NULL
+ORDER BY r.id
+`
+
+type ListServiceResourcesParams struct {
+	ProviderID int64
+	ServiceID  int64
+}
+
+// Who or what does this service now.
+func (q *Queries) ListServiceResources(ctx context.Context, arg ListServiceResourcesParams) ([]Resource, error) {
+	rows, err := q.db.Query(ctx, listServiceResources, arg.ProviderID, arg.ServiceID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Resource{}
+	for rows.Next() {
+		var i Resource
+		if err := rows.Scan(
+			&i.ID,
+			&i.ProviderID,
+			&i.Name,
+			&i.CreatedAt,
+			&i.ArchivedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listServiceRules = `-- name: ListServiceRules :many
-SELECT id, provider_id, service_id, weekday, start_minute, end_minute, interval_minutes, valid_from, valid_until, created_at FROM availability_rules
+SELECT id, provider_id, service_id, weekday, start_minute, end_minute, interval_minutes, valid_from, valid_until, created_at, resource_id FROM availability_rules
 WHERE provider_id = $1 AND service_id = $2
 ORDER BY weekday, start_minute, id
 `
@@ -405,6 +477,7 @@ func (q *Queries) ListServiceRules(ctx context.Context, arg ListServiceRulesPara
 			&i.ValidFrom,
 			&i.ValidUntil,
 			&i.CreatedAt,
+			&i.ResourceID,
 		); err != nil {
 			return nil, err
 		}
@@ -433,4 +506,45 @@ func (q *Queries) LockResource(ctx context.Context, arg LockResourceParams) (int
 	var id int64
 	err := row.Scan(&id)
 	return id, err
+}
+
+const resourceDoesService = `-- name: ResourceDoesService :one
+SELECT EXISTS (
+    SELECT 1 FROM service_resources sr
+    JOIN resources r ON r.id = sr.resource_id AND r.provider_id = sr.provider_id
+    WHERE sr.provider_id = $1 AND sr.service_id = $2
+      AND sr.resource_id = $3 AND r.archived_at IS NULL
+)::boolean
+`
+
+type ResourceDoesServiceParams struct {
+	ProviderID int64
+	ServiceID  int64
+	ResourceID int64
+}
+
+func (q *Queries) ResourceDoesService(ctx context.Context, arg ResourceDoesServiceParams) (bool, error) {
+	row := q.db.QueryRow(ctx, resourceDoesService, arg.ProviderID, arg.ServiceID, arg.ResourceID)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const unlinkServiceResource = `-- name: UnlinkServiceResource :execrows
+DELETE FROM service_resources
+WHERE provider_id = $1 AND service_id = $2 AND resource_id = $3
+`
+
+type UnlinkServiceResourceParams struct {
+	ProviderID int64
+	ServiceID  int64
+	ResourceID int64
+}
+
+func (q *Queries) UnlinkServiceResource(ctx context.Context, arg UnlinkServiceResourceParams) (int64, error) {
+	result, err := q.db.Exec(ctx, unlinkServiceResource, arg.ProviderID, arg.ServiceID, arg.ResourceID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }

@@ -1,6 +1,6 @@
 # Booking App: Project Overview & Feature List
 
-> Snapshot: **2026-12-16** · Status: **M1 Foundation ✅ · M2 Schema + Engine ✅ · next: M3 Walking skeleton**
+> Snapshot: **2026-12-23** · Status: **M1 Foundation ✅ · M2 Schema + Engine ✅ · M3 Walking skeleton ✅ · Several people or places ✅ · next: M4 Provider self-serve**
 > Source of truth for rules and decisions: [`PLAN.md`](../PLAN.md). This file is a quick overview and checklist.
 
 **Legend:** ✅ done · ⬜ to do · 🔒 enforced by the database
@@ -18,7 +18,7 @@ A booking page for small businesses (barbers, tutors, therapists, yoga teachers,
 - **Zero messaging cost in v1:** no SMS and no customer emails. Updates appear in the site, through optional web push, and through Call/WhatsApp links. Email is used only for provider account mail (Brevo free plan, budget-guarded).
 
 ### Not in v1
-Online payments, multiple staff, customer accounts, marketplace, SMS/WhatsApp API, customer emails, native apps, platform billing.
+Online payments, separate staff logins, customer accounts, marketplace, SMS/WhatsApp API, customer emails, native apps, platform billing.
 
 ### Success metrics
 | Metric | Target |
@@ -61,9 +61,9 @@ internal/auth/           accounts (M4, stub)
 internal/notify/         inbox, web push, budgeted email (M4/M5, stub)
 internal/server/         HTTP handlers + middleware (thin)
 internal/store/          sqlc output; queries in store/queries/*.sql
-internal/platform/       config, clock, db (+ dbtest for isolated test schemas)
+internal/platform/       config, clock, phone (E.164), db (+ dbtest for isolated test schemas)
 web/                     templ components, static assets (embedded), Tailwind source
-migrations/              00001_init, 00002_core_schema, 00003_river
+migrations/              00001_init, 00002_core_schema, 00003_river, 00004_people_and_places
 .github/workflows/ci.yml CI pipeline
 ```
 
@@ -74,7 +74,7 @@ Rule: `booking` and `schedule` never import `server`.
 ## 4. Data model
 
 ```
-Provider ── Resource (v1: exactly one per provider)
+Provider ── Resource (one or more: a person or a place)
    │            └── BusyBlock (booked slots, sessions, time off)
    ├── Service ── AvailabilityRule (recurring open hours)
    │      └── Slot ── Booking ── Customer (per provider, by phone)
@@ -84,7 +84,8 @@ Provider ── Resource (v1: exactly one per provider)
 | Table | Key points | Status |
 |---|---|---|
 | `providers` | unique slug, timezone, currency, contact phone | ✅ |
-| `resources` | one per provider in v1 | ✅ |
+| `resources` | people or places that get booked, one or more | ✅ |
+| `service_resources` | who or what does each service | ✅ |
 | `services` | duration, buffer, capacity, max per booking, booking window, cancel cut-off, price, preset, archived_at | ✅ |
 | `availability_rules` | weekday + local start/end + interval + valid from/until | ✅ |
 | `slots` | 🔒 `0 ≤ booked_count ≤ capacity`, unique (service, start), settings snapshot | ✅ |
@@ -130,7 +131,7 @@ Reschedule is not a status: it moves the booking to another slot of the same ser
 - ✅ No SMS / no booking emails; in-site bell + web push + Call/WhatsApp
 - ✅ Email = Brevo free plan, provider account mail only, budget 280/day (P2 stops at 224)
 - ✅ UI: templ + Tailwind standalone
-- ⬜ v1 scope: one resource per provider (multi-staff in v2)
+- ✅ v1 scope: one or more people or places per provider
 - ⬜ Create Brevo account + SMTP key; optional dev account
 - ⬜ Authenticate sending domain (SPF/DKIM/DMARC)
 - ⬜ Max active bookings per phone per provider (suggested: 3)
@@ -182,21 +183,21 @@ Reschedule is not a status: it moves the booking to another slot of the same ser
 - ✅ Concurrency: Haircut 10:00 vs Beard trim 10:15 at once → exactly 1 wins
 - ✅ Stress: 50/50 runs with `-race`
 
-### M3: Walking skeleton ⬜ (next)
-- ⬜ Public provider page `/{slug}` listing services
-- ⬜ Service page: next available days first, HTMX loads times per date
-- ⬜ "Spots left" + quantity picker (only if max per booking > 1)
-- ⬜ Wording: "Book this time" / "Get tickets"
-- ⬜ Call / WhatsApp buttons for the provider
-- ⬜ Customer form: name + phone, idempotency key, button disabled while submitting
-- ⬜ Confirmation: big code (QR for tickets), .ics with alarm + Google Calendar, copy link, "Send to myself on WhatsApp", screenshot hint
-- ⬜ "Save to this phone" → "My bookings" on the provider page
-- ⬜ "Find my booking" (phone + code, rate-limited)
-- ⬜ Manage page: status, provider messages, reschedule, cancel
-- ⬜ "Just taken" flow with nearest alternatives, form input kept
-- ⬜ Mobile-first, accessible forms
+### M3: Walking skeleton ✅
+- ✅ Public provider page `/{slug}` listing services
+- ✅ Service page: next available days first, HTMX loads times per date
+- ✅ "Spots left" + quantity picker (only if max per booking > 1)
+- ✅ Wording: "Book this time" / "Get tickets"
+- ✅ Call / WhatsApp buttons for the provider
+- ✅ Customer form: name + phone, idempotency key, button disabled while submitting
+- ✅ Confirmation: big code (QR for tickets), .ics with alarm + Google Calendar, copy link, "Send to myself on WhatsApp", screenshot hint
+- ✅ "Save to this phone" → "My bookings" on the provider page
+- ✅ "Find my booking" (phone + code, rate-limited)
+- ✅ Manage page: status, provider messages, reschedule, cancel
+- ✅ "Just taken" flow with nearest alternatives, form input kept
+- ✅ Mobile-first, accessible forms
 
-### M4: Provider self-serve ⬜
+### M4: Provider self-serve ⬜ (next)
 - ⬜ Sign up / log in / log out (bcrypt, sessions, rate limits)
 - ⬜ `Mailer` (smtp + console), `EmailBudget` with P1 reserve, `email_log`
 - ⬜ Email verification (page goes live after verify, resend with cooldown)
@@ -253,7 +254,7 @@ Reschedule is not a status: it moves the booking to another slot of the same ser
 - ⬜ Decide v2 priorities; ask about paying for automatic reminders
 
 ### Later (v2+)
-Customer emails (opt-in) · provider daily summary · paid SMS/WhatsApp add-on · OTP phone verification · payments & deposits · multi-staff · waitlist · per-ticket codes · walk-in queue · customer accounts · recurring bookings · calendar sync · embeddable widget · reports · multi-language · subscription billing · marketplace
+Customer emails (opt-in) · provider daily summary · paid SMS/WhatsApp add-on · OTP phone verification · payments & deposits · waitlist · per-ticket codes · walk-in queue · customer accounts · recurring bookings · calendar sync · embeddable widget · reports · multi-language · subscription billing · marketplace
 
 ---
 
@@ -299,6 +300,15 @@ SyncAll(ctx, log)   // daily river job
 | `GET /healthz` | Process is up |
 | `GET /readyz` | DB answers a query |
 | `GET /static/…` | Embedded static assets |
+| `GET /{slug}` | A business's page: services, "My bookings" |
+| `GET /{slug}/services/{id}?date=` | Pick a time (HTMX: only the picker) |
+| `GET, POST /{slug}/services/{id}/book` | Your details → book |
+| `GET, POST /{slug}/find` | "Find my booking" (phone + code, rate-limited) |
+| `POST /{slug}/my-bookings` | Current state of the bookings saved on this phone |
+| `GET /b/{token}` | One booking: confirmation, status, updates |
+| `GET /b/{token}/calendar.ics` | Calendar file with a 2h alarm |
+| `GET, POST /b/{token}/move` | Move to another time |
+| `POST /b/{token}/cancel` | Cancel |
 
 ---
 
@@ -308,13 +318,13 @@ SyncAll(ctx, log)   // daily river job
 |---|---|
 | `make setup` | First-time setup: tools, Docker Postgres, codegen, migrations |
 | `make dev` | Live reload at http://localhost:7331 (app on :8082) |
-| `make seed` | Demo data (Karim's Barber, Sunrise Yoga Studio); safe to re-run |
+| `make seed` | Demo data (two barber shops, a yoga studio, a turf); safe to re-run |
 | `make generate` | templ + sqlc + Tailwind (commit the output) |
 | `make test` / `make test-race` / `make lint` | Tests and linting |
 | `make test-stress` | Engine + generator, `-race -count=50` (~35 min, before closing a milestone) |
 | `make migration name=add_x` → `make migrate` | New migration |
 
-DB tests need `TEST_DATABASE_URL` in `.env` (copied from `.env.example` by `make setup`).
+DB tests need `TEST_DATABASE_URL` in `.env`, for example `postgres://booking:booking@localhost:5433/booking_test?sslmode=disable` (the local Docker database, never a real one). Without it they are skipped.
 
 ---
 

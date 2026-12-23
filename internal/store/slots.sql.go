@@ -89,7 +89,7 @@ INSERT INTO slots (
     $1, $2, $3, $4, $5, $6,
     $7, $8, $9
 )
-ON CONFLICT (service_id, start_time) DO NOTHING
+ON CONFLICT (service_id, resource_id, start_time) DO NOTHING
 RETURNING id, provider_id, service_id, resource_id, start_time, end_time, busy_until, capacity, booked_count, reserves_time, status, origin, cancel_reason, created_at, updated_at
 `
 
@@ -108,7 +108,7 @@ type InsertSlotParams struct {
 // Slots and busy blocks. Only internal/booking changes booked_count and
 // busy_blocks; internal/schedule creates, refreshes and closes empty slots.
 // Returns no row (pgx.ErrNoRows) when the service already has a slot at
-// that start time, whatever its status: regeneration never duplicates or
+// that start time for that person or place, whatever its status: regeneration never duplicates or
 // resurrects a cancelled slot.
 func (q *Queries) InsertSlot(ctx context.Context, arg InsertSlotParams) (Slot, error) {
 	row := q.db.QueryRow(ctx, insertSlot,
@@ -193,6 +193,128 @@ func (q *Queries) InsertTimeOff(ctx context.Context, arg InsertTimeOffParams) (i
 	var id int64
 	err := row.Scan(&id)
 	return id, err
+}
+
+const listOpenSlots = `-- name: ListOpenSlots :many
+SELECT s.id, s.resource_id, s.start_time, s.end_time, s.capacity, s.booked_count
+FROM slots s
+JOIN service_resources sr ON sr.service_id = s.service_id AND sr.resource_id = s.resource_id
+JOIN resources r ON r.id = s.resource_id AND r.archived_at IS NULL
+WHERE s.provider_id = $1
+  AND s.service_id = $2
+  AND s.status = 'open'
+  AND s.start_time > $3
+  AND s.start_time <= $4
+  AND NOT EXISTS (
+      SELECT 1 FROM busy_blocks bb
+      WHERE bb.provider_id = s.provider_id
+        AND bb.resource_id = s.resource_id
+        AND bb.during && tstzrange(s.start_time, s.busy_until, '[)')
+        AND bb.slot_id IS DISTINCT FROM s.id
+        AND ($5::bigint IS NULL
+             OR bb.slot_id IS DISTINCT FROM $5::bigint)
+  )
+ORDER BY s.start_time, s.resource_id
+`
+
+type ListOpenSlotsParams struct {
+	ProviderID   int64
+	ServiceID    int64
+	After        time.Time
+	Until        time.Time
+	IgnoreSlotID *int64
+}
+
+type ListOpenSlotsRow struct {
+	ID          int64
+	ResourceID  int64
+	StartTime   time.Time
+	EndTime     time.Time
+	Capacity    int32
+	BookedCount int32
+}
+
+// Public pages: the service's open slots starting in (after, until] whose
+// time is not taken by anything else (another booked slot, a class, time
+// off). Full slots are included; the caller decides whether to show them.
+// ignore_slot_id: a block to look past, because the booking being moved is
+// the only one holding it.
+func (q *Queries) ListOpenSlots(ctx context.Context, arg ListOpenSlotsParams) ([]ListOpenSlotsRow, error) {
+	rows, err := q.db.Query(ctx, listOpenSlots,
+		arg.ProviderID,
+		arg.ServiceID,
+		arg.After,
+		arg.Until,
+		arg.IgnoreSlotID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListOpenSlotsRow{}
+	for rows.Next() {
+		var i ListOpenSlotsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.ResourceID,
+			&i.StartTime,
+			&i.EndTime,
+			&i.Capacity,
+			&i.BookedCount,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listSameTimeSlots = `-- name: ListSameTimeSlots :many
+SELECT s.id
+FROM slots ref
+JOIN providers p ON p.id = ref.provider_id
+JOIN slots s ON s.provider_id = ref.provider_id AND s.service_id = ref.service_id AND s.start_time = ref.start_time
+JOIN service_resources sr ON sr.service_id = s.service_id AND sr.resource_id = s.resource_id
+JOIN resources r ON r.id = s.resource_id AND r.archived_at IS NULL
+WHERE ref.id = $1 AND ref.provider_id = $2 AND s.status = 'open'
+ORDER BY (
+    SELECT count(*) FROM slots d
+    JOIN bookings b ON b.slot_id = d.id AND b.status <> 'cancelled'
+    WHERE d.resource_id = s.resource_id
+      AND d.start_time BETWEEN ref.start_time - interval '1 day' AND ref.start_time + interval '1 day'
+      AND (d.start_time AT TIME ZONE p.timezone)::date = (ref.start_time AT TIME ZONE p.timezone)::date
+), s.resource_id
+`
+
+type ListSameTimeSlotsParams struct {
+	SlotID     int64
+	ProviderID int64
+}
+
+// "Any available": the open slots of everyone who does the service at the
+// same start time as slot_id. Whoever has the fewest bookings that local day
+// comes first, so work is shared fairly.
+func (q *Queries) ListSameTimeSlots(ctx context.Context, arg ListSameTimeSlotsParams) ([]int64, error) {
+	rows, err := q.db.Query(ctx, listSameTimeSlots, arg.SlotID, arg.ProviderID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []int64{}
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const lockFutureRuleSlots = `-- name: LockFutureRuleSlots :many

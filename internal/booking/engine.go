@@ -47,8 +47,8 @@ type Config struct {
 	DB    *pgxpool.Pool
 	Clock clock.Clock
 	// TokenKey derives manage-link tokens (see Created.ManageToken). At
-	// least 32 bytes. Changing it only affects tokens returned by retries
-	// of bookings made before the change.
+	// least 32 bytes. After changing it, existing links keep working, but
+	// "Find my booking" gives older bookings a new link (see ManageToken).
 	TokenKey []byte
 	Hooks    Hooks // optional
 }
@@ -93,7 +93,41 @@ func (e *Engine) Create(ctx context.Context, in CreateInput) (Created, error) {
 		id       int64
 		replayed bool
 	)
-	err := e.inTx(ctx, func(tx pgx.Tx, q *store.Queries) error {
+	slotIDs := []int64{in.SlotID}
+	if in.AnyResource {
+		ids, err := e.sameTimeSlots(ctx, in.ProviderID, in.SlotID)
+		if err != nil {
+			return Created{}, err
+		}
+		slotIDs = ids
+	}
+	// One transaction per try, so only one resource is ever locked at once.
+	err := firstFree(slotIDs, func(slotID int64) error {
+		in.SlotID = slotID
+		var err error
+		id, replayed, err = e.createOnce(ctx, in, token)
+		return err
+	})
+	if isUnique(err, "bookings_provider_id_idempotency_key_key") {
+		// Lost a race with a concurrent retry that locked another resource.
+		c, ok, rerr := e.replay(ctx, e.db, in.ProviderID, in.IdempotencyKey, token)
+		if rerr == nil && ok {
+			return c, nil
+		}
+	}
+	if err != nil {
+		return Created{}, err
+	}
+	b, err := getBooking(ctx, store.New(e.db), in.ProviderID, id)
+	if err != nil {
+		return Created{}, err
+	}
+	return Created{Booking: b, ManageToken: token, Replayed: replayed}, nil
+}
+
+// createOnce books one slot in one transaction.
+func (e *Engine) createOnce(ctx context.Context, in CreateInput, token string) (id int64, replayed bool, err error) {
+	err = e.inTx(ctx, func(tx pgx.Tx, q *store.Queries) error {
 		slot, err := q.GetSlot(ctx, store.GetSlotParams{ID: in.SlotID, ProviderID: in.ProviderID})
 		if err != nil {
 			return notFound(err)
@@ -121,6 +155,9 @@ func (e *Engine) Create(ctx context.Context, in CreateInput) (Created, error) {
 			return err
 		}
 		if err := e.checkBookable(slot, svc, in.Actor.Kind); err != nil {
+			return err
+		}
+		if err := checkDoesService(ctx, q, slot); err != nil {
 			return err
 		}
 		provider, err := q.GetProvider(ctx, in.ProviderID)
@@ -181,21 +218,55 @@ func (e *Engine) Create(ctx context.Context, in CreateInput) (Created, error) {
 		}
 		return e.runHooks(ctx, tx, Event{Kind: EventCreated, Booking: b, Actor: in.Actor})
 	})
-	if isUnique(err, "bookings_provider_id_idempotency_key_key") {
-		// Lost a race with a concurrent retry that used another lock path.
-		c, ok, rerr := e.replay(ctx, e.db, in.ProviderID, in.IdempotencyKey, token)
-		if rerr == nil && ok {
-			return c, nil
+	return id, replayed, err
+}
+
+// sameTimeSlots returns the open slots at the given slot's start time, one
+// per person or place that does the service, least busy that day first.
+func (e *Engine) sameTimeSlots(ctx context.Context, providerID, slotID int64) ([]int64, error) {
+	q := store.New(e.db)
+	if _, err := q.GetSlot(ctx, store.GetSlotParams{ID: slotID, ProviderID: providerID}); err != nil {
+		return nil, notFound(err)
+	}
+	return q.ListSameTimeSlots(ctx, store.ListSameTimeSlotsParams{SlotID: slotID, ProviderID: providerID})
+}
+
+// firstFree tries slots in order until one works. It moves on only when
+// that one person or place can't take the booking; any other error stops it.
+// When nobody can, the error says how many spots the best option had left,
+// if any had some.
+func firstFree(slotIDs []int64, try func(slotID int64) error) error {
+	result := ErrSlotUnavailable
+	most := 0
+	for i, id := range slotIDs {
+		err := try(id)
+		var few *TooFewSpotsError
+		switch {
+		case errors.As(err, &few):
+			if few.Left > most {
+				result, most = err, few.Left
+			}
+		case errors.Is(err, ErrSlotFull), errors.Is(err, ErrTimeTaken), errors.Is(err, ErrSlotUnavailable):
+			if i == 0 {
+				result = err
+			}
+		default:
+			return err
 		}
 	}
-	if err != nil {
-		return Created{}, err
+	return result
+}
+
+// checkDoesService: the slot's person or place still works here and still
+// does this service.
+func checkDoesService(ctx context.Context, q *store.Queries, slot store.Slot) error {
+	ok, err := q.ResourceDoesService(ctx, store.ResourceDoesServiceParams{
+		ProviderID: slot.ProviderID, ServiceID: slot.ServiceID, ResourceID: slot.ResourceID,
+	})
+	if err == nil && !ok {
+		err = ErrSlotUnavailable
 	}
-	b, err := getBooking(ctx, store.New(e.db), in.ProviderID, id)
-	if err != nil {
-		return Created{}, err
-	}
-	return Created{Booking: b, ManageToken: token, Replayed: replayed}, nil
+	return err
 }
 
 func validateCreate(in *CreateInput) error {

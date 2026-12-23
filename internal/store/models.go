@@ -84,6 +84,7 @@ type AvailabilityRule struct {
 	ValidFrom       *time.Time
 	ValidUntil      *time.Time
 	CreatedAt       time.Time
+	ResourceID      *int64
 }
 
 type Booking struct {
@@ -169,6 +170,7 @@ type Resource struct {
 	ProviderID int64
 	Name       string
 	CreatedAt  time.Time
+	ArchivedAt *time.Time
 }
 
 type RiverJob struct {
@@ -232,6 +234,13 @@ type Service struct {
 	CreatedAt           time.Time
 	UpdatedAt           time.Time
 	ArchivedAt          *time.Time
+}
+
+type ServiceResource struct {
+	ProviderID int64
+	ServiceID  int64
+	ResourceID int64
+	CreatedAt  time.Time
 }
 
 type Slot struct {

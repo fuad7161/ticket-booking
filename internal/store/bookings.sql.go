@@ -44,10 +44,11 @@ SELECT
     b.id, b.provider_id, b.slot_id, b.customer_id, b.quantity, b.status, b.code,
     b.service_name, b.price_minor, b.currency, b.created_via, b.cancelled_by,
     b.cancel_reason, b.cancelled_at, b.status_changed_at, b.created_at,
-    s.service_id, s.resource_id, s.start_time, s.end_time,
+    s.service_id, s.resource_id, r.name AS resource_name, s.start_time, s.end_time,
     c.name AS customer_name, c.phone AS customer_phone
 FROM bookings b
 JOIN slots s ON s.id = b.slot_id AND s.provider_id = b.provider_id
+JOIN resources r ON r.id = s.resource_id AND r.provider_id = s.provider_id
 JOIN customers c ON c.id = b.customer_id AND c.provider_id = b.provider_id
 WHERE b.id = $1 AND b.provider_id = $2
 `
@@ -76,6 +77,7 @@ type GetBookingDetailRow struct {
 	CreatedAt       time.Time
 	ServiceID       int64
 	ResourceID      int64
+	ResourceName    string
 	StartTime       time.Time
 	EndTime         time.Time
 	CustomerName    string
@@ -104,6 +106,7 @@ func (q *Queries) GetBookingDetail(ctx context.Context, arg GetBookingDetailPara
 		&i.CreatedAt,
 		&i.ServiceID,
 		&i.ResourceID,
+		&i.ResourceName,
 		&i.StartTime,
 		&i.EndTime,
 		&i.CustomerName,
@@ -143,6 +146,29 @@ func (q *Queries) GetBookingIDByIdempotencyKey(ctx context.Context, arg GetBooki
 	var id int64
 	err := row.Scan(&id)
 	return id, err
+}
+
+const getBookingLinkRef = `-- name: GetBookingLinkRef :one
+SELECT idempotency_key, manage_token_hash FROM bookings
+WHERE id = $1 AND provider_id = $2
+`
+
+type GetBookingLinkRefParams struct {
+	ID         int64
+	ProviderID int64
+}
+
+type GetBookingLinkRefRow struct {
+	IdempotencyKey  string
+	ManageTokenHash []byte
+}
+
+// What is needed to derive a booking's manage token again.
+func (q *Queries) GetBookingLinkRef(ctx context.Context, arg GetBookingLinkRefParams) (GetBookingLinkRefRow, error) {
+	row := q.db.QueryRow(ctx, getBookingLinkRef, arg.ID, arg.ProviderID)
+	var i GetBookingLinkRefRow
+	err := row.Scan(&i.IdempotencyKey, &i.ManageTokenHash)
+	return i, err
 }
 
 const getBookingRefByTokenHash = `-- name: GetBookingRefByTokenHash :one
@@ -259,6 +285,44 @@ func (q *Queries) InsertNotification(ctx context.Context, arg InsertNotification
 		arg.Message,
 	)
 	return err
+}
+
+const listCustomerUpdates = `-- name: ListCustomerUpdates :many
+SELECT kind, message, created_at FROM notifications
+WHERE provider_id = $1 AND booking_id = $2::bigint AND recipient = 'customer'
+ORDER BY created_at DESC, id DESC
+`
+
+type ListCustomerUpdatesParams struct {
+	ProviderID int64
+	BookingID  int64
+}
+
+type ListCustomerUpdatesRow struct {
+	Kind      string
+	Message   string
+	CreatedAt time.Time
+}
+
+// The timeline on the customer's booking page: what the provider did.
+func (q *Queries) ListCustomerUpdates(ctx context.Context, arg ListCustomerUpdatesParams) ([]ListCustomerUpdatesRow, error) {
+	rows, err := q.db.Query(ctx, listCustomerUpdates, arg.ProviderID, arg.BookingID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListCustomerUpdatesRow{}
+	for rows.Next() {
+		var i ListCustomerUpdatesRow
+		if err := rows.Scan(&i.Kind, &i.Message, &i.CreatedAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const lockBooking = `-- name: LockBooking :one
@@ -387,6 +451,23 @@ func (q *Queries) SetBookingStatus(ctx context.Context, arg SetBookingStatusPara
 		arg.ID,
 		arg.ProviderID,
 	)
+	return err
+}
+
+const setManageTokenHash = `-- name: SetManageTokenHash :exec
+UPDATE bookings
+SET manage_token_hash = $1, updated_at = now()
+WHERE id = $2 AND provider_id = $3
+`
+
+type SetManageTokenHashParams struct {
+	ManageTokenHash []byte
+	ID              int64
+	ProviderID      int64
+}
+
+func (q *Queries) SetManageTokenHash(ctx context.Context, arg SetManageTokenHashParams) error {
+	_, err := q.db.Exec(ctx, setManageTokenHash, arg.ManageTokenHash, arg.ID, arg.ProviderID)
 	return err
 }
 

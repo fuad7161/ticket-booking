@@ -3,7 +3,7 @@
 
 -- name: InsertSlot :one
 -- Returns no row (pgx.ErrNoRows) when the service already has a slot at
--- that start time, whatever its status: regeneration never duplicates or
+-- that start time for that person or place, whatever its status: regeneration never duplicates or
 -- resurrects a cancelled slot.
 INSERT INTO slots (
     provider_id, service_id, resource_id, start_time, end_time, busy_until,
@@ -12,7 +12,7 @@ INSERT INTO slots (
     @provider_id, @service_id, @resource_id, @start_time, @end_time, @busy_until,
     @capacity, @reserves_time, @origin
 )
-ON CONFLICT (service_id, start_time) DO NOTHING
+ON CONFLICT (service_id, resource_id, start_time) DO NOTHING
 RETURNING *;
 
 -- name: GetSlot :one
@@ -74,3 +74,48 @@ DELETE FROM busy_blocks WHERE slot_id = @slot_id::bigint AND provider_id = @prov
 INSERT INTO busy_blocks (provider_id, resource_id, during, kind, note)
 VALUES (@provider_id, @resource_id, tstzrange(@start_time::timestamptz, @end_time::timestamptz, '[)'), 'time_off', @note)
 RETURNING id;
+
+-- name: ListOpenSlots :many
+-- Public pages: the service's open slots starting in (after, until] whose
+-- time is not taken by anything else (another booked slot, a class, time
+-- off). Full slots are included; the caller decides whether to show them.
+-- ignore_slot_id: a block to look past, because the booking being moved is
+-- the only one holding it.
+SELECT s.id, s.resource_id, s.start_time, s.end_time, s.capacity, s.booked_count
+FROM slots s
+JOIN service_resources sr ON sr.service_id = s.service_id AND sr.resource_id = s.resource_id
+JOIN resources r ON r.id = s.resource_id AND r.archived_at IS NULL
+WHERE s.provider_id = @provider_id
+  AND s.service_id = @service_id
+  AND s.status = 'open'
+  AND s.start_time > @after
+  AND s.start_time <= @until
+  AND NOT EXISTS (
+      SELECT 1 FROM busy_blocks bb
+      WHERE bb.provider_id = s.provider_id
+        AND bb.resource_id = s.resource_id
+        AND bb.during && tstzrange(s.start_time, s.busy_until, '[)')
+        AND bb.slot_id IS DISTINCT FROM s.id
+        AND (sqlc.narg(ignore_slot_id)::bigint IS NULL
+             OR bb.slot_id IS DISTINCT FROM sqlc.narg(ignore_slot_id)::bigint)
+  )
+ORDER BY s.start_time, s.resource_id;
+
+-- name: ListSameTimeSlots :many
+-- "Any available": the open slots of everyone who does the service at the
+-- same start time as slot_id. Whoever has the fewest bookings that local day
+-- comes first, so work is shared fairly.
+SELECT s.id
+FROM slots ref
+JOIN providers p ON p.id = ref.provider_id
+JOIN slots s ON s.provider_id = ref.provider_id AND s.service_id = ref.service_id AND s.start_time = ref.start_time
+JOIN service_resources sr ON sr.service_id = s.service_id AND sr.resource_id = s.resource_id
+JOIN resources r ON r.id = s.resource_id AND r.archived_at IS NULL
+WHERE ref.id = @slot_id AND ref.provider_id = @provider_id AND s.status = 'open'
+ORDER BY (
+    SELECT count(*) FROM slots d
+    JOIN bookings b ON b.slot_id = d.id AND b.status <> 'cancelled'
+    WHERE d.resource_id = s.resource_id
+      AND d.start_time BETWEEN ref.start_time - interval '1 day' AND ref.start_time + interval '1 day'
+      AND (d.start_time AT TIME ZONE p.timezone)::date = (ref.start_time AT TIME ZONE p.timezone)::date
+), s.resource_id;

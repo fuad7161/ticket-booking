@@ -212,7 +212,7 @@ func TestSyncTicketReservesTime(t *testing.T) {
 	e.rule(svc, time.Tuesday, 18*60, 19*60) // one session
 
 	// The teacher is away on Tuesday 10 March.
-	if _, err := e.eng.AddTimeOff(e.ctx, e.p.Provider.ID, dhaka(3, 10, 0, 0), dhaka(3, 11, 0, 0), "Away", booking.Provider); err != nil {
+	if _, err := e.eng.AddTimeOff(e.ctx, e.p.Provider.ID, e.p.Resource.ID, dhaka(3, 10, 0, 0), dhaka(3, 11, 0, 0), "Away", booking.Provider); err != nil {
 		t.Fatal(err)
 	}
 	res := e.sync(svc)
@@ -286,7 +286,7 @@ func TestSyncRollsForward(t *testing.T) {
 func TestSyncLeavesCancelledAndManualSlots(t *testing.T) {
 	e := newEnv(t)
 	svc := e.barber(3)
-	manual, err := e.gen.AddSlot(e.ctx, e.p.Provider.ID, svc.ID, dhaka(3, 3, 11, 0), booking.Provider)
+	manual, err := e.gen.AddSlot(e.ctx, e.p.Provider.ID, svc.ID, e.p.Resource.ID, dhaka(3, 3, 11, 0), booking.Provider)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -311,7 +311,7 @@ func TestAddSlot(t *testing.T) {
 	e := newEnv(t)
 	workshop := e.p.Service(t, bookingtest.Ticket("Workshop", 3*time.Hour))
 	at := dhaka(3, 14, 15, 0)
-	s, err := e.gen.AddSlot(e.ctx, e.p.Provider.ID, workshop.ID, at, booking.Provider)
+	s, err := e.gen.AddSlot(e.ctx, e.p.Provider.ID, workshop.ID, e.p.Resource.ID, at, booking.Provider)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -321,21 +321,21 @@ func TestAddSlot(t *testing.T) {
 	if n := e.count(`SELECT count(*) FROM audit_log WHERE action = 'slot.create' AND entity_id = $1`, s.ID); n != 1 {
 		t.Errorf("audit entries = %d", n)
 	}
-	_, err = e.gen.AddSlot(e.ctx, e.p.Provider.ID, workshop.ID, at, booking.Provider)
+	_, err = e.gen.AddSlot(e.ctx, e.p.Provider.ID, workshop.ID, e.p.Resource.ID, at, booking.Provider)
 	if !errors.Is(err, schedule.ErrSlotExists) {
 		t.Errorf("duplicate: %v", err)
 	}
 	other := e.p.Service(t, bookingtest.Ticket("Talk", time.Hour))
-	_, err = e.gen.AddSlot(e.ctx, e.p.Provider.ID, other.ID, at.Add(time.Hour), booking.Provider)
+	_, err = e.gen.AddSlot(e.ctx, e.p.Provider.ID, other.ID, e.p.Resource.ID, at.Add(time.Hour), booking.Provider)
 	if !errors.Is(err, booking.ErrTimeTaken) {
 		t.Errorf("overlapping event: %v", err)
 	}
-	_, err = e.gen.AddSlot(e.ctx, e.p.Provider.ID, workshop.ID, now0.Add(-time.Hour), booking.Provider)
+	_, err = e.gen.AddSlot(e.ctx, e.p.Provider.ID, workshop.ID, e.p.Resource.ID, now0.Add(-time.Hour), booking.Provider)
 	if !errors.Is(err, schedule.ErrInPast) {
 		t.Errorf("past: %v", err)
 	}
 	stranger := bookingtest.NewProvider(t, e.db)
-	_, err = e.gen.AddSlot(e.ctx, stranger.Provider.ID, workshop.ID, at, booking.Provider)
+	_, err = e.gen.AddSlot(e.ctx, stranger.Provider.ID, workshop.ID, stranger.Resource.ID, at, booking.Provider)
 	if !errors.Is(err, schedule.ErrNotFound) {
 		t.Errorf("other provider's service: %v", err)
 	}
@@ -411,5 +411,50 @@ func TestDailyAt(t *testing.T) {
 		if got := s.Next(now); !got.Equal(want) {
 			t.Errorf("Next(%v) = %v, want %v", now, got, want)
 		}
+	}
+}
+
+// Each person gets their own times: shared hours for everyone, own hours on
+// top, and nothing for someone who doesn't do the service.
+func TestSyncPeople(t *testing.T) {
+	e := newEnv(t)
+	rahim, sumon := e.p.Person(t, "Rahim"), e.p.Person(t, "Sumon")
+	p := bookingtest.Appointment("Haircut", 30*time.Minute)
+	p.MaxAdvanceDays = 6
+	svc := e.p.Service(t, p)
+	e.p.Link(t, svc, rahim)
+	e.rule(svc, time.Tuesday, 10*60, 11*60) // both: 10:00, 10:30
+	if _, err := e.p.Q.CreateAvailabilityRule(e.ctx, store.CreateAvailabilityRuleParams{
+		ProviderID: e.p.Provider.ID, ServiceID: svc.ID, Weekday: int16(time.Friday),
+		StartMinute: 15 * 60, EndMinute: 16 * 60, ResourceID: &rahim.ID, // only Rahim: 15:00, 15:30
+	}); err != nil {
+		t.Fatal(err)
+	}
+	open := func(r store.Resource) int {
+		return e.count(`SELECT count(*) FROM slots WHERE service_id = $1 AND resource_id = $2 AND status = 'open'`, svc.ID, r.ID)
+	}
+	if res := e.sync(svc); res.Created != 6 {
+		t.Fatalf("first sync: %+v", res)
+	}
+	if a, b, c := open(e.p.Resource), open(rahim), open(sumon); a != 2 || b != 4 || c != 0 {
+		t.Errorf("times: %d, %d, %d", a, b, c)
+	}
+	if res := e.sync(svc); res.Created+res.Closed+res.Updated+res.Reopened != 0 {
+		t.Errorf("second sync changed things: %+v", res)
+	}
+
+	// Rahim stops: his empty times close, a booked one is reported.
+	slot := e.slotAt(svc, dhaka(3, 6, 15, 0))
+	if _, err := e.book(slot); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.p.Q.UnlinkServiceResource(e.ctx, store.UnlinkServiceResourceParams{ProviderID: e.p.Provider.ID, ServiceID: svc.ID, ResourceID: rahim.ID}); err != nil {
+		t.Fatal(err)
+	}
+	if res := e.sync(svc); res.Closed != 3 || len(res.Conflicts) != 1 || res.Conflicts[0].SlotID != slot.ID {
+		t.Errorf("after Rahim stops: %+v", res)
+	}
+	if _, err := e.gen.AddSlot(e.ctx, e.p.Provider.ID, svc.ID, rahim.ID, dhaka(3, 7, 9, 0), booking.Provider); !errors.Is(err, schedule.ErrNotDoingService) {
+		t.Errorf("one-off for Rahim: %v", err)
 	}
 }

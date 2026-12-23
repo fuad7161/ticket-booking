@@ -1,0 +1,562 @@
+package server
+
+import (
+	"crypto/rand"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/url"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/jackc/pgx/v5"
+
+	"bookingapp/internal/booking"
+	"bookingapp/internal/platform/phone"
+	"bookingapp/internal/store"
+	"bookingapp/web/components/public"
+)
+
+// The customer's side of the site: a business's page, picking a time and
+// booking it. Managing a booking is in manage.go.
+
+var slugFormat = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{1,48}[a-z0-9]$`)
+
+const (
+	dateFormat       = "2006-01-02"
+	daysShown        = 14 // day buttons on the picker; the date field reaches the rest
+	alternativeTimes = 4
+	maxFormBytes     = 64 << 10
+)
+
+// business is a provider plus what its pages need.
+type business struct {
+	store.Provider
+	loc  *time.Location
+	view public.Business
+}
+
+func newBusiness(p store.Provider) (business, error) {
+	loc, err := time.LoadLocation(p.Timezone)
+	if err != nil {
+		return business{}, fmt.Errorf("provider %d timezone: %w", p.ID, err)
+	}
+	return business{Provider: p, loc: loc, view: public.Business{
+		Name: p.Name, Slug: p.Slug, URL: "/" + p.Slug,
+		Phone: phone.Display(p.Phone), Tel: "tel:" + p.Phone,
+		WhatsApp: public.WhatsApp(p.Phone, ""), Zone: public.Zone(p.Timezone),
+	}}, nil
+}
+
+// findBusiness loads the business in the URL. On failure it has already
+// written the response.
+func (s *Server) findBusiness(w http.ResponseWriter, r *http.Request) (business, bool) {
+	slug := strings.ToLower(r.PathValue("slug"))
+	if !slugFormat.MatchString(slug) {
+		s.notFound(w, r)
+		return business{}, false
+	}
+	p, err := s.Queries.GetProviderBySlug(r.Context(), slug)
+	if errors.Is(err, pgx.ErrNoRows) || (err == nil && p.ArchivedAt != nil) {
+		s.notFound(w, r)
+		return business{}, false
+	}
+	if err != nil {
+		s.fail(w, r, err)
+		return business{}, false
+	}
+	b, err := newBusiness(p)
+	if err != nil {
+		s.fail(w, r, err)
+		return business{}, false
+	}
+	return b, true
+}
+
+// findService loads the business and the active service in the URL.
+func (s *Server) findService(w http.ResponseWriter, r *http.Request) (business, store.Service, bool) {
+	b, ok := s.findBusiness(w, r)
+	if !ok {
+		return b, store.Service{}, false
+	}
+	id, err := strconv.ParseInt(r.PathValue("service"), 10, 64)
+	if err != nil {
+		s.notFound(w, r)
+		return b, store.Service{}, false
+	}
+	svc, err := s.Queries.GetService(r.Context(), store.GetServiceParams{ID: id, ProviderID: b.ID})
+	if errors.Is(err, pgx.ErrNoRows) || (err == nil && svc.ArchivedAt != nil) {
+		s.notFound(w, r)
+		return b, svc, false
+	}
+	if err != nil {
+		s.fail(w, r, err)
+		return b, svc, false
+	}
+	return b, svc, true
+}
+
+func serviceInfo(b business, svc store.Service) public.ServiceInfo {
+	info := public.ServiceInfo{
+		URL:         fmt.Sprintf("/%s/services/%d", b.Slug, svc.ID),
+		Name:        svc.Name,
+		Description: svc.Description,
+		Price:       public.Money(svc.PriceMinor, b.Currency),
+		Duration:    public.Duration(int(svc.DurationMinutes)),
+		Button:      "Book this time",
+		ListButton:  "Book",
+	}
+	if svc.Preset == "ticket" { // the preset only picks the words (PLAN.md §2)
+		info.Button, info.ListButton = "Get tickets", "Get tickets"
+	}
+	if svc.MaxPerBooking > 1 && info.Price != "Free" {
+		info.Price += " each"
+	}
+	return info
+}
+
+// businessPage: GET /{slug}
+func (s *Server) businessPage(w http.ResponseWriter, r *http.Request) {
+	b, ok := s.findBusiness(w, r)
+	if !ok {
+		return
+	}
+	services, err := s.Queries.ListActiveServices(r.Context(), b.ID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	infos := make([]public.ServiceInfo, 0, len(services))
+	for _, svc := range services {
+		infos = append(infos, serviceInfo(b, svc))
+	}
+	s.render(w, r, http.StatusOK, public.BusinessPage(b.view, infos))
+}
+
+// who is the people or places that do a service, and the one the customer
+// prefers.
+type who struct {
+	all    []store.Resource
+	chosen *store.Resource // nil: any available
+}
+
+// whoDoes reads the customer's choice from the "with" parameter. Without a
+// (valid) choice it is "any available".
+func (s *Server) whoDoes(r *http.Request, svc store.Service, with string) (who, error) {
+	all, err := s.Queries.ListServiceResources(r.Context(), store.ListServiceResourcesParams{ProviderID: svc.ProviderID, ServiceID: svc.ID})
+	out := who{all: all}
+	if len(all) > 1 { // with one there is nothing to choose
+		id := parseID(with)
+		for i := range all {
+			if all[i].ID == id {
+				out.chosen = &all[i]
+			}
+		}
+	}
+	return out, err
+}
+
+// param is the choice as a form or URL value; empty for any.
+func (p who) param() string {
+	if p.chosen == nil {
+		return ""
+	}
+	return strconv.FormatInt(p.chosen.ID, 10)
+}
+
+// times keeps the chosen person's times, or merges everyone's.
+func (p who) times(all []booking.OpenTime) []booking.OpenTime {
+	if p.chosen == nil {
+		return booking.AnyOf(all)
+	}
+	return booking.With(all, p.chosen.ID)
+}
+
+func pickerURL(page, date, with string) string {
+	q := url.Values{}
+	if date != "" {
+		q.Set("date", date)
+	}
+	if with != "" {
+		q.Set("with", with)
+	}
+	if len(q) == 0 {
+		return page
+	}
+	return page + "?" + q.Encode()
+}
+
+// servicePage: GET /{slug}/services/{service}?date=2026-01-02
+// An HTMX request (a tap on another day) gets only the picker.
+func (s *Server) servicePage(w http.ResponseWriter, r *http.Request) {
+	b, svc, ok := s.findService(w, r)
+	if !ok {
+		return
+	}
+	times, err := s.Bookings.OpenTimes(r.Context(), svc)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	who, err := s.whoDoes(r, svc, r.FormValue("with"))
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	info := serviceInfo(b, svc)
+	p := s.picker(b, svc, who, times, info.URL, r.FormValue("date"))
+	noStore(w)
+	if isHTMX(r) {
+		s.render(w, r, http.StatusOK, public.TimePicker(p))
+		return
+	}
+	s.render(w, r, http.StatusOK, public.ServicePage(b.view, info, p))
+}
+
+// picker groups times by local day and shows the chosen day, or the first
+// day with free times when none (or nonsense) was asked for.
+func (s *Server) picker(b business, svc store.Service, who who, times []booking.OpenTime, pageURL, date string) public.Picker {
+	now := s.Clock.Now().In(b.loc)
+	with := who.param()
+	times = who.times(times)
+	p := public.Picker{
+		URL: pageURL, With: with, Zone: b.view.Zone,
+		Min: now.Format(dateFormat),
+		Max: now.AddDate(0, 0, int(svc.MaxAdvanceDays)).Format(dateFormat),
+	}
+	byDay := map[string][]booking.OpenTime{}
+	var dayKeys []string // days with at least one free time, in order
+	free := map[string]bool{}
+	for _, t := range times {
+		// A one-at-a-time service just hides what is taken; a class is
+		// shown as full.
+		if t.Left == 0 && t.Capacity == 1 {
+			continue
+		}
+		k := t.Start.In(b.loc).Format(dateFormat)
+		byDay[k] = append(byDay[k], t)
+		if t.Left > 0 && !free[k] {
+			free[k] = true
+			dayKeys = append(dayKeys, k)
+		}
+	}
+	if _, err := time.Parse(dateFormat, date); err != nil {
+		date = p.Min
+		if len(dayKeys) > 0 {
+			date = dayKeys[0]
+		}
+	}
+	p.Date = date
+	if len(who.all) > 1 {
+		// "any" is spelled out: the move page starts on the booked person.
+		p.Choices = append(p.Choices, public.Choice{ID: "with-any", Name: "Any available", URL: pickerURL(pageURL, date, "any"), Selected: with == ""})
+		for _, r := range who.all {
+			id := strconv.FormatInt(r.ID, 10)
+			p.Choices = append(p.Choices, public.Choice{ID: "with-" + id, Name: r.Name, URL: pickerURL(pageURL, date, id), Selected: with == id})
+		}
+		if with == "" {
+			with = "any"
+		}
+	}
+	p.With = with
+	chosen, _ := time.ParseInLocation(dateFormat, date, b.loc)
+	p.DateText = public.Date(chosen)
+
+	day := func(k string) public.Day {
+		d, _ := time.Parse(dateFormat, k)
+		return public.Day{
+			ID: "day-" + k, URL: pickerURL(pageURL, k, with), Selected: k == date,
+			Weekday: d.Format("Mon"), Number: d.Format("2"), Month: d.Format("Jan"), Full: public.Date(d),
+		}
+	}
+	// Show the first days, or start from the chosen day when it is later.
+	from := 0
+	for i, k := range dayKeys {
+		if k == date && i >= daysShown {
+			from = i
+		}
+		if k > date && !free[date] && p.NextDay == nil {
+			next := day(k)
+			p.NextDay = &next
+		}
+	}
+	for _, k := range dayKeys[from:min(from+daysShown, len(dayKeys))] {
+		p.Days = append(p.Days, day(k))
+	}
+	for _, t := range byDay[date] {
+		p.Times = append(p.Times, timeOption(b, t, pageURL, who.param(), false))
+	}
+	return p
+}
+
+func timeOption(b business, t booking.OpenTime, serviceURL, with string, withDate bool) public.TimeOption {
+	id := strconv.FormatInt(t.SlotID, 10)
+	o := public.TimeOption{ID: id, URL: serviceURL + "/book?time=" + id, Full: t.Left == 0}
+	if with != "" {
+		o.URL += "&with=" + with
+	}
+	local := t.Start.In(b.loc)
+	o.Text = public.Clock(local)
+	if withDate {
+		o.Text = public.DateTime(local)
+	}
+	if t.Capacity > 1 {
+		o.Spots = spotsLeft(t.Left)
+	}
+	return o
+}
+
+func spotsLeft(n int) string {
+	switch n {
+	case 0:
+		return "Full"
+	case 1:
+		return "1 spot left"
+	}
+	return fmt.Sprintf("%d spots left", n)
+}
+
+// bookPage: GET /{slug}/services/{service}/book?time=ID
+func (s *Server) bookPage(w http.ResponseWriter, r *http.Request) {
+	b, svc, ok := s.findService(w, r)
+	if !ok {
+		return
+	}
+	in := bookInput{timeID: parseID(r.FormValue("time")), with: r.FormValue("with"), key: rand.Text(), qty: 1}
+	form, err := s.bookForm(r, b, svc, in)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	noStore(w) // Back must give a fresh form with a new key
+	s.render(w, r, http.StatusOK, public.BookPage(form))
+}
+
+// bookInput is what the customer sent (or the defaults of a new form).
+type bookInput struct {
+	timeID int64
+	with   string // person or place ID; anything else means any
+	key    string
+	name   string
+	phone  string
+	qty    int
+}
+
+// bookForm builds the form for the chosen time. When that time can't be
+// booked (any more), the form offers the nearest free times instead and
+// keeps everything the customer typed.
+func (s *Server) bookForm(r *http.Request, b business, svc store.Service, in bookInput) (public.BookForm, error) {
+	info := serviceInfo(b, svc)
+	f := public.BookForm{
+		Business: b.view, Service: info, Action: info.URL + "/book", Back: info.URL,
+		Key: in.key, Name: in.name, Phone: in.phone, Qty: max(in.qty, 1), MaxQty: int(svc.MaxPerBooking),
+	}
+	times, err := s.Bookings.OpenTimes(r.Context(), svc)
+	if err != nil {
+		return f, err
+	}
+	who, err := s.whoDoes(r, svc, in.with)
+	if err != nil {
+		return f, err
+	}
+	times = who.times(times)
+	f.With = who.param()
+	if who.chosen != nil {
+		f.WithName = who.chosen.Name
+	}
+
+	target := s.Clock.Now()
+	if in.timeID > 0 {
+		slot, err := s.Queries.GetSlot(r.Context(), store.GetSlotParams{ID: in.timeID, ProviderID: b.ID})
+		if err == nil && slot.ServiceID == svc.ID {
+			target = slot.StartTime
+		} else if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return f, err
+		} else {
+			in.timeID = 0
+		}
+	}
+	for _, t := range times {
+		// By start time, not ID: with "any available" it doesn't matter
+		// whose time it was.
+		if in.timeID > 0 && t.Start.Equal(target) && t.Left > 0 {
+			local := t.Start.In(b.loc)
+			f.TimeID = strconv.FormatInt(t.SlotID, 10)
+			f.When = public.DateTime(local)
+			f.Back = pickerURL(info.URL, local.Format(dateFormat), f.With)
+			f.MaxQty = min(f.MaxQty, t.Left)
+			f.Qty = min(f.Qty, f.MaxQty)
+			if t.Capacity > 1 {
+				f.Spots = spotsLeft(t.Left)
+			}
+			return f, nil
+		}
+	}
+
+	// The time is gone. Look for others around it.
+	f.Alert = "That time isn't available any more."
+	f.Qty = min(f.Qty, f.MaxQty)
+	s.offerAlternatives(&f, b, times, target)
+	return f, nil
+}
+
+func (s *Server) offerAlternatives(f *public.BookForm, b business, times []booking.OpenTime, target time.Time) {
+	near := booking.Nearest(times, target, f.Qty, alternativeTimes)
+	if len(near) == 0 && f.WithName != "" {
+		f.Alert += " " + f.WithName + " has no other free times right now."
+		return
+	}
+	if len(near) == 0 {
+		f.Alert += " There are no other free times right now."
+		return
+	}
+	f.Alert += " Here are the nearest free times:"
+	for _, t := range near {
+		f.Alternatives = append(f.Alternatives, timeOption(b, t, f.Service.URL, f.With, true))
+	}
+}
+
+// book: POST /{slug}/services/{service}/book
+func (s *Server) book(w http.ResponseWriter, r *http.Request) {
+	b, svc, ok := s.findService(w, r)
+	if !ok || !s.parseForm(w, r) {
+		return
+	}
+	in := bookInput{
+		timeID: parseID(r.PostFormValue("time")),
+		with:   r.PostFormValue("with"),
+		key:    r.PostFormValue("key"),
+		name:   strings.TrimSpace(r.PostFormValue("name")),
+		phone:  strings.TrimSpace(r.PostFormValue("phone")),
+		qty:    1,
+	}
+	if q := r.PostFormValue("quantity"); q != "" {
+		in.qty, _ = strconv.Atoi(q)
+	}
+	if len(in.key) < 16 || len(in.key) > 100 {
+		in.key = rand.Text()
+	}
+	noStore(w)
+
+	// invalid shows the form again with everything the customer typed.
+	invalid := func(change func(*public.BookForm)) {
+		f, err := s.bookForm(r, b, svc, in)
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		change(&f)
+		s.formError(w, r, public.BookCard(f), public.BookPage(f))
+	}
+
+	var nameErr, phoneErr string
+	switch {
+	case in.name == "":
+		nameErr = "Enter your name."
+	case utf8.RuneCountInString(in.name) > 100 || !utf8.ValidString(in.name) || strings.ContainsRune(in.name, 0):
+		nameErr = "Enter a shorter name (up to 100 letters)."
+	}
+	e164, err := phone.Parse(in.phone, phone.Region(b.Phone))
+	if err != nil {
+		phoneErr = "Enter a valid phone number, for example " + phone.Example(phone.Region(b.Phone)) + "."
+	}
+	if nameErr != "" || phoneErr != "" {
+		invalid(func(f *public.BookForm) { f.NameError, f.PhoneError = nameErr, phoneErr })
+		return
+	}
+	if in.qty < 1 {
+		in.qty = 1
+		invalid(func(f *public.BookForm) { f.Alert = "Choose how many you need." })
+		return
+	}
+
+	// The time must belong to the service on this page.
+	slot, err := s.Queries.GetSlot(r.Context(), store.GetSlotParams{ID: in.timeID, ProviderID: b.ID})
+	if errors.Is(err, pgx.ErrNoRows) || (err == nil && slot.ServiceID != svc.ID) {
+		in.timeID = 0
+		invalid(func(*public.BookForm) {})
+		return
+	}
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+
+	who, err := s.whoDoes(r, svc, in.with)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	created, err := s.Bookings.Create(r.Context(), booking.CreateInput{
+		ProviderID: b.ID, SlotID: slot.ID, AnyResource: who.chosen == nil, Quantity: in.qty,
+		Customer:       booking.CustomerInput{Name: in.name, Phone: e164},
+		IdempotencyKey: in.key, Via: booking.ViaOnline,
+	})
+	if err == nil {
+		redirect(w, r, managePath(created.ManageToken)+"?new=1")
+		return
+	}
+
+	var few *booking.TooFewSpotsError
+	switch {
+	case errors.As(err, &few):
+		in.qty = few.Left
+		invalid(func(f *public.BookForm) {
+			if !f.Gone() {
+				f.Alert = fmt.Sprintf("Only %s. Want to book %d?", spotsLeft(few.Left), few.Left)
+			}
+		})
+	case errors.Is(err, booking.ErrTooMany):
+		in.qty = int(svc.MaxPerBooking)
+		invalid(func(f *public.BookForm) {
+			if !f.Gone() {
+				f.Alert = fmt.Sprintf("You can book up to %d at a time.", svc.MaxPerBooking)
+			}
+		})
+	default:
+		msg := timeProblem(err, svc)
+		if msg == "" {
+			s.fail(w, r, err)
+			return
+		}
+		invalid(func(f *public.BookForm) {
+			if f.Gone() {
+				f.Alert = strings.Replace(f.Alert, "That time isn't available any more.", msg, 1)
+				return
+			}
+			// Free again since we tried: let them press the button once more.
+			f.Alert = "That didn't go through. Please try again."
+		})
+	}
+}
+
+// timeProblem says why a time can't be taken, or "" for other errors.
+func timeProblem(err error, svc store.Service) string {
+	switch {
+	case errors.Is(err, booking.ErrSlotFull), errors.Is(err, booking.ErrTimeTaken):
+		return "Sorry, that time was just taken."
+	case errors.Is(err, booking.ErrTooFewSpots):
+		return "Sorry, that time doesn't have enough spots left."
+	case errors.Is(err, booking.ErrSlotUnavailable), errors.Is(err, booking.ErrNotFound):
+		return "That time is no longer offered."
+	case errors.Is(err, booking.ErrTooLate):
+		if svc.MinNoticeMinutes == 0 {
+			return "That time has already started."
+		}
+		return "Bookings for that time closed " + public.Notice(int(svc.MinNoticeMinutes)) + " before the start."
+	case errors.Is(err, booking.ErrTooEarly):
+		return fmt.Sprintf("Bookings open %d days ahead.", svc.MaxAdvanceDays)
+	}
+	return ""
+}
+
+func parseID(v string) int64 {
+	id, err := strconv.ParseInt(v, 10, 64)
+	if err != nil {
+		return 0
+	}
+	return id
+}

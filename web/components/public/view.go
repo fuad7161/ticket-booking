@@ -1,0 +1,155 @@
+package public
+
+// View structs: everything is already formatted for display, in the
+// business's timezone.
+
+// Business is the business a page belongs to.
+type Business struct {
+	Name     string
+	URL      string // /{slug}
+	Slug     string
+	Phone    string // "+880 1711-000001"
+	Tel      string // tel: link
+	WhatsApp string // wa.me link
+	Zone     string // "Dhaka time"
+}
+
+// ServiceInfo is one service, on the business page and as a page header.
+type ServiceInfo struct {
+	URL         string
+	Name        string
+	Description string
+	Price       string // "BDT 500", "BDT 500 each" or "Free"
+	Duration    string
+	Button      string // "Book this time" / "Get tickets"
+	ListButton  string // "Book" / "Get tickets"
+}
+
+// Picker is the day + time chooser. With Move set, picking a time selects
+// it for a form instead of opening the booking page.
+type Picker struct {
+	URL      string // page the day links reload
+	Days     []Day
+	Date     string // chosen day, 2006-01-02
+	DateText string
+	Min, Max string // limits for the date input
+	Times    []TimeOption
+	Zone     string
+	NextDay  *Day     // the next day with free times, when the chosen day has none
+	With     string   // chosen person or place ID; empty for any
+	Choices  []Choice // empty when there is only one
+	Move     *Move
+}
+
+// Choice is one person or place to book, or "Any available".
+type Choice struct {
+	ID       string // element id
+	URL      string
+	Name     string
+	Selected bool
+}
+
+// Move is the extra state of a picker that moves a booking.
+type Move struct {
+	Action string
+	Back   string
+	Now    string // the booking's current time
+	Alert  string
+}
+
+// Day is one day with free times.
+type Day struct {
+	ID       string // keeps keyboard focus when the picker is replaced
+	URL      string
+	Weekday  string
+	Number   string
+	Month    string
+	Full     string // for screen readers
+	Selected bool
+}
+
+// TimeOption is one time to choose.
+type TimeOption struct {
+	ID    string
+	URL   string
+	Text  string // "10:00 AM" (with the date when offered as an alternative)
+	Spots string // "12 spots left"; empty for one-at-a-time services
+	Full  bool
+}
+
+// BookForm is the "your details" step.
+type BookForm struct {
+	Business Business
+	Service  ServiceInfo
+	Action   string
+	Back     string // choose another time
+	When     string // empty when the chosen time is gone
+	With     string // chosen person or place ID; empty for any
+	WithName string
+	Spots    string
+
+	TimeID string
+	Key    string
+	Name   string
+	Phone  string
+	Qty    int
+	MaxQty int // the quantity field shows only above 1
+
+	Alert        string
+	Alternatives []TimeOption
+	NameError    string
+	PhoneError   string
+}
+
+// Gone reports that the chosen time can't be booked any more.
+func (f BookForm) Gone() bool { return f.When == "" }
+
+// Manage is one customer's booking.
+type Manage struct {
+	Business Business
+	New      bool // just booked: show the confirmation
+
+	Service  string
+	With     string // who or what is booked; empty when there is only one
+	When     string
+	Quantity int
+	Total    string
+	Name     string
+	Code     string
+	QR       string // SVG path; empty when no QR is shown
+	QRSize   int
+
+	Status     string // "Confirmed"
+	StatusKind string // confirmed, cancelled, attended, no_show
+	Upcoming   bool   // confirmed and not started: show calendar, code tips
+	Updates    []UpdateView
+
+	Link      string // full manage link
+	Token     string
+	StartUnix string
+	CalendarURL,
+	GoogleURL,
+	WhatsAppSelf string
+
+	CanCancel  bool
+	MoveURL    string // empty when moving isn't possible
+	CancelURL  string
+	ChangeNote string // why it can't be changed online
+	RebookURL  string
+}
+
+// UpdateView is one line of the booking's timeline.
+type UpdateView struct{ Text, Message, At string }
+
+// FindForm is "Find my booking".
+type FindForm struct {
+	Business Business
+	Phone    string
+	Code     string
+	Alert    string
+}
+
+// SavedBooking is one row of "My bookings".
+type SavedBooking struct {
+	URL, Service, When, Status, StatusKind string
+}
