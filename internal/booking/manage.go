@@ -248,6 +248,8 @@ type CancelSlotInput struct {
 	SlotID     int64
 	Actor      Actor
 	Reason     string
+	// OnlyIfEmpty refuses with ErrHasBookings instead of cancelling bookings.
+	OnlyIfEmpty bool
 }
 
 // CancelSlot cancels a slot that hasn't started and every confirmed booking
@@ -283,6 +285,9 @@ func (e *Engine) CancelSlot(ctx context.Context, in CancelSlotInput) ([]Booking,
 		bookings, err := q.LockSlotBookings(ctx, store.LockSlotBookingsParams{ProviderID: in.ProviderID, SlotID: slot.ID})
 		if err != nil {
 			return err
+		}
+		if in.OnlyIfEmpty && len(bookings) > 0 {
+			return ErrHasBookings
 		}
 		var total int32
 		befores := make([]Booking, 0, len(bookings))

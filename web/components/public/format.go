@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"bookingapp/internal/platform/money"
 )
 
 // Money formats an amount in the currency's smallest unit: 30000 BDT →
@@ -17,13 +19,7 @@ func Money(minor *int64, currency string) string {
 	if minor == nil || *minor == 0 {
 		return "Free"
 	}
-	digits := 2
-	switch currency {
-	case "BIF", "CLP", "DJF", "GNF", "ISK", "JPY", "KMF", "KRW", "PYG", "RWF", "UGX", "VND", "VUV", "XAF", "XOF", "XPF":
-		digits = 0
-	case "BHD", "IQD", "JOD", "KWD", "LYD", "OMR", "TND":
-		digits = 3
-	}
+	digits := money.Digits(currency)
 	unit := int64(1)
 	for range digits {
 		unit *= 10
@@ -104,7 +100,7 @@ func WhatsApp(e164, text string) string {
 	return u
 }
 
-// qrBox leaves the 4-module quiet border scanners need.
-func qrBox(size int) string {
+// QRBox leaves the 4-module quiet border scanners need.
+func QRBox(size int) string {
 	return fmt.Sprintf("-4 -4 %d %d", size+8, size+8)
 }

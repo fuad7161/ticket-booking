@@ -1,8 +1,6 @@
-// Package auth handles provider accounts: sign up, log in, sessions,
-// email verification and password reset.
+// Package auth handles business owners' accounts: sign up, log in, sessions
+// and password changes.
 //
-// Reset and verification emails are the only emails v1 sends, and they go
-// through the email budget guard in package notify (PLAN.md §6, rules 16–19).
-//
-// Milestone: M4.
+// Email verification and reset by email are not built yet (PLAN.md M4).
+// Until then an operator sets a new password with "app reset-password".
 package auth

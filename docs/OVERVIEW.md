@@ -1,6 +1,6 @@
 # Booking App: Project Overview & Feature List
 
-> Snapshot: **2026-12-23** · Status: **M1 Foundation ✅ · M2 Schema + Engine ✅ · M3 Walking skeleton ✅ · Several people or places ✅ · next: M4 Provider self-serve**
+> Snapshot: **2026-12-23** · Status: **M1 Foundation ✅ · M2 Schema + Engine ✅ · M3 Walking skeleton ✅ · Several people or places ✅ · M4 Provider self-serve ✅ (email postponed) · next: M5 Running the day**
 > Source of truth for rules and decisions: [`PLAN.md`](../PLAN.md). This file is a quick overview and checklist.
 
 **Legend:** ✅ done · ⬜ to do · 🔒 enforced by the database
@@ -42,7 +42,7 @@ Online payments, separate staff logins, customer accounts, marketplace, SMS/What
 | Database | PostgreSQL 16 (`btree_gist` exclusion constraints) |
 | DB access | `pgx` + `sqlc` (no ORM), `goose` migrations embedded in the binary |
 | Jobs | `river` v0.44.0 (jobs inserted in the booking transaction) |
-| Auth (M4) | `scs` sessions in Postgres + bcrypt |
+| Auth | own `sessions` table in Postgres + bcrypt |
 | Email (M4) | Brevo SMTP, `MAIL_DRIVER=console` in dev, `EmailBudget` guard |
 | Push (M5) | Web Push (VAPID, `webpush-go`) |
 | Time | `clock.Clock` interface (fake clock in tests) |
@@ -57,13 +57,14 @@ cmd/app/                 entry point: serve (+ job queue), migrate, seed
 internal/booking/        THE engine: only code that writes bookings, booked_count, busy_blocks
 internal/booking/bookingtest/  fixtures + AssertInvariants
 internal/schedule/       rules → slots (DST-safe, idempotent), daily roll-forward job
-internal/auth/           accounts (M4, stub)
+internal/auth/           accounts, sessions, passwords
+internal/business/       owner settings: services, hours, people
 internal/notify/         inbox, web push, budgeted email (M4/M5, stub)
 internal/server/         HTTP handlers + middleware (thin)
 internal/store/          sqlc output; queries in store/queries/*.sql
 internal/platform/       config, clock, phone (E.164), db (+ dbtest for isolated test schemas)
 web/                     templ components, static assets (embedded), Tailwind source
-migrations/              00001_init, 00002_core_schema, 00003_river, 00004_people_and_places
+migrations/              00001_init, 00002_core_schema, 00003_river, 00004_people_and_places, 00005_accounts, 00006_business_type
 .github/workflows/ci.yml CI pipeline
 ```
 
@@ -96,6 +97,7 @@ Provider ── Resource (one or more: a person or a place)
 | `notifications` | in-site inbox | ✅ (table) |
 | `push_subscriptions` | web push endpoints | ✅ (table) |
 | river tables | job queue | ✅ |
+| `accounts`, `sessions` | business owners; only password and token hashes | ✅ |
 | `email_log` | daily/monthly send count | ⬜ M4 |
 
 ### Booking status
@@ -197,24 +199,24 @@ Reschedule is not a status: it moves the booking to another slot of the same ser
 - ✅ "Just taken" flow with nearest alternatives, form input kept
 - ✅ Mobile-first, accessible forms
 
-### M4: Provider self-serve ⬜ (next)
-- ⬜ Sign up / log in / log out (bcrypt, sessions, rate limits)
+### M4: Provider self-serve ✅ (email postponed)
+- ✅ Sign up / log in / log out (bcrypt, sessions, rate limits)
 - ⬜ `Mailer` (smtp + console), `EmailBudget` with P1 reserve, `email_log`
 - ⬜ Email verification (page goes live after verify, resend with cooldown)
 - ⬜ Password reset (single-use hashed token, 1h, neutral wording)
-- ⬜ Change email/password + security notice
-- ⬜ Admin-assisted reset fallback
-- ⬜ Onboarding wizard: business → "What do you offer?" → first service → hours → "You're live!"
-- ⬜ Share tools: copy link, WhatsApp share, QR poster
-- ⬜ Dashboard setup checklist
-- ⬜ Services: create, edit, archive/unarchive
-- ⬜ Advanced settings (collapsed), preset switching
-- ⬜ Validation: capacity ≥ 1, max ≤ capacity, capacity ≥ booked
-- ⬜ Open hours editor (copy Monday to all)
-- ⬜ Session/event editor (recurring + one-off)
-- ⬜ Time off editor showing conflicting bookings
-- ⬜ "Future times only" warning + conflict list
-- ⬜ "View as customer"
+- ✅ Change password · ⬜ change email + security notice
+- ✅ Admin-assisted reset fallback
+- ✅ Onboarding wizard: business → "What do you offer?" → first service → hours → "You're live!"
+- ✅ Share tools: copy link, WhatsApp share, QR poster
+- ✅ Dashboard setup checklist
+- ✅ Services: create, edit, archive/unarchive
+- ✅ Advanced settings (collapsed), preset switching
+- ✅ Validation: capacity ≥ 1, max ≤ capacity, capacity ≥ booked
+- ✅ Open hours editor (copy Monday to all)
+- ✅ Session/event editor (recurring + one-off)
+- ✅ Time off editor showing conflicting bookings
+- ✅ "Future times only" warning + conflict list
+- ✅ "View as customer"
 
 ### M5: Running the day ⬜
 - ⬜ Today view with status chips · Week view

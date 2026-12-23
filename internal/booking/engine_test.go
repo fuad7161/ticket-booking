@@ -317,13 +317,13 @@ func TestCreateBlocksOverlappingServices(t *testing.T) {
 	})
 
 	t.Run("time off", func(t *testing.T) {
-		if _, err := e.eng.AddTimeOff(e.ctx, e.p.Provider.ID, e.p.Resource.ID, slotTime(6, 0), slotTime(7, 0), "Lunch", booking.Provider); err != nil {
+		if err := e.eng.AddTimeOff(e.ctx, booking.TimeOffInput{ProviderID: e.p.Provider.ID, ResourceIDs: []int64{e.p.Resource.ID}, Start: slotTime(6, 0), End: slotTime(7, 0), Note: "Lunch", Actor: booking.Provider}); err != nil {
 			t.Fatal(err)
 		}
 		_, err := e.book(e.p.Slot(t, haircut, slotTime(6, 30)), 1)
 		wantErr(t, err, booking.ErrTimeTaken)
 		// Time off over an existing booking is refused.
-		_, err = e.eng.AddTimeOff(e.ctx, e.p.Provider.ID, e.p.Resource.ID, slotTime(0, 0), slotTime(1, 0), "Dentist", booking.Provider)
+		err = e.eng.AddTimeOff(e.ctx, booking.TimeOffInput{ProviderID: e.p.Provider.ID, ResourceIDs: []int64{e.p.Resource.ID}, Start: slotTime(0, 0), End: slotTime(1, 0), Note: "Dentist", Actor: booking.Provider})
 		wantErr(t, err, booking.ErrTimeTaken)
 	})
 }

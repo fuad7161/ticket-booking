@@ -9,6 +9,7 @@ require (
 	github.com/pressly/goose/v3 v3.27.3
 	github.com/riverqueue/river v0.44.0
 	github.com/riverqueue/river/riverdriver/riverpgxv5 v0.44.0
+	golang.org/x/crypto v0.54.0
 	rsc.io/qr v0.2.0
 )
 

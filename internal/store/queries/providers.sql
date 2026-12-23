@@ -4,8 +4,8 @@
 -- that walk all providers (ListActiveProviderIDs).
 
 -- name: CreateProvider :one
-INSERT INTO providers (slug, name, timezone, currency, phone)
-VALUES (@slug, @name, @timezone, @currency, @phone)
+INSERT INTO providers (slug, name, timezone, currency, phone, business_type)
+VALUES (@slug, @name, @timezone, @currency, @phone, coalesce(nullif(@business_type::text, ''), 'other'))
 RETURNING *;
 
 -- name: GetProvider :one
@@ -95,3 +95,59 @@ ORDER BY weekday, start_minute, id;
 
 -- name: DeleteAvailabilityRule :execrows
 DELETE FROM availability_rules WHERE id = @id AND provider_id = @provider_id;
+
+-- name: LockProvider :one
+-- One settings change at a time per business. NO KEY UPDATE, so bookings
+-- (which only reference the provider) are not held up.
+SELECT * FROM providers WHERE id = @id FOR NO KEY UPDATE;
+
+-- name: UpdateProvider :one
+UPDATE providers
+SET name = @name, phone = @phone, timezone = @timezone, currency = @currency, business_type = @business_type, updated_at = now()
+WHERE id = @id
+RETURNING *;
+
+-- name: ListServices :many
+-- For the owner: active first, then archived.
+SELECT * FROM services WHERE provider_id = @provider_id ORDER BY archived_at IS NOT NULL, id;
+
+-- name: UpdateService :one
+UPDATE services
+SET name = @name, description = @description, price_minor = @price_minor,
+    duration_minutes = @duration_minutes, buffer_after_minutes = @buffer_after_minutes,
+    capacity = @capacity, max_per_booking = @max_per_booking, reserves_time = @reserves_time,
+    min_notice_minutes = @min_notice_minutes, max_advance_days = @max_advance_days,
+    cancel_cutoff_minutes = @cancel_cutoff_minutes, preset = @preset, updated_at = now()
+WHERE id = @id AND provider_id = @provider_id
+RETURNING *;
+
+-- name: SetServiceArchived :execrows
+UPDATE services SET archived_at = sqlc.narg(archived_at)::timestamptz, updated_at = now()
+WHERE id = @id AND provider_id = @provider_id;
+
+-- name: RenameResource :execrows
+UPDATE resources SET name = @name WHERE id = @id AND provider_id = @provider_id;
+
+-- name: SetResourceArchived :execrows
+UPDATE resources SET archived_at = sqlc.narg(archived_at)::timestamptz
+WHERE id = @id AND provider_id = @provider_id;
+
+-- name: UnlinkServiceResources :exec
+DELETE FROM service_resources WHERE provider_id = @provider_id AND service_id = @service_id;
+
+-- name: ListServiceLinks :many
+SELECT service_id, resource_id FROM service_resources WHERE provider_id = @provider_id ORDER BY service_id, resource_id;
+
+-- name: DeleteServiceHours :exec
+-- The weekly hours of one person or place, or the shared ones (NULL).
+DELETE FROM availability_rules
+WHERE provider_id = @provider_id AND service_id = @service_id
+  AND resource_id IS NOT DISTINCT FROM sqlc.narg(resource_id)::bigint;
+
+-- name: SetRulesOneSession :exec
+-- A group service has one session per rule: end = start + duration.
+UPDATE availability_rules SET end_minute = start_minute + @duration_minutes::int, interval_minutes = NULL
+WHERE provider_id = @provider_id AND service_id = @service_id;
+
+-- name: CountRules :one
+SELECT count(*) FROM availability_rules WHERE provider_id = @provider_id;

@@ -75,18 +75,6 @@ func (g *Generator) SyncService(ctx context.Context, providerID, serviceID int64
 	err := pgx.BeginTxFunc(ctx, g.db, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
 		res = Result{}
 		q := store.New(tx)
-		provider, err := q.GetProvider(ctx, providerID)
-		if err != nil {
-			return notFound(err)
-		}
-		loc, err := time.LoadLocation(provider.Timezone)
-		if err != nil {
-			return fmt.Errorf("provider %d timezone %q: %w", providerID, provider.Timezone, err)
-		}
-		svc, err := q.GetService(ctx, store.GetServiceParams{ID: serviceID, ProviderID: providerID})
-		if err != nil {
-			return notFound(err)
-		}
 		// Lock every person and place, in ID order, before reading what
 		// they do: someone who no longer does this service may still have
 		// times to close.
@@ -99,32 +87,29 @@ func (g *Generator) SyncService(ctx context.Context, providerID, serviceID int64
 				return err
 			}
 		}
-
-		now := g.clock.Now()
-		want := map[slotKey]time.Time{}
-		if svc.ArchivedAt == nil && provider.ArchivedAt == nil {
-			rows, err := q.ListServiceRules(ctx, store.ListServiceRulesParams{ProviderID: providerID, ServiceID: serviceID})
-			if err != nil {
-				return err
-			}
-			doing, err := q.ListServiceResources(ctx, store.ListServiceResourcesParams{ProviderID: providerID, ServiceID: serviceID})
-			if err != nil {
-				return err
-			}
-			today := DateOf(now.In(loc))
-			for _, r := range doing {
-				for _, s := range Starts(rulesFor(rows, r.ID), loc, minutes(svc.DurationMinutes), today, today.AddDays(int(svc.MaxAdvanceDays)+1)) {
-					if s.After(now) {
-						want[slotKey{r.ID, s.Unix()}] = s
-					}
-				}
-			}
+		// Read the settings only now: another run may have been applying
+		// newer ones while this one waited for the locks.
+		provider, err := q.GetProvider(ctx, providerID)
+		if err != nil {
+			return notFound(err)
+		}
+		svc, err := q.GetService(ctx, store.GetServiceParams{ID: serviceID, ProviderID: providerID})
+		if err != nil {
+			return notFound(err)
 		}
 
+		now := g.clock.Now()
+		want, err := g.wanted(ctx, q, provider, svc, now)
+		if err != nil {
+			return err
+		}
 		existing, err := q.LockFutureRuleSlots(ctx, store.LockFutureRuleSlotsParams{ProviderID: providerID, ServiceID: serviceID, After: now})
 		if err != nil {
 			return err
 		}
+		// Decide first, then write in bulk: a service can have thousands of
+		// slots, and the database may be a long round trip away.
+		var closeIDs, refreshIDs, reserveIDs []int64
 		for _, row := range existing {
 			s := row.Slot
 			key := slotKey{s.ResourceID, s.StartTime.Unix()}
@@ -137,31 +122,61 @@ func (g *Generator) SyncService(ctx context.Context, providerID, serviceID int64
 				if !wanted {
 					res.Conflicts = append(res.Conflicts, Conflict{SlotID: s.ID, Start: s.StartTime, Booked: int(s.BookedCount)})
 				}
+			case wanted && s.Status == "open" && matches(s, svc):
+				if s.ReservesTime && !row.HasBlock {
+					reserveIDs = append(reserveIDs, s.ID) // its time may have been freed since
+				}
 			case wanted:
-				if err := g.refresh(ctx, tx, q, &res, svc, s, row.HasBlock); err != nil {
-					return err
+				refreshIDs = append(refreshIDs, s.ID)
+				if s.Status == "open" {
+					res.Updated++
+				} else {
+					res.Reopened++
 				}
 			case s.Status == "open":
-				if err := booking.ReleaseSlotTx(ctx, q, providerID, s.ID); err != nil {
-					return err
-				}
-				if err := q.SetSlotStatus(ctx, store.SetSlotStatusParams{Status: "closed", ID: s.ID, ProviderID: providerID}); err != nil {
-					return err
-				}
+				closeIDs = append(closeIDs, s.ID)
 				res.Closed++
 			}
 		}
 
-		for _, k := range sortedKeys(want) {
-			slot, err := q.InsertSlot(ctx, slotParams(svc, k.resource, want[k], "rule"))
-			if errors.Is(err, pgx.ErrNoRows) {
-				continue // a manual or past slot already holds this start time
-			}
-			if err != nil {
+		if ids := slices.Concat(closeIDs, refreshIDs); len(ids) > 0 {
+			if err := booking.ReleaseSlotsTx(ctx, q, providerID, ids); err != nil {
 				return err
 			}
-			res.Created++
-			if err := reserve(ctx, tx, &res, slot); err != nil {
+		}
+		if len(closeIDs) > 0 {
+			if err := q.CloseEmptySlots(ctx, store.CloseEmptySlotsParams{ProviderID: providerID, Ids: closeIDs}); err != nil {
+				return err
+			}
+		}
+		if len(refreshIDs) > 0 {
+			if err := q.RefreshEmptySlots(ctx, store.RefreshEmptySlotsParams{
+				ProviderID: providerID, Ids: refreshIDs, DurationMinutes: svc.DurationMinutes,
+				BusyMinutes: svc.DurationMinutes + svc.BufferAfterMinutes, Capacity: svc.Capacity, ReservesTime: svc.ReservesTime,
+			}); err != nil {
+				return err
+			}
+		}
+		var created []int64
+		if len(want) > 0 {
+			p := store.InsertRuleSlotsParams{
+				ProviderID: providerID, ServiceID: serviceID, Capacity: svc.Capacity, ReservesTime: svc.ReservesTime,
+			}
+			for _, k := range sortedKeys(want) {
+				sp := slotParams(svc, k.resource, want[k], "rule")
+				p.ResourceIds = append(p.ResourceIds, sp.ResourceID)
+				p.Starts = append(p.Starts, sp.StartTime)
+				p.Ends = append(p.Ends, sp.EndTime)
+				p.BusyUntils = append(p.BusyUntils, sp.BusyUntil)
+			}
+			if created, err = q.InsertRuleSlots(ctx, p); err != nil {
+				return err
+			}
+			res.Created = len(created)
+		}
+		if svc.ReservesTime {
+			reserveIDs = slices.Concat(reserveIDs, refreshIDs, created)
+			if res.Blocked, err = booking.ReserveSlotsTx(ctx, q, providerID, reserveIDs); err != nil {
 				return err
 			}
 		}
@@ -177,49 +192,79 @@ func (g *Generator) SyncService(ctx context.Context, providerID, serviceID int64
 	return res, err
 }
 
-// refresh makes an empty, wanted slot match the current service settings
-// and opens it.
-func (g *Generator) refresh(ctx context.Context, tx pgx.Tx, q *store.Queries, res *Result, svc store.Service, s store.Slot, hasBlock bool) error {
-	p := slotParams(svc, s.ResourceID, s.StartTime, "rule")
-	same := s.EndTime.Equal(p.EndTime) && s.BusyUntil.Equal(p.BusyUntil) &&
-		s.Capacity == p.Capacity && s.ReservesTime == p.ReservesTime
-	if s.Status == "open" && same {
-		if s.ReservesTime && !hasBlock {
-			return reserve(ctx, tx, res, s) // its time may have been freed since
+// wanted is every start time the rules offer from now to max_advance_days
+// ahead, for everyone who does the service. Archived means none.
+func (g *Generator) wanted(ctx context.Context, q *store.Queries, provider store.Provider, svc store.Service, now time.Time) (map[slotKey]time.Time, error) {
+	want := map[slotKey]time.Time{}
+	if svc.ArchivedAt != nil || provider.ArchivedAt != nil {
+		return want, nil
+	}
+	loc, err := time.LoadLocation(provider.Timezone)
+	if err != nil {
+		return nil, fmt.Errorf("provider %d timezone %q: %w", provider.ID, provider.Timezone, err)
+	}
+	rows, err := q.ListServiceRules(ctx, store.ListServiceRulesParams{ProviderID: provider.ID, ServiceID: svc.ID})
+	if err != nil {
+		return nil, err
+	}
+	doing, err := q.ListServiceResources(ctx, store.ListServiceResourcesParams{ProviderID: provider.ID, ServiceID: svc.ID})
+	if err != nil {
+		return nil, err
+	}
+	today := DateOf(now.In(loc))
+	for _, r := range doing {
+		for _, s := range Starts(rulesFor(rows, r.ID), loc, minutes(svc.DurationMinutes), today, today.AddDays(int(svc.MaxAdvanceDays)+1)) {
+			if s.After(now) {
+				want[slotKey{r.ID, s.Unix()}] = s
+			}
 		}
-		return nil
 	}
-	if hasBlock {
-		if err := booking.ReleaseSlotTx(ctx, q, s.ProviderID, s.ID); err != nil {
-			return err
-		}
-	}
-	if err := q.RefreshEmptySlot(ctx, store.RefreshEmptySlotParams{
-		EndTime: p.EndTime, BusyUntil: p.BusyUntil, Capacity: p.Capacity, ReservesTime: p.ReservesTime,
-		ID: s.ID, ProviderID: s.ProviderID,
-	}); err != nil {
-		return err
-	}
-	if s.Status == "open" {
-		res.Updated++
-	} else {
-		res.Reopened++
-	}
-	s.EndTime, s.BusyUntil, s.Capacity, s.ReservesTime, s.Status = p.EndTime, p.BusyUntil, p.Capacity, p.ReservesTime, "open"
-	return reserve(ctx, tx, res, s)
+	return want, nil
 }
 
-// reserve gives a slot of a service that reserves time its busy block.
-func reserve(ctx context.Context, tx pgx.Tx, res *Result, s store.Slot) error {
-	if !s.ReservesTime {
-		return nil
+// matches reports whether an empty slot already has the service's settings.
+func matches(s store.Slot, svc store.Service) bool {
+	p := slotParams(svc, s.ResourceID, s.StartTime, s.Origin)
+	return s.EndTime.Equal(p.EndTime) && s.BusyUntil.Equal(p.BusyUntil) &&
+		s.Capacity == p.Capacity && s.ReservesTime == p.ReservesTime
+}
+
+// Conflicts returns the booked future times of active services that the
+// current hours no longer offer, so the owner can call those customers. It
+// changes nothing.
+func (g *Generator) Conflicts(ctx context.Context, providerID int64) ([]int64, error) {
+	q := store.New(g.db)
+	provider, err := q.GetProvider(ctx, providerID)
+	if err != nil {
+		return nil, notFound(err)
 	}
-	err := booking.ReserveSlotTx(ctx, tx, s)
-	if errors.Is(err, booking.ErrTimeTaken) {
-		res.Blocked++
-		return nil
+	now := g.clock.Now()
+	booked, err := q.ListBookedRuleSlots(ctx, store.ListBookedRuleSlotsParams{ProviderID: providerID, After: now})
+	if err != nil || len(booked) == 0 {
+		return nil, err
 	}
-	return err
+	services, err := q.ListActiveServices(ctx, providerID)
+	if err != nil {
+		return nil, err
+	}
+	var out []int64
+	for _, svc := range services {
+		var want map[slotKey]time.Time
+		for _, b := range booked {
+			if b.ServiceID != svc.ID {
+				continue
+			}
+			if want == nil {
+				if want, err = g.wanted(ctx, q, provider, svc, now); err != nil {
+					return nil, err
+				}
+			}
+			if _, ok := want[slotKey{b.ResourceID, b.StartTime.Unix()}]; !ok {
+				out = append(out, b.ID)
+			}
+		}
+	}
+	return out, nil
 }
 
 // AddSlot adds a one-off time for a service (a workshop, an extra session)
@@ -320,12 +365,15 @@ func slotParams(svc store.Service, resourceID int64, start time.Time, origin str
 	}
 }
 
-// rulesFor returns the rules of one person or place: the shared ones plus
-// their own.
+// rulesFor returns the hours of one person or place: their own if they have
+// any, otherwise the shared ones.
 func rulesFor(rows []store.AvailabilityRule, resourceID int64) []Rule {
+	own := slices.ContainsFunc(rows, func(r store.AvailabilityRule) bool {
+		return r.ResourceID != nil && *r.ResourceID == resourceID
+	})
 	out := make([]Rule, 0, len(rows))
 	for _, r := range rows {
-		if r.ResourceID != nil && *r.ResourceID != resourceID {
+		if own != (r.ResourceID != nil) || (own && *r.ResourceID != resourceID) {
 			continue
 		}
 		rule := Rule{Weekday: time.Weekday(r.Weekday), Start: int(r.StartMinute), End: int(r.EndMinute)}

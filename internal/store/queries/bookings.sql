@@ -93,3 +93,18 @@ WHERE id = @id AND provider_id = @provider_id;
 SELECT kind, message, created_at FROM notifications
 WHERE provider_id = @provider_id AND booking_id = @booking_id::bigint AND recipient = 'customer'
 ORDER BY created_at DESC, id DESC;
+
+-- name: ListConfirmedInSlots :many
+-- Same columns as GetBookingDetail.
+SELECT
+    b.id, b.provider_id, b.slot_id, b.customer_id, b.quantity, b.status, b.code,
+    b.service_name, b.price_minor, b.currency, b.created_via, b.cancelled_by,
+    b.cancel_reason, b.cancelled_at, b.status_changed_at, b.created_at,
+    s.service_id, s.resource_id, r.name AS resource_name, s.start_time, s.end_time,
+    c.name AS customer_name, c.phone AS customer_phone
+FROM bookings b
+JOIN slots s ON s.id = b.slot_id AND s.provider_id = b.provider_id
+JOIN resources r ON r.id = s.resource_id AND r.provider_id = s.provider_id
+JOIN customers c ON c.id = b.customer_id AND c.provider_id = b.provider_id
+WHERE b.provider_id = @provider_id AND b.slot_id = ANY(@slot_ids::bigint[]) AND b.status = 'confirmed'
+ORDER BY s.start_time, b.id;

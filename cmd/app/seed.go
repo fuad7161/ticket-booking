@@ -59,7 +59,7 @@ var (
 var seedData = []seedProvider{
 	{
 		provider: store.CreateProviderParams{
-			Slug: "karims-barber", Name: "Karim's Barber", Timezone: "Asia/Dhaka", Currency: "BDT", Phone: "+8801711000001",
+			Slug: "karims-barber", BusinessType: "barber", Name: "Karim's Barber", Timezone: "Asia/Dhaka", Currency: "BDT", Phone: "+8801711000001",
 		},
 		services: []seedService{
 			{
@@ -82,7 +82,7 @@ var seedData = []seedProvider{
 	},
 	{
 		provider: store.CreateProviderParams{
-			Slug: "sunrise-yoga", Name: "Sunrise Yoga Studio", Timezone: "Asia/Dhaka", Currency: "BDT", Phone: "+8801711000002",
+			Slug: "sunrise-yoga", BusinessType: "yoga", Name: "Sunrise Yoga Studio", Timezone: "Asia/Dhaka", Currency: "BDT", Phone: "+8801711000002",
 		},
 		services: []seedService{
 			{
@@ -105,7 +105,7 @@ var seedData = []seedProvider{
 	},
 	{ // two barbers; only the first trims beards
 		provider: store.CreateProviderParams{
-			Slug: "two-chairs", Name: "Two Chairs Salon", Timezone: "Asia/Dhaka", Currency: "BDT", Phone: "+8801711000003",
+			Slug: "two-chairs", BusinessType: "barber", Name: "Two Chairs Salon", Timezone: "Asia/Dhaka", Currency: "BDT", Phone: "+8801711000003",
 		},
 		people: []string{"Rahim", "Sumon"},
 		services: []seedService{
@@ -115,7 +115,7 @@ var seedData = []seedProvider{
 	},
 	{ // two turfs, several games on each
 		provider: store.CreateProviderParams{
-			Slug: "goal-box", Name: "Goal Box Turf", Timezone: "Asia/Dhaka", Currency: "BDT", Phone: "+8801711000004",
+			Slug: "goal-box", BusinessType: "turf", Name: "Goal Box Turf", Timezone: "Asia/Dhaka", Currency: "BDT", Phone: "+8801711000004",
 		},
 		people: []string{"Turf A", "Turf B"},
 		services: []seedService{

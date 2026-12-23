@@ -104,12 +104,12 @@ css: $(TAILWIND) ## Build Tailwind CSS
 # ---------- quality ----------
 
 .PHONY: test
-test: ## Run tests (DB tests use TEST_DATABASE_URL)
-	go test ./...
+test: ## Run tests (DB tests use TEST_DATABASE_URL; -p 2 stays under Postgres's 100 connections)
+	go test -p 2 ./...
 
 .PHONY: test-race
 test-race: ## Run tests with the race detector
-	go test -race ./...
+	go test -race -p 2 ./...
 
 .PHONY: test-stress
 test-stress: ## Engine + generator 50x with -race (run before closing a milestone)

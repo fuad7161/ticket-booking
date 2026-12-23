@@ -1,0 +1,90 @@
+// Owner pages. Everything here is an extra: the forms work without it.
+(function () {
+  // Suggest the booking link while the name is typed, until it is edited.
+  var name = document.querySelector("[data-link-from]");
+  var link = document.querySelector("[data-link]");
+  if (name && link) {
+    var preview = document.querySelector("[data-link-preview]");
+    var own = link.value !== "";
+    var slug = function (s) {
+      return s.toLowerCase().replace(/['’.]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+/, "").slice(0, 50).replace(/-+$/, "");
+    };
+    var show = function () { if (preview) preview.textContent = link.value; };
+    name.addEventListener("input", function () {
+      if (!own) { link.value = slug(name.value); show(); }
+    });
+    link.addEventListener("input", function () { own = link.value !== ""; show(); });
+  }
+
+  // Start with the place that has the browser's timezone.
+  var zone = document.querySelector("[data-detect-zone]");
+  if (zone) {
+    var old = { "Asia/Calcutta": "Asia/Kolkata", "Asia/Katmandu": "Asia/Kathmandu", "Asia/Dacca": "Asia/Dhaka", "Australia/Melbourne": "Australia/Sydney" };
+    var tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    tz = old[tz] || tz;
+    for (var i = 0; i < zone.options.length; i++) {
+      if (zone.options[i].value === tz) zone.selectedIndex = i;
+    }
+  }
+
+  document.querySelectorAll("[data-copy]").forEach(function (button) {
+    if (!navigator.clipboard) return; // stays hidden
+    button.hidden = false;
+    var text = button.querySelector("[data-copy-text]");
+    var before = text.textContent;
+    button.addEventListener("click", function () {
+      navigator.clipboard.writeText(button.dataset.copy).then(
+        function () { text.textContent = "Copied"; },
+        function () { text.textContent = "Couldn't copy"; }
+      ).then(function () {
+        setTimeout(function () { text.textContent = before; }, 2500);
+      });
+    });
+  });
+
+  // Open hours: copy the first open day's times to every open day.
+  var copyDays = document.querySelector("[data-copy-days]");
+  if (copyDays) {
+    copyDays.hidden = false;
+    copyDays.addEventListener("click", function () {
+      var open = Array.prototype.filter.call(document.querySelectorAll("[data-day]"), function (d) {
+        return d.querySelector("input[type=checkbox]").checked;
+      });
+      if (!open.length) return;
+      var from = open[0].querySelectorAll("input[type=time]");
+      open.slice(1).forEach(function (d) {
+        d.querySelectorAll("input[type=time]").forEach(function (input, i) { input.value = from[i].value; });
+        d.querySelector("details").open = from[2].value !== "";
+      });
+    });
+  }
+
+  // Session times: one more line.
+  var addSession = document.querySelector("[data-add-session]");
+  if (addSession) {
+    addSession.hidden = false;
+    addSession.addEventListener("click", function () {
+      var list = document.querySelector("[data-sessions]");
+      var row = list.lastElementChild.cloneNode(true);
+      row.querySelector("input").value = "";
+      list.appendChild(row);
+      row.querySelector("select").focus();
+    });
+  }
+
+  var print = document.querySelector("[data-print]");
+  if (print) {
+    print.hidden = false;
+    print.addEventListener("click", function () { window.print(); });
+  }
+
+  // One tap, one request.
+  document.addEventListener("submit", function (e) {
+    if (!e.target.matches("form[data-once]")) return;
+    var button = e.target.querySelector("button[type=submit]");
+    if (button) button.disabled = true;
+  });
+  window.addEventListener("pageshow", function (e) {
+    if (e.persisted) location.reload(); // logged out since, or a disabled button
+  });
+})();

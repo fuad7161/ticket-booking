@@ -45,7 +45,7 @@ jobs:
           go run ./cmd/app migrate up
 
       - name: Test
-        run: go test -race ./...
+        run: go test -race -p 2 ./... # more at once runs out of database connections
 
       - name: Build
         run: make build

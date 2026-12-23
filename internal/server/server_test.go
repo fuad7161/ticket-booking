@@ -95,7 +95,7 @@ func TestHomeRendersLayout(t *testing.T) {
 }
 
 func TestUnknownPathIs404(t *testing.T) {
-	for _, path := range []string{"/nope", "/signup", "/favicon.ico", "/NO_PE", "/a/b/c/d", "/nope/find", "/nope/services/1"} {
+	for _, path := range []string{"/nope", "/favicon.ico", "/NO_PE", "/a/b/c/d", "/nope/find", "/nope/services/1"} {
 		if rec := do(newTestHandler(nil), "GET", path, nil); rec.Code != http.StatusNotFound {
 			t.Errorf("%s: got %d", path, rec.Code)
 		}

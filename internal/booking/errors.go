@@ -29,6 +29,7 @@ var (
 	ErrCorrectionClosed  = errors.New("booking: too late to correct")          // more than 7 days after start
 	ErrNotAllowed        = errors.New("booking: not allowed for this person")
 	ErrInvalidTransition = errors.New("booking: invalid status change") // see *TransitionError
+	ErrHasBookings       = errors.New("booking: this time has bookings")
 	ErrSlotCancelled     = errors.New("booking: this time is already cancelled")
 )
 

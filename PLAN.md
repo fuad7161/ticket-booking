@@ -1,6 +1,6 @@
 # Booking App: Plan, Workflow and TODOs
 
-**Stack:** Go + HTMX + PostgreSQL · **Status:** M3 walking skeleton + several people or places done · next: M4 (provider self-serve) · **Last review:** 2026-12-23
+**Stack:** Go + HTMX + PostgreSQL · **Status:** M4 done except email (M3 and several people or places before it) · next: M5 (running the day) · **Last review:** 2026-12-23
 
 ---
 
@@ -101,7 +101,7 @@ Three plain questions cover every business we support:
 
 - Customers see one list of times and pick **"Any available"** (default) or a name. With one person or place, they see no choice.
 - "Any available" takes whoever is free and has the fewest bookings that day. A group always stays with one person or place.
-- Hours belong to a service and apply to everyone who does it. One person can have extra hours of their own (`availability_rules.resource_id`). Time off is per person or place.
+- Hours belong to a service and apply to everyone who does it. One person can have their own hours instead (`availability_rules.resource_id`). Time off is per person or place.
 - **Never raise `capacity` to stand for more staff.** One busy barber would then block the whole shop.
 
 | Business | How it is set up |
@@ -172,7 +172,7 @@ Three plain questions cover every business we support:
 | Database | PostgreSQL 16 | Transactions, row locks, exclusion constraints (`btree_gist`) |
 | DB access | `pgx` + `sqlc` | Type-safe SQL, no ORM |
 | Migrations | `goose` (SQL files, embedded in the binary) | Simple |
-| Auth | `scs` sessions stored in Postgres + bcrypt | Fits server-rendered HTMX |
+| Auth | Own `sessions` table in Postgres + bcrypt | Fits server-rendered HTMX, no extra library |
 | Background jobs | `river` | **Jobs are inserted in the same transaction as the booking** (`InsertTx`), so a notification is never lost or sent for a rolled-back booking |
 | Notifications (v1) | **In-site only, zero cost:** a `notifications` table + bell icon (HTMX polling every 30s), optional browser **Web Push** (`webpush-go`, VAPID keys, free) | No per-message cost |
 | Contact | `tel:` and `wa.me` click-to-chat links with pre-filled text | Free; uses the user's own phone |
@@ -324,7 +324,7 @@ SyncAll(ctx, log)                                                               
 - **Default country** for phone numbers comes from the provider's own number, so there is no country setting.
 - **The QR holds only the booking code** (what check-in needs), never the secret link.
 - **If `SESSION_SECRET` changes,** old links keep working, but "Find my booking" gives older bookings a new link and the old one stops.
-- **M4 must reserve** the first path parts the app uses (`static`, `healthz`, `readyz`, `signup`, `login`…) so no business can take them as its link.
+- First path parts the app uses (`static`, `signup`, `services`…) are reserved in `internal/business`. **Add new ones there** so no business can take them as its link.
 
 **Errors are typed and map to friendly messages:**
 | Error | Customer sees |
@@ -506,28 +506,47 @@ Uses seeded providers; there's no provider UI yet.
 
 ---
 
-## M4: Provider self-serve
-- [ ] **People and places:** add, rename, archive; tick who does each service; own hours and time off for each. Hidden until the business says it has more than one
-- [ ] Sign up, log in, log out (bcrypt, sessions, rate-limited)
+## M4: Provider self-serve *(everything except email done 2026-12-23)*
+**Email is postponed** (owner's decision): verification, reset by email and email change wait. Until then a page is live as soon as it is set up, and a lost password is reset with `app reset-password EMAIL`.
+
+- [x] **People and places:** add, rename, archive; tick who does each service; own hours and time off for each. Customers and forms show no choice until there is more than one
+- [x] Sign up, log in, log out (bcrypt, sessions, rate-limited)
 - [ ] `Mailer` with two drivers: `smtp` (free tier) and `console` (dev/tests, prints the email). `EmailBudget` counts every real send, including from dev, `EmailBudget` guard with P1 reserve, `email_log`, tests for the limits
 - [ ] Email verification (public page goes live after verifying; "Resend" button with cooldown)
 - [ ] Password reset by email (single-use token, expires in 1h, stored hashed; neutral wording)
-- [ ] Change email / change password (+ security notice email, P2)
-- [ ] Admin-assisted reset as a last resort (if the quota is used up or email bounces)
-- [ ] Onboarding wizard (journey A): business → "What do you offer?" cards → first service → hours → "You're live!"
-- [ ] Share tools: copy link, WhatsApp share, printable QR poster
-- [ ] Dashboard setup checklist
-- [ ] Services: create (name, duration, price), edit, archive/unarchive (warns when future bookings exist)
-- [ ] "Advanced settings" (collapsed): spots per time, max per booking, buffer, booking window, cancel cut-off. Plain labels and help text
-- [ ] Switching between "one at a time" and "group" applies preset values, which stay editable
-- [ ] Validation: capacity ≥ 1, max ≤ capacity, capacity ≥ booked (with an explanation)
-- [ ] Open hours editor (weekday × time ranges, HTMX partials, "copy Monday to all weekdays")
-- [ ] Session/event editor for the group preset (recurring + one-off)
-- [ ] Time off editor (holidays, breaks), which shows the existing bookings it conflicts with
-- [ ] "Changes affect future times only" warning + list of conflicts to resolve
-- [ ] "View as customer" button
+- [x] Change password (logs out other devices)
+- [ ] Change email (+ security notice email, P2)
+- [x] Admin-assisted reset as a last resort (if the quota is used up or email bounces): `app reset-password EMAIL`
+- [x] Onboarding wizard (journey A): business → "What do you offer?" cards → first service → hours → "You're live!"
+- [x] Share tools: copy link, WhatsApp share, printable QR poster
+- [x] Dashboard setup checklist
+- [x] Services: create (name, duration, price), edit, archive/unarchive (warns when future bookings exist)
+- [x] "Advanced settings" (collapsed): buffer, booking window, cancel cut-off. Spots and max per booking show for classes only
+- [x] Switching between "one at a time" and "group" applies preset values, which stay editable
+- [x] Validation: capacity ≥ 1, max ≤ capacity, capacity ≥ booked (with an explanation)
+- [x] Open hours editor (weekday × time ranges, HTMX partials, "copy Monday to all weekdays")
+- [x] Session/event editor for the group preset (recurring + one-off)
+- [x] Time off editor (holidays, breaks), which shows the existing bookings it conflicts with
+- [x] "Changes affect future times only" warning + list of conflicts to resolve
+- [x] "View as customer" button
 
 **Exit check:** a friend who has never seen the app sets up a business and shares the link in under 5 minutes, without help.
+
+- [x] **Type of business** first at setup (barber, doctor, turf, yoga, tutor, event, room, something else): every owner page then uses that type's words, usual length and usual hours *(2026-12-23)*
+
+- [x] **How many places** on the service form: "2 football grounds, 5 badminton courts" from one number each *(2026-12-23)*
+
+**Implementation notes (M4):**
+- Places made from a number are ordinary resources named "Badminton 1", "Badminton 2". Turfs and rooms are asked for every service (new ones, or ones already there: a ground shared by two games is **one** resource, so it can't be booked twice). Barbers, doctors and teachers are asked once, on the first service.
+- The type only picks words and starting values. The engine never reads it, and it can be changed any time under Business details. To add one: `internal/business/types.go` + `web/components/owner/words.go` (a test checks they match).
+- `internal/auth`: bcrypt passwords; sessions in our own `sessions` table (only token hashes are stored, 30 days, extended while used). No `scs`: the table is all we need.
+- `internal/business`: owner settings. One transaction per change with the provider row locked, an audit entry, then the generator updates the times.
+- The business always comes from the session, never from the URL. `TestOwnersAreSeparate` tries every action on another business.
+- A person's own hours **replace** the shared ones (they used to add to them).
+- The generator writes in bulk: the database can be a long round trip away.
+- Time off is all or nothing, never cancels bookings, and lists the ones in the way. Empty classes give way and come back when it is removed.
+- A new class starts with one person ticked, and new people don't join classes: two would double the sessions.
+- Cancelling a customer's booking as the owner arrives in M5.
 
 ## M5: Running the day
 - [ ] **Today** view (default dashboard screen): bookings by time, with status chips

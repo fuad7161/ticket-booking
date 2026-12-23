@@ -1,0 +1,140 @@
+package owner
+
+import (
+	"bookingapp/web/components"
+	"bookingapp/web/components/landing"
+)
+
+templ document(title string) {
+	@components.Document(components.DocOptions{
+		Title:     title,
+		BodyClass: "min-h-screen bg-paper text-ink-900 antialiased",
+		Scripts:   []string{"/static/js/owner.js"},
+	}) {
+		<a href="#main" class="skip-link">Skip to content</a>
+		{ children... }
+	}
+}
+
+// plain is for pages outside the dashboard: sign up, log in, setup.
+templ plain(title string) {
+	@document(title) {
+		<div class="mx-auto max-w-md px-4 pt-5 pb-12">
+			<header class="mb-8">
+				<a href="/" class="inline-flex min-h-11 items-center font-semibold text-ink-950">{ landing.Brand }</a>
+			</header>
+			<main id="main">
+				{ children... }
+			</main>
+		</div>
+	}
+}
+
+templ shell(title string, n Nav) {
+	@document(title) {
+		<div class="mx-auto max-w-2xl px-4 pt-3 pb-12">
+			<header class="mb-7 flex flex-wrap items-center justify-between gap-x-4 border-b border-ink-200 pb-2">
+				<a href="/dashboard" class="inline-flex min-h-11 min-w-0 items-center font-semibold break-words text-ink-950">{ n.Business }</a>
+				<nav aria-label="Main" class="-mx-3 flex flex-wrap items-center">
+					@navLink("/dashboard", "Home", n.Current == "home")
+					@navLink("/services", n.Words.Many, n.Current == "services")
+					@navLink("/time-off", "Time off", n.Current == "timeoff")
+					@navLink("/account", "Account", n.Current == "account")
+				</nav>
+			</header>
+			<main id="main">
+				{ children... }
+			</main>
+		</div>
+	}
+}
+
+templ navLink(url, text string, current bool) {
+	<a
+		href={ templ.SafeURL(url) }
+		class={ "owner-nav", templ.KV("is-on", current) }
+		if current {
+			aria-current="page"
+		}
+	>{ text }</a>
+}
+
+templ alert(text string) {
+	if text != "" {
+		<p class="alert" role="alert" tabindex="-1" autofocus>{ text }</p>
+	}
+}
+
+templ fieldError(name string, errs map[string]string) {
+	if errs[name] != "" {
+		<p id={ name + "-error" } class="field-error">{ errs[name] }</p>
+	}
+}
+
+// describe links a field to its error, or to its help text.
+func describe(name string, errs map[string]string, help string) templ.Attributes {
+	if errs[name] != "" {
+		return templ.Attributes{"aria-invalid": "true", "aria-describedby": name + "-error"}
+	}
+	if help != "" {
+		return templ.Attributes{"aria-describedby": help}
+	}
+	return nil
+}
+
+templ saved(show bool, text string) {
+	if show {
+		<p class="alert alert-ok" role="status">{ text }</p>
+	}
+}
+
+templ back(url, text string) {
+	<a href={ templ.SafeURL(url) } class="back-link"><span aria-hidden="true">‹</span> { text }</a>
+}
+
+templ bookingLines(list []BookingLine) {
+	<ul class="mt-3 grid gap-3">
+		for _, b := range list {
+			<li class="card">
+				<p class="font-semibold text-ink-950">{ b.When }</p>
+				<p class="mt-0.5 text-sm break-words text-ink-600">
+					{ b.Service }
+					if b.With != "" {
+						· { b.With }
+					}
+					· { b.Name }, <span class="whitespace-nowrap">{ b.Phone }</span>
+				</p>
+				<div class="mt-3 grid grid-cols-2 gap-3">
+					<a href={ templ.SafeURL(b.Tel) } class="btn-secondary">Call</a>
+					<a href={ templ.SafeURL(b.WhatsApp) } target="_blank" rel="noopener noreferrer" class="btn-secondary">WhatsApp</a>
+				</div>
+			</li>
+		}
+	</ul>
+}
+
+templ selectField(name, label, help string, options []Option, errs map[string]string) {
+	<div>
+		<label for={ name } class="label">{ label }</label>
+		<select id={ name } name={ name } class="input" { describe(name, errs, "")... }>
+			for _, o := range options {
+				<option value={ o.Value } selected?={ o.On }>{ o.Text }</option>
+			}
+		</select>
+		if help != "" {
+			<p class="field-help">{ help }</p>
+		}
+		@fieldError(name, errs)
+	</div>
+}
+
+templ numberField(name, label, help, value string, errs map[string]string) {
+	<div>
+		<label for={ name } class="label">{ label }</label>
+		<input id={ name } name={ name } type="text" inputmode="numeric" autocomplete="off" maxlength="5" class="input" value={ value } { describe(name, errs, "")... }/>
+		if help != "" {
+			<p class="field-help">{ help }</p>
+		}
+		@fieldError(name, errs)
+	</div>
+}

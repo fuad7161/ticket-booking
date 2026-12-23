@@ -10,6 +10,17 @@ import (
 	"time"
 )
 
+const countRules = `-- name: CountRules :one
+SELECT count(*) FROM availability_rules WHERE provider_id = $1
+`
+
+func (q *Queries) CountRules(ctx context.Context, providerID int64) (int64, error) {
+	row := q.db.QueryRow(ctx, countRules, providerID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const createAvailabilityRule = `-- name: CreateAvailabilityRule :one
 INSERT INTO availability_rules (
     provider_id, service_id, weekday, start_minute, end_minute,
@@ -64,17 +75,18 @@ func (q *Queries) CreateAvailabilityRule(ctx context.Context, arg CreateAvailabi
 
 const createProvider = `-- name: CreateProvider :one
 
-INSERT INTO providers (slug, name, timezone, currency, phone)
-VALUES ($1, $2, $3, $4, $5)
-RETURNING id, slug, name, timezone, currency, phone, created_at, updated_at, archived_at
+INSERT INTO providers (slug, name, timezone, currency, phone, business_type)
+VALUES ($1, $2, $3, $4, $5, coalesce(nullif($6::text, ''), 'other'))
+RETURNING id, slug, name, timezone, currency, phone, created_at, updated_at, archived_at, business_type
 `
 
 type CreateProviderParams struct {
-	Slug     string
-	Name     string
-	Timezone string
-	Currency string
-	Phone    string
+	Slug         string
+	Name         string
+	Timezone     string
+	Currency     string
+	Phone        string
+	BusinessType string
 }
 
 // Providers, resources, services and availability rules.
@@ -88,6 +100,7 @@ func (q *Queries) CreateProvider(ctx context.Context, arg CreateProviderParams) 
 		arg.Timezone,
 		arg.Currency,
 		arg.Phone,
+		arg.BusinessType,
 	)
 	var i Provider
 	err := row.Scan(
@@ -100,6 +113,7 @@ func (q *Queries) CreateProvider(ctx context.Context, arg CreateProviderParams) 
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.ArchivedAt,
+		&i.BusinessType,
 	)
 	return i, err
 }
@@ -213,8 +227,26 @@ func (q *Queries) DeleteAvailabilityRule(ctx context.Context, arg DeleteAvailabi
 	return result.RowsAffected(), nil
 }
 
+const deleteServiceHours = `-- name: DeleteServiceHours :exec
+DELETE FROM availability_rules
+WHERE provider_id = $1 AND service_id = $2
+  AND resource_id IS NOT DISTINCT FROM $3::bigint
+`
+
+type DeleteServiceHoursParams struct {
+	ProviderID int64
+	ServiceID  int64
+	ResourceID *int64
+}
+
+// The weekly hours of one person or place, or the shared ones (NULL).
+func (q *Queries) DeleteServiceHours(ctx context.Context, arg DeleteServiceHoursParams) error {
+	_, err := q.db.Exec(ctx, deleteServiceHours, arg.ProviderID, arg.ServiceID, arg.ResourceID)
+	return err
+}
+
 const getProvider = `-- name: GetProvider :one
-SELECT id, slug, name, timezone, currency, phone, created_at, updated_at, archived_at FROM providers WHERE id = $1
+SELECT id, slug, name, timezone, currency, phone, created_at, updated_at, archived_at, business_type FROM providers WHERE id = $1
 `
 
 func (q *Queries) GetProvider(ctx context.Context, id int64) (Provider, error) {
@@ -230,12 +262,13 @@ func (q *Queries) GetProvider(ctx context.Context, id int64) (Provider, error) {
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.ArchivedAt,
+		&i.BusinessType,
 	)
 	return i, err
 }
 
 const getProviderBySlug = `-- name: GetProviderBySlug :one
-SELECT id, slug, name, timezone, currency, phone, created_at, updated_at, archived_at FROM providers WHERE slug = $1
+SELECT id, slug, name, timezone, currency, phone, created_at, updated_at, archived_at, business_type FROM providers WHERE slug = $1
 `
 
 func (q *Queries) GetProviderBySlug(ctx context.Context, slug string) (Provider, error) {
@@ -251,6 +284,7 @@ func (q *Queries) GetProviderBySlug(ctx context.Context, slug string) (Provider,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.ArchivedAt,
+		&i.BusinessType,
 	)
 	return i, err
 }
@@ -407,6 +441,35 @@ func (q *Queries) ListResources(ctx context.Context, providerID int64) ([]Resour
 	return items, nil
 }
 
+const listServiceLinks = `-- name: ListServiceLinks :many
+SELECT service_id, resource_id FROM service_resources WHERE provider_id = $1 ORDER BY service_id, resource_id
+`
+
+type ListServiceLinksRow struct {
+	ServiceID  int64
+	ResourceID int64
+}
+
+func (q *Queries) ListServiceLinks(ctx context.Context, providerID int64) ([]ListServiceLinksRow, error) {
+	rows, err := q.db.Query(ctx, listServiceLinks, providerID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListServiceLinksRow{}
+	for rows.Next() {
+		var i ListServiceLinksRow
+		if err := rows.Scan(&i.ServiceID, &i.ResourceID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listServiceResources = `-- name: ListServiceResources :many
 SELECT r.id, r.provider_id, r.name, r.created_at, r.archived_at FROM resources r
 JOIN service_resources sr ON sr.resource_id = r.id AND sr.provider_id = r.provider_id
@@ -489,6 +552,73 @@ func (q *Queries) ListServiceRules(ctx context.Context, arg ListServiceRulesPara
 	return items, nil
 }
 
+const listServices = `-- name: ListServices :many
+SELECT id, provider_id, name, description, price_minor, duration_minutes, buffer_after_minutes, capacity, max_per_booking, reserves_time, min_notice_minutes, max_advance_days, cancel_cutoff_minutes, preset, created_at, updated_at, archived_at FROM services WHERE provider_id = $1 ORDER BY archived_at IS NOT NULL, id
+`
+
+// For the owner: active first, then archived.
+func (q *Queries) ListServices(ctx context.Context, providerID int64) ([]Service, error) {
+	rows, err := q.db.Query(ctx, listServices, providerID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Service{}
+	for rows.Next() {
+		var i Service
+		if err := rows.Scan(
+			&i.ID,
+			&i.ProviderID,
+			&i.Name,
+			&i.Description,
+			&i.PriceMinor,
+			&i.DurationMinutes,
+			&i.BufferAfterMinutes,
+			&i.Capacity,
+			&i.MaxPerBooking,
+			&i.ReservesTime,
+			&i.MinNoticeMinutes,
+			&i.MaxAdvanceDays,
+			&i.CancelCutoffMinutes,
+			&i.Preset,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.ArchivedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const lockProvider = `-- name: LockProvider :one
+SELECT id, slug, name, timezone, currency, phone, created_at, updated_at, archived_at, business_type FROM providers WHERE id = $1 FOR NO KEY UPDATE
+`
+
+// One settings change at a time per business. NO KEY UPDATE, so bookings
+// (which only reference the provider) are not held up.
+func (q *Queries) LockProvider(ctx context.Context, id int64) (Provider, error) {
+	row := q.db.QueryRow(ctx, lockProvider, id)
+	var i Provider
+	err := row.Scan(
+		&i.ID,
+		&i.Slug,
+		&i.Name,
+		&i.Timezone,
+		&i.Currency,
+		&i.Phone,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.ArchivedAt,
+		&i.BusinessType,
+	)
+	return i, err
+}
+
 const lockResource = `-- name: LockResource :one
 SELECT id FROM resources
 WHERE id = $1 AND provider_id = $2
@@ -506,6 +636,24 @@ func (q *Queries) LockResource(ctx context.Context, arg LockResourceParams) (int
 	var id int64
 	err := row.Scan(&id)
 	return id, err
+}
+
+const renameResource = `-- name: RenameResource :execrows
+UPDATE resources SET name = $1 WHERE id = $2 AND provider_id = $3
+`
+
+type RenameResourceParams struct {
+	Name       string
+	ID         int64
+	ProviderID int64
+}
+
+func (q *Queries) RenameResource(ctx context.Context, arg RenameResourceParams) (int64, error) {
+	result, err := q.db.Exec(ctx, renameResource, arg.Name, arg.ID, arg.ProviderID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const resourceDoesService = `-- name: ResourceDoesService :one
@@ -530,6 +678,61 @@ func (q *Queries) ResourceDoesService(ctx context.Context, arg ResourceDoesServi
 	return column_1, err
 }
 
+const setResourceArchived = `-- name: SetResourceArchived :execrows
+UPDATE resources SET archived_at = $1::timestamptz
+WHERE id = $2 AND provider_id = $3
+`
+
+type SetResourceArchivedParams struct {
+	ArchivedAt *time.Time
+	ID         int64
+	ProviderID int64
+}
+
+func (q *Queries) SetResourceArchived(ctx context.Context, arg SetResourceArchivedParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setResourceArchived, arg.ArchivedAt, arg.ID, arg.ProviderID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const setRulesOneSession = `-- name: SetRulesOneSession :exec
+UPDATE availability_rules SET end_minute = start_minute + $1::int, interval_minutes = NULL
+WHERE provider_id = $2 AND service_id = $3
+`
+
+type SetRulesOneSessionParams struct {
+	DurationMinutes int32
+	ProviderID      int64
+	ServiceID       int64
+}
+
+// A group service has one session per rule: end = start + duration.
+func (q *Queries) SetRulesOneSession(ctx context.Context, arg SetRulesOneSessionParams) error {
+	_, err := q.db.Exec(ctx, setRulesOneSession, arg.DurationMinutes, arg.ProviderID, arg.ServiceID)
+	return err
+}
+
+const setServiceArchived = `-- name: SetServiceArchived :execrows
+UPDATE services SET archived_at = $1::timestamptz, updated_at = now()
+WHERE id = $2 AND provider_id = $3
+`
+
+type SetServiceArchivedParams struct {
+	ArchivedAt *time.Time
+	ID         int64
+	ProviderID int64
+}
+
+func (q *Queries) SetServiceArchived(ctx context.Context, arg SetServiceArchivedParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setServiceArchived, arg.ArchivedAt, arg.ID, arg.ProviderID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const unlinkServiceResource = `-- name: UnlinkServiceResource :execrows
 DELETE FROM service_resources
 WHERE provider_id = $1 AND service_id = $2 AND resource_id = $3
@@ -547,4 +750,127 @@ func (q *Queries) UnlinkServiceResource(ctx context.Context, arg UnlinkServiceRe
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const unlinkServiceResources = `-- name: UnlinkServiceResources :exec
+DELETE FROM service_resources WHERE provider_id = $1 AND service_id = $2
+`
+
+type UnlinkServiceResourcesParams struct {
+	ProviderID int64
+	ServiceID  int64
+}
+
+func (q *Queries) UnlinkServiceResources(ctx context.Context, arg UnlinkServiceResourcesParams) error {
+	_, err := q.db.Exec(ctx, unlinkServiceResources, arg.ProviderID, arg.ServiceID)
+	return err
+}
+
+const updateProvider = `-- name: UpdateProvider :one
+UPDATE providers
+SET name = $1, phone = $2, timezone = $3, currency = $4, business_type = $5, updated_at = now()
+WHERE id = $6
+RETURNING id, slug, name, timezone, currency, phone, created_at, updated_at, archived_at, business_type
+`
+
+type UpdateProviderParams struct {
+	Name         string
+	Phone        string
+	Timezone     string
+	Currency     string
+	BusinessType string
+	ID           int64
+}
+
+func (q *Queries) UpdateProvider(ctx context.Context, arg UpdateProviderParams) (Provider, error) {
+	row := q.db.QueryRow(ctx, updateProvider,
+		arg.Name,
+		arg.Phone,
+		arg.Timezone,
+		arg.Currency,
+		arg.BusinessType,
+		arg.ID,
+	)
+	var i Provider
+	err := row.Scan(
+		&i.ID,
+		&i.Slug,
+		&i.Name,
+		&i.Timezone,
+		&i.Currency,
+		&i.Phone,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.ArchivedAt,
+		&i.BusinessType,
+	)
+	return i, err
+}
+
+const updateService = `-- name: UpdateService :one
+UPDATE services
+SET name = $1, description = $2, price_minor = $3,
+    duration_minutes = $4, buffer_after_minutes = $5,
+    capacity = $6, max_per_booking = $7, reserves_time = $8,
+    min_notice_minutes = $9, max_advance_days = $10,
+    cancel_cutoff_minutes = $11, preset = $12, updated_at = now()
+WHERE id = $13 AND provider_id = $14
+RETURNING id, provider_id, name, description, price_minor, duration_minutes, buffer_after_minutes, capacity, max_per_booking, reserves_time, min_notice_minutes, max_advance_days, cancel_cutoff_minutes, preset, created_at, updated_at, archived_at
+`
+
+type UpdateServiceParams struct {
+	Name                string
+	Description         string
+	PriceMinor          *int64
+	DurationMinutes     int32
+	BufferAfterMinutes  int32
+	Capacity            int32
+	MaxPerBooking       int32
+	ReservesTime        bool
+	MinNoticeMinutes    int32
+	MaxAdvanceDays      int32
+	CancelCutoffMinutes int32
+	Preset              string
+	ID                  int64
+	ProviderID          int64
+}
+
+func (q *Queries) UpdateService(ctx context.Context, arg UpdateServiceParams) (Service, error) {
+	row := q.db.QueryRow(ctx, updateService,
+		arg.Name,
+		arg.Description,
+		arg.PriceMinor,
+		arg.DurationMinutes,
+		arg.BufferAfterMinutes,
+		arg.Capacity,
+		arg.MaxPerBooking,
+		arg.ReservesTime,
+		arg.MinNoticeMinutes,
+		arg.MaxAdvanceDays,
+		arg.CancelCutoffMinutes,
+		arg.Preset,
+		arg.ID,
+		arg.ProviderID,
+	)
+	var i Service
+	err := row.Scan(
+		&i.ID,
+		&i.ProviderID,
+		&i.Name,
+		&i.Description,
+		&i.PriceMinor,
+		&i.DurationMinutes,
+		&i.BufferAfterMinutes,
+		&i.Capacity,
+		&i.MaxPerBooking,
+		&i.ReservesTime,
+		&i.MinNoticeMinutes,
+		&i.MaxAdvanceDays,
+		&i.CancelCutoffMinutes,
+		&i.Preset,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.ArchivedAt,
+	)
+	return i, err
 }

@@ -60,6 +60,15 @@ func (ns NullRiverJobState) Value() (driver.Value, error) {
 	return string(ns.RiverJobState), nil
 }
 
+type Account struct {
+	ID           int64
+	Email        string
+	PasswordHash string
+	ProviderID   *int64
+	CreatedAt    time.Time
+	UpdatedAt    time.Time
+}
+
 type AuditLog struct {
 	ID         int64
 	ProviderID int64
@@ -143,15 +152,16 @@ type Notification struct {
 }
 
 type Provider struct {
-	ID         int64
-	Slug       string
-	Name       string
-	Timezone   string
-	Currency   string
-	Phone      string
-	CreatedAt  time.Time
-	UpdatedAt  time.Time
-	ArchivedAt *time.Time
+	ID           int64
+	Slug         string
+	Name         string
+	Timezone     string
+	Currency     string
+	Phone        string
+	CreatedAt    time.Time
+	UpdatedAt    time.Time
+	ArchivedAt   *time.Time
+	BusinessType string
 }
 
 type PushSubscription struct {
@@ -241,6 +251,13 @@ type ServiceResource struct {
 	ServiceID  int64
 	ResourceID int64
 	CreatedAt  time.Time
+}
+
+type Session struct {
+	TokenHash []byte
+	AccountID int64
+	ExpiresAt time.Time
+	CreatedAt time.Time
 }
 
 type Slot struct {

@@ -17,11 +17,16 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"golang.org/x/crypto/bcrypt"
+
+	"bookingapp/internal/auth"
 	"bookingapp/internal/booking"
 	"bookingapp/internal/booking/bookingtest"
+	businesses "bookingapp/internal/business"
 	"bookingapp/internal/platform/clock"
 	"bookingapp/internal/platform/config"
 	"bookingapp/internal/platform/db/dbtest"
+	"bookingapp/internal/schedule"
 	"bookingapp/internal/store"
 )
 
@@ -48,11 +53,16 @@ func newSite(t *testing.T) *site {
 		t.Fatal(err)
 	}
 	base, _ := url.Parse("https://book.example")
+	accounts, err := auth.New(db, clk, bcrypt.MinCost)
+	if err != nil {
+		t.Fatal(err)
+	}
 	logs := &bytes.Buffer{}
 	s := &site{t: t, db: db, clk: clk, eng: eng, p: bookingtest.NewProvider(t, db), logs: logs}
 	s.h = New(Deps{
 		Config: config.Config{Env: config.EnvDev, BaseURL: base, RequestTimeout: 10 * time.Second},
 		Logger: slog.New(slog.NewTextHandler(logs, nil)), Clock: clk, DB: db, Queries: store.New(db), Bookings: eng,
+		Auth: accounts, Business: businesses.New(db, clk, schedule.NewGenerator(db, clk)),
 	})
 	t.Cleanup(func() { bookingtest.AssertInvariants(t, db) })
 	return s

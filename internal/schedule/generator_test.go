@@ -212,7 +212,7 @@ func TestSyncTicketReservesTime(t *testing.T) {
 	e.rule(svc, time.Tuesday, 18*60, 19*60) // one session
 
 	// The teacher is away on Tuesday 10 March.
-	if _, err := e.eng.AddTimeOff(e.ctx, e.p.Provider.ID, e.p.Resource.ID, dhaka(3, 10, 0, 0), dhaka(3, 11, 0, 0), "Away", booking.Provider); err != nil {
+	if err := e.eng.AddTimeOff(e.ctx, booking.TimeOffInput{ProviderID: e.p.Provider.ID, ResourceIDs: []int64{e.p.Resource.ID}, Start: dhaka(3, 10, 0, 0), End: dhaka(3, 11, 0, 0), Note: "Away", Actor: booking.Provider}); err != nil {
 		t.Fatal(err)
 	}
 	res := e.sync(svc)
@@ -414,8 +414,8 @@ func TestDailyAt(t *testing.T) {
 	}
 }
 
-// Each person gets their own times: shared hours for everyone, own hours on
-// top, and nothing for someone who doesn't do the service.
+// Each person gets their own times: the shared hours, or their own hours
+// instead, and nothing for someone who doesn't do the service.
 func TestSyncPeople(t *testing.T) {
 	e := newEnv(t)
 	rahim, sumon := e.p.Person(t, "Rahim"), e.p.Person(t, "Sumon")
@@ -423,7 +423,7 @@ func TestSyncPeople(t *testing.T) {
 	p.MaxAdvanceDays = 6
 	svc := e.p.Service(t, p)
 	e.p.Link(t, svc, rahim)
-	e.rule(svc, time.Tuesday, 10*60, 11*60) // both: 10:00, 10:30
+	e.rule(svc, time.Tuesday, 10*60, 11*60) // 10:00, 10:30
 	if _, err := e.p.Q.CreateAvailabilityRule(e.ctx, store.CreateAvailabilityRuleParams{
 		ProviderID: e.p.Provider.ID, ServiceID: svc.ID, Weekday: int16(time.Friday),
 		StartMinute: 15 * 60, EndMinute: 16 * 60, ResourceID: &rahim.ID, // only Rahim: 15:00, 15:30
@@ -433,10 +433,10 @@ func TestSyncPeople(t *testing.T) {
 	open := func(r store.Resource) int {
 		return e.count(`SELECT count(*) FROM slots WHERE service_id = $1 AND resource_id = $2 AND status = 'open'`, svc.ID, r.ID)
 	}
-	if res := e.sync(svc); res.Created != 6 {
+	if res := e.sync(svc); res.Created != 4 {
 		t.Fatalf("first sync: %+v", res)
 	}
-	if a, b, c := open(e.p.Resource), open(rahim), open(sumon); a != 2 || b != 4 || c != 0 {
+	if a, b, c := open(e.p.Resource), open(rahim), open(sumon); a != 2 || b != 2 || c != 0 {
 		t.Errorf("times: %d, %d, %d", a, b, c)
 	}
 	if res := e.sync(svc); res.Created+res.Closed+res.Updated+res.Reopened != 0 {
@@ -451,10 +451,32 @@ func TestSyncPeople(t *testing.T) {
 	if _, err := e.p.Q.UnlinkServiceResource(e.ctx, store.UnlinkServiceResourceParams{ProviderID: e.p.Provider.ID, ServiceID: svc.ID, ResourceID: rahim.ID}); err != nil {
 		t.Fatal(err)
 	}
-	if res := e.sync(svc); res.Closed != 3 || len(res.Conflicts) != 1 || res.Conflicts[0].SlotID != slot.ID {
+	if res := e.sync(svc); res.Closed != 1 || len(res.Conflicts) != 1 || res.Conflicts[0].SlotID != slot.ID {
 		t.Errorf("after Rahim stops: %+v", res)
 	}
 	if _, err := e.gen.AddSlot(e.ctx, e.p.Provider.ID, svc.ID, rahim.ID, dhaka(3, 7, 9, 0), booking.Provider); !errors.Is(err, schedule.ErrNotDoingService) {
 		t.Errorf("one-off for Rahim: %v", err)
+	}
+}
+
+func TestConflicts(t *testing.T) {
+	e := newEnv(t)
+	svc := e.barber(7)
+	e.sync(svc)
+	keep, lose := e.slotAt(svc, dhaka(3, 4, 10, 0)), e.slotAt(svc, dhaka(3, 5, 10, 0))
+	for _, s := range []store.Slot{keep, lose} {
+		if _, err := e.book(s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got, err := e.gen.Conflicts(e.ctx, e.p.Provider.ID); err != nil || len(got) != 0 {
+		t.Fatalf("before: %v, %v", got, err)
+	}
+	if _, err := e.db.Exec(e.ctx, `DELETE FROM availability_rules WHERE weekday = 4`); err != nil { // Thursday
+		t.Fatal(err)
+	}
+	got, err := e.gen.Conflicts(e.ctx, e.p.Provider.ID)
+	if err != nil || len(got) != 1 || got[0] != lose.ID {
+		t.Fatalf("after: %v, %v; want slot %d", got, err, lose.ID)
 	}
 }

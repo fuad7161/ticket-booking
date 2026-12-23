@@ -3,6 +3,7 @@
 //	app            start the web server (same as "app serve")
 //	app serve      start the web server
 //	app migrate    run database migrations: up (default), down, status, version
+//	app reset-password EMAIL  give an owner a new random password
 //	app seed       add demo providers (a barber and a yoga studio); dev only
 package main
 
@@ -23,7 +24,9 @@ import (
 	"github.com/riverqueue/river"
 	"github.com/riverqueue/river/riverdriver/riverpgxv5"
 
+	"bookingapp/internal/auth"
 	"bookingapp/internal/booking"
+	"bookingapp/internal/business"
 	"bookingapp/internal/platform/clock"
 	"bookingapp/internal/platform/config"
 	"bookingapp/internal/platform/db"
@@ -60,10 +63,12 @@ func run(args []string) error {
 		return serve(ctx, cfg, logger)
 	case "migrate":
 		return migrate(ctx, cfg, args)
+	case "reset-password":
+		return resetPassword(ctx, cfg, args)
 	case "seed":
 		return seed(ctx, cfg, logger)
 	default:
-		return fmt.Errorf("unknown command %q (use serve, migrate or seed)", cmd)
+		return fmt.Errorf("unknown command %q (use serve, migrate, reset-password or seed)", cmd)
 	}
 }
 
@@ -86,6 +91,29 @@ func migrate(ctx context.Context, cfg config.Config, args []string) error {
 	}
 	defer pool.Close()
 	return db.Migrate(ctx, pool, command, args...)
+}
+
+// resetPassword is for an owner who can't log in, after checking by phone
+// that it is really them. It prints the new password once.
+func resetPassword(ctx context.Context, cfg config.Config, args []string) error {
+	if len(args) != 1 {
+		return errors.New("use: app reset-password owner@example.com")
+	}
+	pool, err := db.Open(ctx, cfg.DatabaseURL, 2)
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
+	accounts, err := auth.New(pool, clock.Real{}, 0)
+	if err != nil {
+		return err
+	}
+	password, err := accounts.ResetPassword(ctx, args[0])
+	if err != nil {
+		return err
+	}
+	fmt.Printf("New password: %s\nEvery device was logged out. Ask the owner to change it under Account.\n", password)
+	return nil
 }
 
 func serve(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
@@ -114,6 +142,11 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 		return err
 	}
 
+	accounts, err := auth.New(pool, clock.Real{}, 0)
+	if err != nil {
+		return err
+	}
+
 	handler := server.New(server.Deps{
 		Config:   cfg,
 		Logger:   logger,
@@ -121,6 +154,8 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 		DB:       pool,
 		Queries:  store.New(pool),
 		Bookings: engine,
+		Auth:     accounts,
+		Business: business.New(pool, clock.Real{}, schedule.NewGenerator(pool, clock.Real{})),
 	})
 	srv := server.NewHTTPServer(cfg.Addr, handler)
 

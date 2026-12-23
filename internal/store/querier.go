@@ -6,12 +6,20 @@ package store
 
 import (
 	"context"
+	"time"
 )
 
 type Querier interface {
 	// The CHECK constraint refuses anything below 0 or above capacity.
 	AddBookedCount(ctx context.Context, arg AddBookedCountParams) (int32, error)
 	CancelBooking(ctx context.Context, arg CancelBookingParams) (int64, error)
+	CloseEmptySlots(ctx context.Context, arg CloseEmptySlotsParams) error
+	CountRules(ctx context.Context, providerID int64) (int64, error)
+	// Future confirmed bookings per service and person, for warnings.
+	CountUpcomingBookings(ctx context.Context, arg CountUpcomingBookingsParams) ([]CountUpcomingBookingsRow, error)
+	// Business owners' accounts and sessions. Used only by internal/auth (and
+	// internal/business to attach the business).
+	CreateAccount(ctx context.Context, arg CreateAccountParams) (Account, error)
 	CreateAvailabilityRule(ctx context.Context, arg CreateAvailabilityRuleParams) (AvailabilityRule, error)
 	// Providers, resources, services and availability rules.
 	// Every query is scoped by provider_id (PLAN.md §6 rule 13). The only
@@ -20,8 +28,21 @@ type Querier interface {
 	CreateProvider(ctx context.Context, arg CreateProviderParams) (Provider, error)
 	CreateResource(ctx context.Context, arg CreateResourceParams) (Resource, error)
 	CreateService(ctx context.Context, arg CreateServiceParams) (Service, error)
+	CreateSession(ctx context.Context, arg CreateSessionParams) error
 	DeleteAvailabilityRule(ctx context.Context, arg DeleteAvailabilityRuleParams) (int64, error)
+	DeleteExpiredSessions(ctx context.Context, now time.Time) error
+	// After a password change: every other device is logged out. An empty
+	// keep_hash logs out all of them.
+	DeleteOtherSessions(ctx context.Context, arg DeleteOtherSessionsParams) error
+	// The weekly hours of one person or place, or the shared ones (NULL).
+	DeleteServiceHours(ctx context.Context, arg DeleteServiceHoursParams) error
+	DeleteSession(ctx context.Context, tokenHash []byte) error
 	DeleteSlotBusyBlock(ctx context.Context, arg DeleteSlotBusyBlockParams) (int64, error)
+	DeleteSlotBusyBlocks(ctx context.Context, arg DeleteSlotBusyBlocksParams) error
+	DeleteTimeOff(ctx context.Context, arg DeleteTimeOffParams) (int64, error)
+	ExtendSession(ctx context.Context, arg ExtendSessionParams) error
+	GetAccount(ctx context.Context, id int64) (Account, error)
+	GetAccountByEmail(ctx context.Context, email string) (Account, error)
 	GetBookingDetail(ctx context.Context, arg GetBookingDetailParams) (GetBookingDetailRow, error)
 	GetBookingIDByCode(ctx context.Context, arg GetBookingIDByCodeParams) (int64, error)
 	GetBookingIDByIdempotencyKey(ctx context.Context, arg GetBookingIDByIdempotencyKeyParams) (int64, error)
@@ -33,10 +54,15 @@ type Querier interface {
 	GetProvider(ctx context.Context, id int64) (Provider, error)
 	GetProviderBySlug(ctx context.Context, slug string) (Provider, error)
 	GetService(ctx context.Context, arg GetServiceParams) (Service, error)
+	GetSessionAccount(ctx context.Context, arg GetSessionAccountParams) (GetSessionAccountRow, error)
 	GetSlot(ctx context.Context, arg GetSlotParams) (Slot, error)
+	GetTimeOff(ctx context.Context, arg GetTimeOffParams) (GetTimeOffRow, error)
 	InsertAuditLog(ctx context.Context, arg InsertAuditLogParams) error
 	InsertBooking(ctx context.Context, arg InsertBookingParams) (int64, error)
 	InsertNotification(ctx context.Context, arg InsertNotificationParams) error
+	// Generator: many slots in one trip to the database. resource_ids, starts,
+	// ends and busy_untils are parallel lists. A start time already in use is skipped (see InsertSlot).
+	InsertRuleSlots(ctx context.Context, arg InsertRuleSlotsParams) ([]int64, error)
 	// Slots and busy blocks. Only internal/booking changes booked_count and
 	// busy_blocks; internal/schedule creates, refreshes and closes empty slots.
 	// Returns no row (pgx.ErrNoRows) when the service already has a slot at
@@ -45,14 +71,21 @@ type Querier interface {
 	InsertSlot(ctx context.Context, arg InsertSlotParams) (Slot, error)
 	// The busy_blocks_no_overlap exclusion constraint rejects overlaps (23P01).
 	InsertSlotBusyBlock(ctx context.Context, arg InsertSlotBusyBlockParams) error
+	// Overlaps with busy time are skipped (busy_blocks_no_overlap), not errors.
+	InsertSlotBusyBlocks(ctx context.Context, arg InsertSlotBusyBlocksParams) (int64, error)
 	InsertTimeOff(ctx context.Context, arg InsertTimeOffParams) (int64, error)
 	// This person or place does this service.
 	LinkServiceResource(ctx context.Context, arg LinkServiceResourceParams) error
 	// System job only (slot roll-forward): every provider that isn't archived.
 	ListActiveProviderIDs(ctx context.Context) ([]int64, error)
 	ListActiveServices(ctx context.Context, providerID int64) ([]Service, error)
+	ListBookedRuleSlots(ctx context.Context, arg ListBookedRuleSlotsParams) ([]ListBookedRuleSlotsRow, error)
+	ListBookedSlotsIn(ctx context.Context, arg ListBookedSlotsInParams) ([]int64, error)
+	// Same columns as GetBookingDetail.
+	ListConfirmedInSlots(ctx context.Context, arg ListConfirmedInSlotsParams) ([]ListConfirmedInSlotsRow, error)
 	// The timeline on the customer's booking page: what the provider did.
 	ListCustomerUpdates(ctx context.Context, arg ListCustomerUpdatesParams) ([]ListCustomerUpdatesRow, error)
+	ListOneOffSlots(ctx context.Context, arg ListOneOffSlotsParams) ([]ListOneOffSlotsRow, error)
 	// Public pages: the service's open slots starting in (after, until] whose
 	// time is not taken by anything else (another booked slot, a class, time
 	// off). Full slots are included; the caller decides whether to show them.
@@ -65,14 +98,26 @@ type Querier interface {
 	// same start time as slot_id. Whoever has the fewest bookings that local day
 	// comes first, so work is shared fairly.
 	ListSameTimeSlots(ctx context.Context, arg ListSameTimeSlotsParams) ([]int64, error)
+	ListServiceLinks(ctx context.Context, providerID int64) ([]ListServiceLinksRow, error)
 	// Who or what does this service now.
 	ListServiceResources(ctx context.Context, arg ListServiceResourcesParams) ([]Resource, error)
 	ListServiceRules(ctx context.Context, arg ListServiceRulesParams) ([]AvailabilityRule, error)
+	// For the owner: active first, then archived.
+	ListServices(ctx context.Context, providerID int64) ([]Service, error)
+	// Services that have at least one future time customers could see.
+	ListServicesWithTimes(ctx context.Context, arg ListServicesWithTimesParams) ([]int64, error)
+	ListTimeOff(ctx context.Context, arg ListTimeOffParams) ([]ListTimeOffRow, error)
+	// Open sessions that should hold their time but don't, because of time off.
+	ListUnblockedSessionsIn(ctx context.Context, arg ListUnblockedSessionsInParams) ([]int64, error)
+	LockAccount(ctx context.Context, id int64) (Account, error)
 	// Taken after the resource and slot locks.
 	LockBooking(ctx context.Context, arg LockBookingParams) (Booking, error)
 	// Generator: the service's future rule-made slots, locked in ID order, with
 	// whether each one currently holds a busy block.
 	LockFutureRuleSlots(ctx context.Context, arg LockFutureRuleSlotsParams) ([]LockFutureRuleSlotsRow, error)
+	// One settings change at a time per business. NO KEY UPDATE, so bookings
+	// (which only reference the provider) are not held up.
+	LockProvider(ctx context.Context, id int64) (Provider, error)
 	// First lock of every booking transaction (PLAN.md §6 rule 1).
 	LockResource(ctx context.Context, arg LockResourceParams) (int64, error)
 	LockSlotBookings(ctx context.Context, arg LockSlotBookingsParams) ([]Booking, error)
@@ -81,14 +126,27 @@ type Querier interface {
 	MoveBooking(ctx context.Context, arg MoveBookingParams) error
 	// Used by /readyz to check that queries work end to end.
 	Ping(ctx context.Context) (int32, error)
-	// Generator: apply current service settings to an empty slot and (re)open it.
-	RefreshEmptySlot(ctx context.Context, arg RefreshEmptySlotParams) error
+	// Generator: apply the current service settings to empty slots and open them.
+	RefreshEmptySlots(ctx context.Context, arg RefreshEmptySlotsParams) error
+	// Time off wins over sessions nobody has booked.
+	ReleaseEmptyBlocksIn(ctx context.Context, arg ReleaseEmptyBlocksInParams) error
+	RenameResource(ctx context.Context, arg RenameResourceParams) (int64, error)
 	ResourceDoesService(ctx context.Context, arg ResourceDoesServiceParams) (bool, error)
+	SetAccountEmail(ctx context.Context, arg SetAccountEmailParams) error
+	SetAccountPassword(ctx context.Context, arg SetAccountPasswordParams) error
+	SetAccountProvider(ctx context.Context, arg SetAccountProviderParams) error
 	SetBookingStatus(ctx context.Context, arg SetBookingStatusParams) error
 	SetManageTokenHash(ctx context.Context, arg SetManageTokenHashParams) error
+	SetResourceArchived(ctx context.Context, arg SetResourceArchivedParams) (int64, error)
+	// A group service has one session per rule: end = start + duration.
+	SetRulesOneSession(ctx context.Context, arg SetRulesOneSessionParams) error
+	SetServiceArchived(ctx context.Context, arg SetServiceArchivedParams) (int64, error)
 	SetSlotStatus(ctx context.Context, arg SetSlotStatusParams) error
 	SlotHasBusyBlock(ctx context.Context, arg SlotHasBusyBlockParams) (bool, error)
 	UnlinkServiceResource(ctx context.Context, arg UnlinkServiceResourceParams) (int64, error)
+	UnlinkServiceResources(ctx context.Context, arg UnlinkServiceResourcesParams) error
+	UpdateProvider(ctx context.Context, arg UpdateProviderParams) (Provider, error)
+	UpdateService(ctx context.Context, arg UpdateServiceParams) (Service, error)
 	// Bookings, customers, audit log and notifications. Written only by
 	// internal/booking.
 	// Customers are identified per provider by phone; the latest name wins.

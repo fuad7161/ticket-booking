@@ -56,7 +56,7 @@ templ ManagePage(m Manage) {
 				<p class="text-sm text-ink-600">Booking code</p>
 				<p class="ticket-code">{ m.Code }</p>
 				if m.QR != "" {
-					<svg class="ticket-qr" viewBox={ qrBox(m.QRSize) } role="img" aria-label="QR code with your booking code" shape-rendering="crispEdges">
+					<svg class="ticket-qr" viewBox={ QRBox(m.QRSize) } role="img" aria-label="QR code with your booking code" shape-rendering="crispEdges">
 						<path d={ m.QR } fill="currentColor"></path>
 					</svg>
 				}

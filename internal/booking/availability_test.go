@@ -56,7 +56,7 @@ func TestOpenTimesWindowAndOverlaps(t *testing.T) {
 	wantIDs(t, e.openTimes(cut), first, eleven, last)
 
 	// Time off hides times too.
-	if _, err := e.eng.AddTimeOff(e.ctx, e.p.Provider.ID, e.p.Resource.ID, slotTime(1, 0), slotTime(2, 0), "", booking.Provider); err != nil {
+	if err := e.eng.AddTimeOff(e.ctx, booking.TimeOffInput{ProviderID: e.p.Provider.ID, ResourceIDs: []int64{e.p.Resource.ID}, Start: slotTime(1, 0), End: slotTime(2, 0), Note: "", Actor: booking.Provider}); err != nil {
 		t.Fatal(err)
 	}
 	wantIDs(t, e.openTimes(cut), first, last)
@@ -116,7 +116,7 @@ func TestMoveTimes(t *testing.T) {
 
 	// Time off is never looked past.
 	b, _ = e.eng.Get(e.ctx, b.ProviderID, b.ID)
-	if _, err := e.eng.AddTimeOff(e.ctx, e.p.Provider.ID, e.p.Resource.ID, slotTime(2, 0), slotTime(3, 0), "", booking.Provider); err != nil {
+	if err := e.eng.AddTimeOff(e.ctx, booking.TimeOffInput{ProviderID: e.p.Provider.ID, ResourceIDs: []int64{e.p.Resource.ID}, Start: slotTime(2, 0), End: slotTime(3, 0), Note: "", Actor: booking.Provider}); err != nil {
 		t.Fatal(err)
 	}
 	if got, err = e.eng.MoveTimes(e.ctx, svc, b); err != nil {

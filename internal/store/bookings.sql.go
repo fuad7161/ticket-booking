@@ -287,6 +287,97 @@ func (q *Queries) InsertNotification(ctx context.Context, arg InsertNotification
 	return err
 }
 
+const listConfirmedInSlots = `-- name: ListConfirmedInSlots :many
+SELECT
+    b.id, b.provider_id, b.slot_id, b.customer_id, b.quantity, b.status, b.code,
+    b.service_name, b.price_minor, b.currency, b.created_via, b.cancelled_by,
+    b.cancel_reason, b.cancelled_at, b.status_changed_at, b.created_at,
+    s.service_id, s.resource_id, r.name AS resource_name, s.start_time, s.end_time,
+    c.name AS customer_name, c.phone AS customer_phone
+FROM bookings b
+JOIN slots s ON s.id = b.slot_id AND s.provider_id = b.provider_id
+JOIN resources r ON r.id = s.resource_id AND r.provider_id = s.provider_id
+JOIN customers c ON c.id = b.customer_id AND c.provider_id = b.provider_id
+WHERE b.provider_id = $1 AND b.slot_id = ANY($2::bigint[]) AND b.status = 'confirmed'
+ORDER BY s.start_time, b.id
+`
+
+type ListConfirmedInSlotsParams struct {
+	ProviderID int64
+	SlotIds    []int64
+}
+
+type ListConfirmedInSlotsRow struct {
+	ID              int64
+	ProviderID      int64
+	SlotID          int64
+	CustomerID      int64
+	Quantity        int32
+	Status          string
+	Code            string
+	ServiceName     string
+	PriceMinor      *int64
+	Currency        string
+	CreatedVia      string
+	CancelledBy     *string
+	CancelReason    string
+	CancelledAt     *time.Time
+	StatusChangedAt time.Time
+	CreatedAt       time.Time
+	ServiceID       int64
+	ResourceID      int64
+	ResourceName    string
+	StartTime       time.Time
+	EndTime         time.Time
+	CustomerName    string
+	CustomerPhone   *string
+}
+
+// Same columns as GetBookingDetail.
+func (q *Queries) ListConfirmedInSlots(ctx context.Context, arg ListConfirmedInSlotsParams) ([]ListConfirmedInSlotsRow, error) {
+	rows, err := q.db.Query(ctx, listConfirmedInSlots, arg.ProviderID, arg.SlotIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListConfirmedInSlotsRow{}
+	for rows.Next() {
+		var i ListConfirmedInSlotsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.ProviderID,
+			&i.SlotID,
+			&i.CustomerID,
+			&i.Quantity,
+			&i.Status,
+			&i.Code,
+			&i.ServiceName,
+			&i.PriceMinor,
+			&i.Currency,
+			&i.CreatedVia,
+			&i.CancelledBy,
+			&i.CancelReason,
+			&i.CancelledAt,
+			&i.StatusChangedAt,
+			&i.CreatedAt,
+			&i.ServiceID,
+			&i.ResourceID,
+			&i.ResourceName,
+			&i.StartTime,
+			&i.EndTime,
+			&i.CustomerName,
+			&i.CustomerPhone,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listCustomerUpdates = `-- name: ListCustomerUpdates :many
 SELECT kind, message, created_at FROM notifications
 WHERE provider_id = $1 AND booking_id = $2::bigint AND recipient = 'customer'

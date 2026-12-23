@@ -50,13 +50,6 @@ UPDATE slots
 SET status = @status, cancel_reason = sqlc.narg(cancel_reason), updated_at = now()
 WHERE id = @id AND provider_id = @provider_id;
 
--- name: RefreshEmptySlot :exec
--- Generator: apply current service settings to an empty slot and (re)open it.
-UPDATE slots
-SET end_time = @end_time, busy_until = @busy_until, capacity = @capacity,
-    reserves_time = @reserves_time, status = 'open', updated_at = now()
-WHERE id = @id AND provider_id = @provider_id AND booked_count = 0;
-
 -- name: SlotHasBusyBlock :one
 SELECT EXISTS (
     SELECT 1 FROM busy_blocks WHERE slot_id = @slot_id::bigint AND provider_id = @provider_id
@@ -119,3 +112,100 @@ ORDER BY (
       AND d.start_time BETWEEN ref.start_time - interval '1 day' AND ref.start_time + interval '1 day'
       AND (d.start_time AT TIME ZONE p.timezone)::date = (ref.start_time AT TIME ZONE p.timezone)::date
 ), s.resource_id;
+
+-- name: InsertRuleSlots :many
+-- Generator: many slots in one trip to the database. resource_ids, starts,
+-- ends and busy_untils are parallel lists. A start time already in use is skipped (see InsertSlot).
+INSERT INTO slots (
+    provider_id, service_id, resource_id, start_time, end_time, busy_until,
+    capacity, reserves_time, origin
+)
+SELECT @provider_id::bigint, @service_id::bigint, unnest(@resource_ids::bigint[]), unnest(@starts::timestamptz[]),
+       unnest(@ends::timestamptz[]), unnest(@busy_untils::timestamptz[]),
+       @capacity::int, @reserves_time::boolean, 'rule'
+ON CONFLICT (service_id, resource_id, start_time) DO NOTHING
+RETURNING id;
+
+-- name: RefreshEmptySlots :exec
+-- Generator: apply the current service settings to empty slots and open them.
+UPDATE slots
+SET end_time = start_time + (@duration_minutes::int) * interval '1 minute',
+    busy_until = start_time + (@busy_minutes::int) * interval '1 minute',
+    capacity = @capacity, reserves_time = @reserves_time, status = 'open', updated_at = now()
+WHERE provider_id = @provider_id AND id = ANY(@ids::bigint[]) AND booked_count = 0;
+
+-- name: CloseEmptySlots :exec
+UPDATE slots SET status = 'closed', updated_at = now()
+WHERE provider_id = @provider_id AND id = ANY(@ids::bigint[]) AND booked_count = 0;
+
+-- name: InsertSlotBusyBlocks :execrows
+-- Overlaps with busy time are skipped (busy_blocks_no_overlap), not errors.
+INSERT INTO busy_blocks (provider_id, resource_id, during, kind, slot_id)
+SELECT s.provider_id, s.resource_id, tstzrange(s.start_time, s.busy_until, '[)'), 'slot', s.id
+FROM slots s
+WHERE s.provider_id = @provider_id AND s.id = ANY(@ids::bigint[])
+ORDER BY s.start_time
+ON CONFLICT DO NOTHING;
+
+-- name: DeleteSlotBusyBlocks :exec
+DELETE FROM busy_blocks WHERE provider_id = @provider_id AND slot_id = ANY(@ids::bigint[]);
+
+-- name: ReleaseEmptyBlocksIn :exec
+-- Time off wins over sessions nobody has booked.
+DELETE FROM busy_blocks bb USING slots s
+WHERE s.id = bb.slot_id AND s.booked_count = 0
+  AND bb.provider_id = @provider_id AND bb.resource_id = ANY(@resource_ids::bigint[])
+  AND bb.during && tstzrange(@start_time::timestamptz, @end_time::timestamptz, '[)');
+
+-- name: ListBookedSlotsIn :many
+SELECT s.id FROM busy_blocks bb JOIN slots s ON s.id = bb.slot_id
+WHERE bb.provider_id = @provider_id AND bb.resource_id = ANY(@resource_ids::bigint[]) AND s.booked_count > 0
+  AND bb.during && tstzrange(@start_time::timestamptz, @end_time::timestamptz, '[)')
+ORDER BY s.start_time;
+
+-- name: ListUnblockedSessionsIn :many
+-- Open sessions that should hold their time but don't, because of time off.
+SELECT s.id FROM slots s
+WHERE s.provider_id = @provider_id AND s.resource_id = @resource_id
+  AND s.reserves_time AND s.status = 'open' AND s.start_time > @now
+  AND s.start_time < @end_time AND s.busy_until > @start_time
+  AND NOT EXISTS (SELECT 1 FROM busy_blocks bb WHERE bb.slot_id = s.id)
+ORDER BY s.start_time;
+
+-- name: GetTimeOff :one
+SELECT resource_id, lower(during)::timestamptz AS start_time, upper(during)::timestamptz AS end_time, note
+FROM busy_blocks WHERE id = @id AND provider_id = @provider_id AND kind = 'time_off';
+
+-- name: DeleteTimeOff :execrows
+DELETE FROM busy_blocks WHERE id = @id AND provider_id = @provider_id AND kind = 'time_off';
+
+-- name: ListTimeOff :many
+SELECT bb.id, bb.resource_id, r.name AS resource_name, lower(bb.during)::timestamptz AS start_time,
+       upper(bb.during)::timestamptz AS end_time, bb.note
+FROM busy_blocks bb JOIN resources r ON r.id = bb.resource_id
+WHERE bb.provider_id = @provider_id AND bb.kind = 'time_off' AND upper(bb.during) > @now::timestamptz
+ORDER BY lower(bb.during), bb.id;
+
+-- name: ListOneOffSlots :many
+SELECT s.id, s.start_time, s.booked_count, s.capacity, r.name AS resource_name
+FROM slots s JOIN resources r ON r.id = s.resource_id
+WHERE s.provider_id = @provider_id AND s.service_id = @service_id AND s.origin = 'manual'
+  AND s.status = 'open' AND s.start_time > @now
+ORDER BY s.start_time, s.id;
+
+-- name: CountUpcomingBookings :many
+-- Future confirmed bookings per service and person, for warnings.
+SELECT s.service_id, s.resource_id, count(*) AS bookings
+FROM bookings b JOIN slots s ON s.id = b.slot_id AND s.provider_id = b.provider_id
+WHERE b.provider_id = @provider_id AND b.status = 'confirmed' AND s.start_time > @now
+GROUP BY s.service_id, s.resource_id;
+
+-- name: ListBookedRuleSlots :many
+SELECT id, service_id, resource_id, start_time FROM slots
+WHERE provider_id = @provider_id AND origin = 'rule' AND booked_count > 0 AND start_time > @after
+ORDER BY start_time, id;
+
+-- name: ListServicesWithTimes :many
+-- Services that have at least one future time customers could see.
+SELECT DISTINCT service_id FROM slots
+WHERE provider_id = @provider_id AND status = 'open' AND start_time > @now;

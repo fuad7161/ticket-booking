@@ -1,0 +1,93 @@
+package owner
+
+templ SignupPage(f LoginForm) {
+	@plain("Create your booking page") {
+		<h1 class="page-title">Create your booking page</h1>
+		<p class="mt-2 text-ink-600">Free, and ready in about 5 minutes.</p>
+		@alert(f.Alert)
+		<form method="post" action="/signup" class="card mt-6 grid gap-4" data-once novalidate>
+			@email(f)
+			<div>
+				<label for="password" class="label">Password</label>
+				<input id="password" name="password" type="password" autocomplete="new-password" required class="input" { describe("password", f.Errors, "password-help")... }/>
+				if f.Errors["password"] == "" {
+					<p id="password-help" class="field-help">At least 8 characters.</p>
+				}
+				@fieldError("password", f.Errors)
+			</div>
+			@honeypot()
+			<button type="submit" class="btn-primary w-full">Create account</button>
+		</form>
+		<p class="mt-6 text-center text-sm text-ink-600">Already have an account? <a href="/login" class="text-link">Log in</a></p>
+	}
+}
+
+templ LoginPage(f LoginForm) {
+	@plain("Log in") {
+		<h1 class="page-title">Log in</h1>
+		@alert(f.Alert)
+		<form method="post" action="/login" class="card mt-6 grid gap-4" data-once novalidate>
+			@email(f)
+			<div>
+				<label for="password" class="label">Password</label>
+				<input id="password" name="password" type="password" autocomplete="current-password" required class="input"/>
+			</div>
+			<button type="submit" class="btn-primary w-full">Log in</button>
+		</form>
+		<p class="mt-6 text-center text-sm text-ink-600">New here? <a href="/signup" class="text-link">Create your booking page</a></p>
+	}
+}
+
+templ email(f LoginForm) {
+	<div>
+		<label for="email" class="label">Email</label>
+		<input id="email" name="email" type="email" autocomplete="username" inputmode="email" autocapitalize="none" spellcheck="false" required maxlength="254" class="input" value={ f.Email } { describe("email", f.Errors, "")... }/>
+		@fieldError("email", f.Errors)
+	</div>
+}
+
+// honeypot is invisible to people; only bots fill it in.
+templ honeypot() {
+	<div class="sr-only" aria-hidden="true">
+		<label for="website">Leave this empty</label>
+		<input id="website" name="website" type="text" tabindex="-1" autocomplete="off"/>
+	</div>
+}
+
+templ AccountPage(n Nav, f PasswordForm) {
+	if n.Business == "" {
+		@plain("Account") {
+			@accountBody(f)
+		}
+	} else {
+		@shell("Account", n) {
+			@accountBody(f)
+		}
+	}
+}
+
+templ accountBody(f PasswordForm) {
+	<h1 class="page-title">Account</h1>
+	<p class="mt-2 break-words text-ink-600">Logged in as { f.Email }</p>
+	if f.Done {
+		<p class="alert" role="status">Password changed. Other devices were logged out.</p>
+	}
+	<form method="post" action="/account/password" class="card mt-6 grid gap-4" data-once novalidate>
+		<h2 class="section-heading">Change password</h2>
+		<input type="hidden" name="username" autocomplete="username" value={ f.Email }/>
+		<div>
+			<label for="current" class="label">Current password</label>
+			<input id="current" name="current" type="password" autocomplete="current-password" required class="input" { describe("current", f.Errors, "")... }/>
+			@fieldError("current", f.Errors)
+		</div>
+		<div>
+			<label for="password" class="label">New password</label>
+			<input id="password" name="password" type="password" autocomplete="new-password" required class="input" { describe("password", f.Errors, "")... }/>
+			@fieldError("password", f.Errors)
+		</div>
+		<button type="submit" class="btn-primary w-full">Change password</button>
+	</form>
+	<form method="post" action="/logout" class="mt-6">
+		<button type="submit" class="btn-secondary w-full">Log out</button>
+	</form>
+}

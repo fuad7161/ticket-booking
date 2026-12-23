@@ -31,6 +31,60 @@ func (q *Queries) AddBookedCount(ctx context.Context, arg AddBookedCountParams) 
 	return booked_count, err
 }
 
+const closeEmptySlots = `-- name: CloseEmptySlots :exec
+UPDATE slots SET status = 'closed', updated_at = now()
+WHERE provider_id = $1 AND id = ANY($2::bigint[]) AND booked_count = 0
+`
+
+type CloseEmptySlotsParams struct {
+	ProviderID int64
+	Ids        []int64
+}
+
+func (q *Queries) CloseEmptySlots(ctx context.Context, arg CloseEmptySlotsParams) error {
+	_, err := q.db.Exec(ctx, closeEmptySlots, arg.ProviderID, arg.Ids)
+	return err
+}
+
+const countUpcomingBookings = `-- name: CountUpcomingBookings :many
+SELECT s.service_id, s.resource_id, count(*) AS bookings
+FROM bookings b JOIN slots s ON s.id = b.slot_id AND s.provider_id = b.provider_id
+WHERE b.provider_id = $1 AND b.status = 'confirmed' AND s.start_time > $2
+GROUP BY s.service_id, s.resource_id
+`
+
+type CountUpcomingBookingsParams struct {
+	ProviderID int64
+	Now        time.Time
+}
+
+type CountUpcomingBookingsRow struct {
+	ServiceID  int64
+	ResourceID int64
+	Bookings   int64
+}
+
+// Future confirmed bookings per service and person, for warnings.
+func (q *Queries) CountUpcomingBookings(ctx context.Context, arg CountUpcomingBookingsParams) ([]CountUpcomingBookingsRow, error) {
+	rows, err := q.db.Query(ctx, countUpcomingBookings, arg.ProviderID, arg.Now)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []CountUpcomingBookingsRow{}
+	for rows.Next() {
+		var i CountUpcomingBookingsRow
+		if err := rows.Scan(&i.ServiceID, &i.ResourceID, &i.Bookings); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const deleteSlotBusyBlock = `-- name: DeleteSlotBusyBlock :execrows
 DELETE FROM busy_blocks WHERE slot_id = $1::bigint AND provider_id = $2
 `
@@ -42,6 +96,37 @@ type DeleteSlotBusyBlockParams struct {
 
 func (q *Queries) DeleteSlotBusyBlock(ctx context.Context, arg DeleteSlotBusyBlockParams) (int64, error) {
 	result, err := q.db.Exec(ctx, deleteSlotBusyBlock, arg.SlotID, arg.ProviderID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const deleteSlotBusyBlocks = `-- name: DeleteSlotBusyBlocks :exec
+DELETE FROM busy_blocks WHERE provider_id = $1 AND slot_id = ANY($2::bigint[])
+`
+
+type DeleteSlotBusyBlocksParams struct {
+	ProviderID int64
+	Ids        []int64
+}
+
+func (q *Queries) DeleteSlotBusyBlocks(ctx context.Context, arg DeleteSlotBusyBlocksParams) error {
+	_, err := q.db.Exec(ctx, deleteSlotBusyBlocks, arg.ProviderID, arg.Ids)
+	return err
+}
+
+const deleteTimeOff = `-- name: DeleteTimeOff :execrows
+DELETE FROM busy_blocks WHERE id = $1 AND provider_id = $2 AND kind = 'time_off'
+`
+
+type DeleteTimeOffParams struct {
+	ID         int64
+	ProviderID int64
+}
+
+func (q *Queries) DeleteTimeOff(ctx context.Context, arg DeleteTimeOffParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteTimeOff, arg.ID, arg.ProviderID)
 	if err != nil {
 		return 0, err
 	}
@@ -78,6 +163,89 @@ func (q *Queries) GetSlot(ctx context.Context, arg GetSlotParams) (Slot, error) 
 		&i.UpdatedAt,
 	)
 	return i, err
+}
+
+const getTimeOff = `-- name: GetTimeOff :one
+SELECT resource_id, lower(during)::timestamptz AS start_time, upper(during)::timestamptz AS end_time, note
+FROM busy_blocks WHERE id = $1 AND provider_id = $2 AND kind = 'time_off'
+`
+
+type GetTimeOffParams struct {
+	ID         int64
+	ProviderID int64
+}
+
+type GetTimeOffRow struct {
+	ResourceID int64
+	StartTime  time.Time
+	EndTime    time.Time
+	Note       string
+}
+
+func (q *Queries) GetTimeOff(ctx context.Context, arg GetTimeOffParams) (GetTimeOffRow, error) {
+	row := q.db.QueryRow(ctx, getTimeOff, arg.ID, arg.ProviderID)
+	var i GetTimeOffRow
+	err := row.Scan(
+		&i.ResourceID,
+		&i.StartTime,
+		&i.EndTime,
+		&i.Note,
+	)
+	return i, err
+}
+
+const insertRuleSlots = `-- name: InsertRuleSlots :many
+INSERT INTO slots (
+    provider_id, service_id, resource_id, start_time, end_time, busy_until,
+    capacity, reserves_time, origin
+)
+SELECT $1::bigint, $2::bigint, unnest($3::bigint[]), unnest($4::timestamptz[]),
+       unnest($5::timestamptz[]), unnest($6::timestamptz[]),
+       $7::int, $8::boolean, 'rule'
+ON CONFLICT (service_id, resource_id, start_time) DO NOTHING
+RETURNING id
+`
+
+type InsertRuleSlotsParams struct {
+	ProviderID   int64
+	ServiceID    int64
+	ResourceIds  []int64
+	Starts       []time.Time
+	Ends         []time.Time
+	BusyUntils   []time.Time
+	Capacity     int32
+	ReservesTime bool
+}
+
+// Generator: many slots in one trip to the database. resource_ids, starts,
+// ends and busy_untils are parallel lists. A start time already in use is skipped (see InsertSlot).
+func (q *Queries) InsertRuleSlots(ctx context.Context, arg InsertRuleSlotsParams) ([]int64, error) {
+	rows, err := q.db.Query(ctx, insertRuleSlots,
+		arg.ProviderID,
+		arg.ServiceID,
+		arg.ResourceIds,
+		arg.Starts,
+		arg.Ends,
+		arg.BusyUntils,
+		arg.Capacity,
+		arg.ReservesTime,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []int64{}
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const insertSlot = `-- name: InsertSlot :one
@@ -168,6 +336,29 @@ func (q *Queries) InsertSlotBusyBlock(ctx context.Context, arg InsertSlotBusyBlo
 	return err
 }
 
+const insertSlotBusyBlocks = `-- name: InsertSlotBusyBlocks :execrows
+INSERT INTO busy_blocks (provider_id, resource_id, during, kind, slot_id)
+SELECT s.provider_id, s.resource_id, tstzrange(s.start_time, s.busy_until, '[)'), 'slot', s.id
+FROM slots s
+WHERE s.provider_id = $1 AND s.id = ANY($2::bigint[])
+ORDER BY s.start_time
+ON CONFLICT DO NOTHING
+`
+
+type InsertSlotBusyBlocksParams struct {
+	ProviderID int64
+	Ids        []int64
+}
+
+// Overlaps with busy time are skipped (busy_blocks_no_overlap), not errors.
+func (q *Queries) InsertSlotBusyBlocks(ctx context.Context, arg InsertSlotBusyBlocksParams) (int64, error) {
+	result, err := q.db.Exec(ctx, insertSlotBusyBlocks, arg.ProviderID, arg.Ids)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const insertTimeOff = `-- name: InsertTimeOff :one
 INSERT INTO busy_blocks (provider_id, resource_id, during, kind, note)
 VALUES ($1, $2, tstzrange($3::timestamptz, $4::timestamptz, '[)'), 'time_off', $5)
@@ -193,6 +384,136 @@ func (q *Queries) InsertTimeOff(ctx context.Context, arg InsertTimeOffParams) (i
 	var id int64
 	err := row.Scan(&id)
 	return id, err
+}
+
+const listBookedRuleSlots = `-- name: ListBookedRuleSlots :many
+SELECT id, service_id, resource_id, start_time FROM slots
+WHERE provider_id = $1 AND origin = 'rule' AND booked_count > 0 AND start_time > $2
+ORDER BY start_time, id
+`
+
+type ListBookedRuleSlotsParams struct {
+	ProviderID int64
+	After      time.Time
+}
+
+type ListBookedRuleSlotsRow struct {
+	ID         int64
+	ServiceID  int64
+	ResourceID int64
+	StartTime  time.Time
+}
+
+func (q *Queries) ListBookedRuleSlots(ctx context.Context, arg ListBookedRuleSlotsParams) ([]ListBookedRuleSlotsRow, error) {
+	rows, err := q.db.Query(ctx, listBookedRuleSlots, arg.ProviderID, arg.After)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListBookedRuleSlotsRow{}
+	for rows.Next() {
+		var i ListBookedRuleSlotsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.ServiceID,
+			&i.ResourceID,
+			&i.StartTime,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listBookedSlotsIn = `-- name: ListBookedSlotsIn :many
+SELECT s.id FROM busy_blocks bb JOIN slots s ON s.id = bb.slot_id
+WHERE bb.provider_id = $1 AND bb.resource_id = ANY($2::bigint[]) AND s.booked_count > 0
+  AND bb.during && tstzrange($3::timestamptz, $4::timestamptz, '[)')
+ORDER BY s.start_time
+`
+
+type ListBookedSlotsInParams struct {
+	ProviderID  int64
+	ResourceIds []int64
+	StartTime   time.Time
+	EndTime     time.Time
+}
+
+func (q *Queries) ListBookedSlotsIn(ctx context.Context, arg ListBookedSlotsInParams) ([]int64, error) {
+	rows, err := q.db.Query(ctx, listBookedSlotsIn,
+		arg.ProviderID,
+		arg.ResourceIds,
+		arg.StartTime,
+		arg.EndTime,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []int64{}
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listOneOffSlots = `-- name: ListOneOffSlots :many
+SELECT s.id, s.start_time, s.booked_count, s.capacity, r.name AS resource_name
+FROM slots s JOIN resources r ON r.id = s.resource_id
+WHERE s.provider_id = $1 AND s.service_id = $2 AND s.origin = 'manual'
+  AND s.status = 'open' AND s.start_time > $3
+ORDER BY s.start_time, s.id
+`
+
+type ListOneOffSlotsParams struct {
+	ProviderID int64
+	ServiceID  int64
+	Now        time.Time
+}
+
+type ListOneOffSlotsRow struct {
+	ID           int64
+	StartTime    time.Time
+	BookedCount  int32
+	Capacity     int32
+	ResourceName string
+}
+
+func (q *Queries) ListOneOffSlots(ctx context.Context, arg ListOneOffSlotsParams) ([]ListOneOffSlotsRow, error) {
+	rows, err := q.db.Query(ctx, listOneOffSlots, arg.ProviderID, arg.ServiceID, arg.Now)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListOneOffSlotsRow{}
+	for rows.Next() {
+		var i ListOneOffSlotsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.StartTime,
+			&i.BookedCount,
+			&i.Capacity,
+			&i.ResourceName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listOpenSlots = `-- name: ListOpenSlots :many
@@ -299,6 +620,130 @@ type ListSameTimeSlotsParams struct {
 // comes first, so work is shared fairly.
 func (q *Queries) ListSameTimeSlots(ctx context.Context, arg ListSameTimeSlotsParams) ([]int64, error) {
 	rows, err := q.db.Query(ctx, listSameTimeSlots, arg.SlotID, arg.ProviderID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []int64{}
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listServicesWithTimes = `-- name: ListServicesWithTimes :many
+SELECT DISTINCT service_id FROM slots
+WHERE provider_id = $1 AND status = 'open' AND start_time > $2
+`
+
+type ListServicesWithTimesParams struct {
+	ProviderID int64
+	Now        time.Time
+}
+
+// Services that have at least one future time customers could see.
+func (q *Queries) ListServicesWithTimes(ctx context.Context, arg ListServicesWithTimesParams) ([]int64, error) {
+	rows, err := q.db.Query(ctx, listServicesWithTimes, arg.ProviderID, arg.Now)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []int64{}
+	for rows.Next() {
+		var service_id int64
+		if err := rows.Scan(&service_id); err != nil {
+			return nil, err
+		}
+		items = append(items, service_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listTimeOff = `-- name: ListTimeOff :many
+SELECT bb.id, bb.resource_id, r.name AS resource_name, lower(bb.during)::timestamptz AS start_time,
+       upper(bb.during)::timestamptz AS end_time, bb.note
+FROM busy_blocks bb JOIN resources r ON r.id = bb.resource_id
+WHERE bb.provider_id = $1 AND bb.kind = 'time_off' AND upper(bb.during) > $2::timestamptz
+ORDER BY lower(bb.during), bb.id
+`
+
+type ListTimeOffParams struct {
+	ProviderID int64
+	Now        time.Time
+}
+
+type ListTimeOffRow struct {
+	ID           int64
+	ResourceID   int64
+	ResourceName string
+	StartTime    time.Time
+	EndTime      time.Time
+	Note         string
+}
+
+func (q *Queries) ListTimeOff(ctx context.Context, arg ListTimeOffParams) ([]ListTimeOffRow, error) {
+	rows, err := q.db.Query(ctx, listTimeOff, arg.ProviderID, arg.Now)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListTimeOffRow{}
+	for rows.Next() {
+		var i ListTimeOffRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.ResourceID,
+			&i.ResourceName,
+			&i.StartTime,
+			&i.EndTime,
+			&i.Note,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listUnblockedSessionsIn = `-- name: ListUnblockedSessionsIn :many
+SELECT s.id FROM slots s
+WHERE s.provider_id = $1 AND s.resource_id = $2
+  AND s.reserves_time AND s.status = 'open' AND s.start_time > $3
+  AND s.start_time < $4 AND s.busy_until > $5
+  AND NOT EXISTS (SELECT 1 FROM busy_blocks bb WHERE bb.slot_id = s.id)
+ORDER BY s.start_time
+`
+
+type ListUnblockedSessionsInParams struct {
+	ProviderID int64
+	ResourceID int64
+	Now        time.Time
+	EndTime    time.Time
+	StartTime  time.Time
+}
+
+// Open sessions that should hold their time but don't, because of time off.
+func (q *Queries) ListUnblockedSessionsIn(ctx context.Context, arg ListUnblockedSessionsInParams) ([]int64, error) {
+	rows, err := q.db.Query(ctx, listUnblockedSessionsIn,
+		arg.ProviderID,
+		arg.ResourceID,
+		arg.Now,
+		arg.EndTime,
+		arg.StartTime,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -428,31 +873,57 @@ func (q *Queries) LockSlots(ctx context.Context, arg LockSlotsParams) ([]Slot, e
 	return items, nil
 }
 
-const refreshEmptySlot = `-- name: RefreshEmptySlot :exec
+const refreshEmptySlots = `-- name: RefreshEmptySlots :exec
 UPDATE slots
-SET end_time = $1, busy_until = $2, capacity = $3,
-    reserves_time = $4, status = 'open', updated_at = now()
-WHERE id = $5 AND provider_id = $6 AND booked_count = 0
+SET end_time = start_time + ($1::int) * interval '1 minute',
+    busy_until = start_time + ($2::int) * interval '1 minute',
+    capacity = $3, reserves_time = $4, status = 'open', updated_at = now()
+WHERE provider_id = $5 AND id = ANY($6::bigint[]) AND booked_count = 0
 `
 
-type RefreshEmptySlotParams struct {
-	EndTime      time.Time
-	BusyUntil    time.Time
-	Capacity     int32
-	ReservesTime bool
-	ID           int64
-	ProviderID   int64
+type RefreshEmptySlotsParams struct {
+	DurationMinutes int32
+	BusyMinutes     int32
+	Capacity        int32
+	ReservesTime    bool
+	ProviderID      int64
+	Ids             []int64
 }
 
-// Generator: apply current service settings to an empty slot and (re)open it.
-func (q *Queries) RefreshEmptySlot(ctx context.Context, arg RefreshEmptySlotParams) error {
-	_, err := q.db.Exec(ctx, refreshEmptySlot,
-		arg.EndTime,
-		arg.BusyUntil,
+// Generator: apply the current service settings to empty slots and open them.
+func (q *Queries) RefreshEmptySlots(ctx context.Context, arg RefreshEmptySlotsParams) error {
+	_, err := q.db.Exec(ctx, refreshEmptySlots,
+		arg.DurationMinutes,
+		arg.BusyMinutes,
 		arg.Capacity,
 		arg.ReservesTime,
-		arg.ID,
 		arg.ProviderID,
+		arg.Ids,
+	)
+	return err
+}
+
+const releaseEmptyBlocksIn = `-- name: ReleaseEmptyBlocksIn :exec
+DELETE FROM busy_blocks bb USING slots s
+WHERE s.id = bb.slot_id AND s.booked_count = 0
+  AND bb.provider_id = $1 AND bb.resource_id = ANY($2::bigint[])
+  AND bb.during && tstzrange($3::timestamptz, $4::timestamptz, '[)')
+`
+
+type ReleaseEmptyBlocksInParams struct {
+	ProviderID  int64
+	ResourceIds []int64
+	StartTime   time.Time
+	EndTime     time.Time
+}
+
+// Time off wins over sessions nobody has booked.
+func (q *Queries) ReleaseEmptyBlocksIn(ctx context.Context, arg ReleaseEmptyBlocksInParams) error {
+	_, err := q.db.Exec(ctx, releaseEmptyBlocksIn,
+		arg.ProviderID,
+		arg.ResourceIds,
+		arg.StartTime,
+		arg.EndTime,
 	)
 	return err
 }

@@ -11,8 +11,7 @@ import (
 // change it here and everywhere on the page follows.
 const Brand = "Kept"
 
-// SignupURL is where "create your booking page" buttons go. The sign-up
-// flow arrives in M4 (PLAN.md); until then this route does not exist yet.
+// SignupURL is where "create your booking page" buttons go.
 const SignupURL = "/signup"
 
 // words splits a phrase for the word-by-word heading reveal.

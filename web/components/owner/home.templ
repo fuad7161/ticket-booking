@@ -1,0 +1,199 @@
+package owner
+
+import "strings"
+
+// TypePage is the first step: it decides the words on every page after it.
+templ TypePage() {
+	@plain("What do you run?") {
+		<h1 class="page-title">What do you run?</h1>
+		<p class="mt-2 text-ink-600">We'll set things up to fit. You can change it later.</p>
+		<ul class="mt-6 grid gap-3">
+			for _, w := range allWords {
+				<li>
+					<a href={ templ.SafeURL("/setup?type=" + w.Type) } class="card card-link">
+						<span class="flex-1">
+							<span class="block font-semibold text-ink-950">{ w.Title }</span>
+							<span class="mt-0.5 block text-sm text-ink-600">{ w.Help }</span>
+						</span>
+						<span class="text-ink-600" aria-hidden="true">›</span>
+					</a>
+				</li>
+			}
+		</ul>
+		<form method="post" action="/logout" class="mt-6 text-center">
+			<button type="submit" class="text-link min-h-11 text-sm">Log out</button>
+		</form>
+	}
+}
+
+templ SetupPage(f SetupForm) {
+	@plain("About your business") {
+		@back("/setup", f.Words.Title)
+		<h1 class="page-title">About your business</h1>
+		<p class="mt-2 text-ink-600">Customers see this on your booking page.</p>
+		if len(f.Errors) > 0 {
+			@alert("Please check the marked fields.")
+		}
+		<form method="post" action="/setup" class="card mt-6 grid gap-5" data-once novalidate>
+			<input type="hidden" name="type" value={ f.Words.Type }/>
+			<div>
+				<label for="name" class="label">{ f.Words.Business }</label>
+				<input id="name" name="name" type="text" autocomplete="organization" required maxlength="100" placeholder={ f.Words.BusinessEx } class="input" value={ f.Name } data-link-from { describe("name", f.Errors, "")... }/>
+				@fieldError("name", f.Errors)
+			</div>
+			if f.Words.PeopleEx != "" {
+				<div>
+					<label for="people" class="label">Your { strings.ToLower(f.Words.People) }</label>
+					<input id="people" name="people" type="text" autocomplete="off" maxlength="1000" placeholder={ f.Words.PeopleEx } class="input" value={ f.People } { describe("people", f.Errors, "people-help")... }/>
+					if f.Errors["people"] == "" {
+						<p id="people-help" class="field-help">Put a comma between names. Only one? Leave it empty.</p>
+					}
+					@fieldError("people", f.Errors)
+				</div>
+			}
+			<div>
+				<label for="zone" class="label">Where is it?</label>
+				<select id="zone" name="zone" class="input" data-detect-zone?={ f.Fresh } { describe("zone", f.Errors, "zone-help")... }>
+					for _, p := range f.Places {
+						<option value={ p.Zone } selected?={ p.Zone == f.Zone }>{ p.Name }</option>
+					}
+				</select>
+				if f.Errors["zone"] == "" {
+					<p id="zone-help" class="field-help">Sets your local time and currency.</p>
+				}
+				@fieldError("zone", f.Errors)
+			</div>
+			<div>
+				<label for="phone" class="label">Business phone number</label>
+				<input id="phone" name="phone" type="tel" autocomplete="tel" inputmode="tel" required maxlength="40" class="input" value={ f.Phone } { describe("phone", f.Errors, "phone-help")... }/>
+				if f.Errors["phone"] == "" {
+					<p id="phone-help" class="field-help">Customers can call or WhatsApp you on it.</p>
+				}
+				@fieldError("phone", f.Errors)
+			</div>
+			<div>
+				<label for="link" class="label">Your booking link</label>
+				<input id="link" name="link" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="50" placeholder="karims-barber" class="input" value={ f.Link } data-link { describe("link", f.Errors, "link-help")... }/>
+				if f.Errors["link"] == "" {
+					<p id="link-help" class="field-help break-words">{ f.Host }<strong data-link-preview>{ f.Link }</strong> · You can't change this later.</p>
+				}
+				@fieldError("link", f.Errors)
+			</div>
+			<button type="submit" class="btn-primary w-full">Continue</button>
+		</form>
+		<form method="post" action="/logout" class="mt-6 text-center">
+			<button type="submit" class="text-link min-h-11 text-sm">Log out</button>
+		</form>
+	}
+}
+
+templ HomePage(h Home) {
+	@shell(h.Nav.Business, h.Nav) {
+		<h1 class="page-title">Home</h1>
+		if len(h.Conflicts) > 0 {
+			<section class="mt-6" aria-labelledby="conflicts-title">
+				<h2 id="conflicts-title" class="section-heading">Bookings outside your open hours</h2>
+				<p class="mt-1 text-sm text-ink-600">These are still booked. Keep them, or contact the customer to change the time.</p>
+				@bookingLines(h.Conflicts)
+			</section>
+		}
+		if len(h.Steps) > 0 {
+			<section class="card mt-6" aria-labelledby="steps-title">
+				<h2 id="steps-title" class="section-heading">Get ready for bookings</h2>
+				<ol class="mt-2 grid">
+					for _, st := range h.Steps {
+						<li>
+							<a href={ templ.SafeURL(st.URL) } class={ "step", templ.KV("is-done", st.Done) }>
+								<span class="step-mark" aria-hidden="true">
+									if st.Done {
+										✓
+									}
+								</span>
+								{ st.Text }
+								if st.Done {
+									<span class="sr-only">(done)</span>
+								}
+							</a>
+						</li>
+					}
+				</ol>
+			</section>
+		}
+		<section class="card mt-6" aria-labelledby="link-title">
+			<h2 id="link-title" class="section-heading">Your booking page</h2>
+			<p class="mt-1 break-all text-ink-600">{ h.LinkText }</p>
+			<div class="mt-4 grid gap-3 sm:grid-cols-2">
+				<a href="/share" class="btn-primary">Share</a>
+				<a href={ templ.SafeURL(h.Path) } class="btn-secondary">View as customer</a>
+			</div>
+		</section>
+		<ul class="mt-6 grid gap-3 sm:grid-cols-2">
+			<li><a href="/people" class="card card-link font-medium">{ h.Nav.Words.People }</a></li>
+			<li><a href="/business" class="card card-link font-medium">Business details</a></li>
+		</ul>
+	}
+}
+
+templ BusinessPage(f BusinessForm) {
+	@shell("Business details", f.Nav) {
+		@back("/dashboard", "Home")
+		<h1 class="page-title">Business details</h1>
+		@saved(f.Saved, "Saved.")
+		<form method="post" action="/business" class="card mt-5 grid gap-4" data-once novalidate>
+			<div>
+				<label for="name" class="label">Business name</label>
+				<input id="name" name="name" type="text" required maxlength="100" class="input" value={ f.Name } { describe("name", f.Errors, "")... }/>
+				@fieldError("name", f.Errors)
+			</div>
+			<div>
+				<label for="phone" class="label">Business phone number</label>
+				<input id="phone" name="phone" type="tel" inputmode="tel" required maxlength="40" class="input" value={ f.Phone } { describe("phone", f.Errors, "")... }/>
+				@fieldError("phone", f.Errors)
+			</div>
+			@selectField("type", "What do you run?", "Changes the words on your pages, not your bookings.", f.Types, f.Errors)
+			<button type="submit" class="btn-primary w-full">Save</button>
+		</form>
+	}
+}
+
+templ SharePage(p Share) {
+	@shell("Share your page", p.Nav) {
+		if p.New {
+			<h1 class="page-title">You're live!</h1>
+			<p class="mt-2 text-ink-600">Customers can book now. Send them your link.</p>
+		} else {
+			@back("/dashboard", "Home")
+			<h1 class="page-title">Share your page</h1>
+		}
+		<div class="card mt-6">
+			<p class="font-semibold break-all text-ink-950">{ p.LinkText }</p>
+			<div class="mt-4 grid gap-3">
+				<a href={ templ.SafeURL(p.WhatsApp) } target="_blank" rel="noopener noreferrer" class="btn-primary">Share on WhatsApp</a>
+				<button type="button" class="btn-secondary" data-copy={ p.Link } hidden><span data-copy-text>Copy link</span></button>
+				<a href="/share/poster" class="btn-secondary">Print a poster</a>
+				<a href={ templ.SafeURL(p.Path) } class="btn-secondary">View as customer</a>
+			</div>
+		</div>
+		if p.New {
+			<a href="/dashboard" class="btn-secondary mt-6 w-full">Go to my dashboard</a>
+		}
+	}
+}
+
+// PosterPage fits one printed page: put it on the door or the counter.
+templ PosterPage(p Share) {
+	@document("Poster: " + p.Name) {
+		<div class="mx-auto max-w-md px-4 pt-4 pb-10">
+			<div class="no-print mb-4 flex items-center justify-between gap-3">
+				@back("/share", "Back")
+				<button type="button" class="btn-primary btn-sm" data-print hidden>Print</button>
+			</div>
+			<main id="main" class="poster">
+				<h1 class="text-4xl font-semibold tracking-tight break-words text-ink-950">{ p.Name }</h1>
+				<p class="mt-3 text-xl text-ink-700">Scan to book online</p>
+				<svg viewBox={ p.QRBox } class="mx-auto mt-6 w-full max-w-72 bg-white text-black" role="img" aria-label="QR code with the booking link" shape-rendering="crispEdges"><path d={ p.QR } fill="currentColor"></path></svg>
+				<p class="mt-6 font-medium break-all text-ink-950">{ p.LinkText }</p>
+			</main>
+		</div>
+	}
+}
