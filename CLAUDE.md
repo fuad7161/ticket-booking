@@ -4,7 +4,7 @@ Go + HTMX booking system for small businesses. **PLAN.md is the source of truth*
 
 ## Commands
 - `make setup`: first-time setup (tools, Docker Postgres, codegen, migrations)
-- `make dev`: live reload at http://localhost:7331 (app on :8082)
+- `make dev`: live reload at http://localhost:7331 (app on :8082). Its CSS goes to `tmp/app.css`; the committed `app.css` changes only on `make generate`
 - `make generate`: templ + sqlc + Tailwind. **Commit generated files** (CI checks they're current)
 - `make test` / `make test-race` / `make lint`
 - `make test-stress`: engine + generator with `-race -count=50` (~35 min; required before closing a milestone)

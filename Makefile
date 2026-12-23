@@ -73,12 +73,19 @@ web/static/fonts/inter-latin-wght-normal.woff2:
 run: generate ## Build assets and run the server
 	go run ./cmd/app serve
 
+# Live reload builds its CSS here (git ignores tmp/) and -overlay swaps it in,
+# so the committed app.css only changes on `make generate`.
+DEV_CSS := tmp/app.css
+
 .PHONY: dev
 dev: $(TEMPL) $(TAILWIND) ## Run with live reload, open http://localhost:7331
-	@trap 'kill 0' EXIT; \
-	$(TAILWIND) -i web/styles/input.css -o web/static/css/app.css --watch=always & \
+	@mkdir -p tmp
+	@echo '{"Replace": {"web/static/css/app.css": "$(DEV_CSS)"}}' > tmp/overlay.json
+	@$(TAILWIND) -i web/styles/input.css -o $(DEV_CSS)
+	@trap 'trap - EXIT INT TERM; kill 0' EXIT INT TERM; \
+	$(TAILWIND) -i web/styles/input.css -o $(DEV_CSS) --watch=always & \
 	$(TEMPL) generate --watch --proxy="http://localhost:8082" --proxybind="0.0.0.0" -open-browser=false \
-		--cmd="go run ./cmd/app serve" --watch-pattern='(.+\.go$$)|(.+\.templ$$)|(.+\.css$$)'
+		--cmd="go run -overlay tmp/overlay.json ./cmd/app serve" --watch-pattern='(.+\.go$$)|(.+\.templ$$)|(.+\.css$$)'
 
 .PHONY: build
 build: generate ## Build the binary into bin/app
