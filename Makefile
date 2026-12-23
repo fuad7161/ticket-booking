@@ -98,7 +98,7 @@ generate: templ sqlc css ## Run all code generators
 
 .PHONY: templ
 templ: $(TEMPL) ## Generate Go code from .templ files
-	$(TEMPL) generate -path web
+	$(TEMPL) generate
 
 .PHONY: sqlc
 sqlc: $(SQLC) ## Generate Go code from SQL queries
