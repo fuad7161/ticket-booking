@@ -7,9 +7,9 @@ import (
 	"strings"
 )
 
-// Brand is the product name shown on the homepage. It is a working name:
+// Brand is the product name shown on the homepage and owner pages:
 // change it here and everywhere on the page follows.
-const Brand = "Kept"
+const Brand = "BookMySerial"
 
 // SignupURL is where "create your booking page" buttons go.
 const SignupURL = "/signup"

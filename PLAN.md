@@ -426,7 +426,7 @@ Recommended answers are filled in. Change any you disagree with, then tick it.
 - [ ] State machine as in §6
 - [x] UI: `templ` + Tailwind standalone *(used in M1 setup)*
 - [ ] Sketch the 8 key screens on paper: onboarding (3), public service page, booking form, confirmation, manage booking, Today
-- [ ] Pick a product name and domain
+- [x] Pick a product name and domain: **BookMySerial**. Use the free `onrender.com` address for now; buy `bookmyserial.com` before businesses share links widely
 
 **Exit check:** every decision above is ticked or changed, and the screen sketches exist.
 
