@@ -57,8 +57,8 @@ func about(name, link string) url.Values {
 func TestOwnerSignsUp(t *testing.T) {
 	s := newSite(t)
 	v := &visitor{site: s}
-	for _, path := range []string{"/dashboard", "/setup", "/account"} {
-		v.goesTo(v.do("GET", path, nil), "/login")
+	for path, to := range map[string]string{"/dashboard": "/login", "/setup": "/login", "/bookings/7": "/login?next=%2Fbookings%2F7", "/bookings?q=a": "/login?next=%2Fbookings%3Fq%3Da"} {
+		v.goesTo(v.do("GET", path, nil), to)
 	}
 	s.want(v.do("GET", "/signup", nil), 200, "Create your booking page")
 	s.want(v.do("POST", "/signup", creds("junk", "long enough")), 422, "name@example.com", `value="junk"`)
@@ -76,10 +76,11 @@ func TestOwnerSignsUp(t *testing.T) {
 	s.want(v.do("POST", "/setup", about("Salon", s.p.Provider.Slug)), 422, "already uses that link", `value="Salon"`)
 	s.want(v.do("POST", "/setup", about("Salon", "login")), 422, "Try another one")
 	v.goesTo(v.do("POST", "/setup", about("Nadia's Salon", "")), "/services/new")
-	w := v.do("GET", "/dashboard", nil)
-	s.want(w, 200, "Nadia&#39;s Salon", "book.example/nadias-salon")
+	v.goesTo(v.do("GET", "/dashboard", nil), "/services/new") // back to where it was left
+	w := v.do("GET", "/more", nil)
+	s.want(w, 200, "Nadia&#39;s Salon", "/nadias-salon", "new@example.com", "Log out")
 	if w.Header().Get("Cache-Control") != "no-store" {
-		t.Error("the dashboard may be cached")
+		t.Error("an owner page may be cached")
 	}
 	v.goesTo(v.do("GET", "/setup", nil), "/dashboard")
 	s.want(s.get("/nadias-salon"), 200, "Nadia&#39;s Salon")
@@ -88,7 +89,8 @@ func TestOwnerSignsUp(t *testing.T) {
 	s.want(other.do("POST", "/signup", creds("NEW@example.com", "long enough")), 422, "Log in instead")
 
 	old := *v
-	v.goesTo(v.do("POST", "/logout", nil), "/login")
+	v.goesTo(v.do("POST", "/logout", nil), "/login?out")
+	s.want(v.do("GET", "/login?out", nil), 200, "logged out")
 	old.goesTo(old.do("GET", "/dashboard", nil), "/login")
 	s.want(v.do("POST", "/login", creds("new@example.com", "wrong pass")), 422, "Wrong email or password")
 	v.goesTo(v.do("POST", "/login", creds("new@example.com", "long enough")), "/dashboard")
@@ -111,7 +113,18 @@ func TestOwnerChangesPassword(t *testing.T) {
 	s.want(v.do("POST", "/account/password", form("first pass", "x")), 422, "at least 8")
 	v.goesTo(v.do("POST", "/account/password", form("first pass", "second pass")), "/account?changed")
 	s.want(v.do("GET", "/account?changed", nil), 200, "Password changed")
-	phone.goesTo(phone.do("GET", "/account", nil), "/login")
+	phone.goesTo(phone.do("GET", "/account", nil), "/login?next=%2Faccount")
+
+	// Logging in goes on to the page that was asked for, on this site only.
+	for next, to := range map[string]string{
+		"/account": "/account", "/bookings?q=a": "/bookings?q=a", "": "/dashboard", "https://evil.example": "/dashboard",
+		"//evil.example": "/dashboard", `/\evil.example`: "/dashboard", "evil": "/dashboard", "/%2f/evil.example": "/%2f/evil.example",
+	} {
+		form := creds("a@example.com", "second pass")
+		form.Set("next", next)
+		again := &visitor{site: s}
+		again.goesTo(again.do("POST", "/login", form), to)
+	}
 }
 
 func TestLoginLimit(t *testing.T) {
@@ -165,13 +178,15 @@ func (v *visitor) newService(form url.Values) string {
 func TestOwnerJourney(t *testing.T) {
 	s := newSite(t)
 	v, p := s.owner("a@example.com", "Rahim Salon")
-	s.want(v.do("GET", "/dashboard", nil), 200, "Get ready for bookings")
-	s.want(v.do("GET", "/services/new", nil), 200, "Appointments", "Classes or events")
+	v.goesTo(v.do("GET", "/dashboard", nil), "/services/new")
+	s.wantNot(s.want(v.do("GET", "/services/new", nil), 200, "Appointments", "Classes or events", "Step 3 of 5"), `class="tabs"`)
 	s.want(v.do("GET", "/services/new?kind=one", nil), 200, "Price (BDT)")
 	s.want(v.do("POST", "/services/new", service("one", "", "price", "abc")), 422, "Enter a name", `value="abc"`)
 	svc := v.newService(service("one", "Haircut"))
-	body := s.want(v.do("GET", svc+"/hours?first=1", nil), 200, "Saturday", "Finish")
-	s.wantNot(body, "Everyone")
+	body := s.want(v.do("GET", svc+"/hours?first=1", nil), 200, "Saturday", "Step 4 of 5")
+	s.wantNot(body, "Everyone", `class="tabs"`)
+	s.want(v.do("GET", "/dashboard", nil), 200, "Set when you&#39;re open", svc+"/hours?first=1")
+	s.wantNot(s.want(v.do("GET", "/share?new", nil), 200, "Almost there"), "live!")
 	s.want(v.do("POST", svc+"/hours", url.Values{"first": {"1"}}), 422, "at least one day")
 	s.want(v.do("POST", svc+"/hours", url.Values{"open-3": {"1"}, "from-3": {"12:00"}, "to-3": {"10:00"}}), 422, "closing must be after opening", `value="12:00"`)
 	// Wednesday 10-12, and 22:00 to midnight.
@@ -180,7 +195,14 @@ func TestOwnerJourney(t *testing.T) {
 	s.want(v.do("GET", "/share?new", nil), 200, "live!", "book.example/rahim-salon", "wa.me")
 	s.want(v.do("GET", "/share/poster", nil), 200, "Scan to book", "<path")
 	s.want(v.do("GET", svc+"/hours", nil), 200, `value="22:00"`, `value="00:00"`)
-	s.wantNot(s.want(v.do("GET", "/dashboard", nil), 200), "Get ready for bookings")
+	s.wantNot(s.want(v.do("GET", "/dashboard", nil), 200), "Set when you&#39;re open")
+
+	// A second service is not a step of the setup.
+	s.wantNot(s.want(v.do("GET", "/services/new?kind=one", nil), 200, `class="tabs"`), "Step 3")
+	second := v.newService(service("one", "Shave"))
+	s.wantNot(s.want(v.do("GET", second+"/hours?first=1", nil), 200, `class="tabs"`), "Step 4")
+	v.goesTo(v.do("POST", second+"/hours", url.Values{"first": {"1"}, "open-1": {"1"}, "from-1": {"10:00"}, "to-1": {"11:00"}}), "/services?added")
+	v.goesTo(v.do("POST", second+"/archive", url.Values{"hide": {"1"}}), "/services")
 
 	public := "/" + p.Slug + svc
 	s.want(s.get(public), 200, "10:00 AM", "11:00 PM")
@@ -251,6 +273,7 @@ func TestOwnerClasses(t *testing.T) {
 	v, p := s.owner("a@example.com", "Yoga House")
 	s.want(v.do("POST", "/services/new", service("group", "Yoga", "max", "50")), 422, "more than the 20")
 	svc := v.newService(service("group", "Yoga"))
+	s.want(v.do("POST", svc+"/hours", url.Values{"first": {"1"}}), 422, "at least one session")
 	v.goesTo(v.do("POST", svc+"/hours", url.Values{"first": {"1"}, "day": {"2", "4", "6"}, "time": {"18:00", "18:00", ""}}), "/share?new")
 	s.want(s.get("/"+p.Slug+svc), 200, "6:00 PM", "20 spots left")
 	one := url.Values{"date": {"2026-03-06"}, "time": {"15:00"}}
@@ -320,7 +343,8 @@ func TestOwnerTurf(t *testing.T) {
 	form := about("Goal Box", "")
 	form.Set("type", "turf")
 	v.goesTo(v.do("POST", "/setup", form), "/services/new")
-	body := s.want(v.do("GET", "/services/new", nil), 200, "New game", "Which game?", "How long is one booking?", "Price for one booking (BDT)", "How many grounds for this game?", "Games")
+	body := s.want(v.do("GET", "/services/new", nil), 200, "New game", "Which game?", "How long is one booking?", "Price for one booking (BDT)", "How many grounds for this game?")
+	s.want(v.do("GET", "/more", nil), 200, "Games")
 	s.wantNot(body, "Spots", "session?", "What do you offer?", "I already have")
 	s.wantNot(s.want(v.do("GET", "/services/new?kind=group", nil), 200, "New group session", "How many people can join?"), "How many grounds")
 	for _, bad := range []string{"", "0", "two", "99"} {

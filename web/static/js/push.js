@@ -1,12 +1,53 @@
 // "Get updates on this phone": turns web push on or off for one page. Hidden
 // where the browser can't do it.
 (function () {
+  var OWNER = "/account/push";
+
+  function isOn(url) {
+    try { return localStorage.getItem("push:" + url) === "1"; } catch (e) { return false; }
+  }
+  function remember(url, yes) { // one browser can follow several bookings
+    try { yes ? localStorage.setItem("push:" + url, "1") : localStorage.removeItem("push:" + url); } catch (e) { /* private mode */ }
+  }
+  function send(url, sub, stop) {
+    var j = sub.toJSON();
+    var form = new URLSearchParams({ endpoint: j.endpoint, p256dh: j.keys.p256dh, auth: j.keys.auth });
+    if (stop) form.set("stop", "1");
+    return fetch(url, { method: "POST", body: form, credentials: "same-origin" }).then(function (res) {
+      if (!res.ok || res.redirected) throw new Error("refused");
+    });
+  }
+  function current() {
+    return navigator.serviceWorker.getRegistration("/").then(function (reg) {
+      return reg && reg.pushManager.getSubscription();
+    });
+  }
+
+  // The owner's side, on every page with a log out button. Logging out turns
+  // notifications off here first: the phone may be shared.
+  if (isOn(OWNER) && "serviceWorker" in navigator) {
+    document.querySelectorAll('form[action="/logout"]').forEach(function (logout) {
+      logout.addEventListener("submit", function (e) {
+        if (!isOn(OWNER)) return;
+        e.preventDefault();
+        var leave = function () { remember(OWNER, false); HTMLFormElement.prototype.submit.call(logout); };
+        var wait = new Promise(function (done) { setTimeout(done, 3000); });
+        Promise.race([current().then(function (sub) { return sub && send(OWNER, sub, true); }), wait]).then(leave, leave);
+      });
+    });
+    // A password change makes the server forget every browser, so one that is
+    // on signs up again.
+    if (/^\/(account|dashboard\/news)$/.test(location.pathname) && window.Notification && Notification.permission === "granted") {
+      current().then(function (sub) { return sub && send(OWNER, sub, false); }).catch(function () {});
+    }
+  }
+
   var box = document.querySelector("[data-push]");
   if (!box) return;
   var button = box.querySelector("[data-push-button]");
   var note = box.querySelector("[data-push-note]");
   var section = box.closest("[data-push-section]");
-  var KEY = "push:" + box.dataset.url; // one browser can follow several bookings
+  var url = box.dataset.url;
 
   function reveal() {
     box.hidden = false;
@@ -31,25 +72,11 @@
     }).catch(function () { /* English then */ });
   }
 
-  function on() {
-    try { return localStorage.getItem(KEY) === "1"; } catch (e) { return false; }
-  }
-  function remember(yes) {
-    try { yes ? localStorage.setItem(KEY, "1") : localStorage.removeItem(KEY); } catch (e) { /* private mode */ }
-  }
-  function show() { button.textContent = on() ? button.dataset.on : button.dataset.off; }
+  function show() { button.textContent = isOn(url) ? button.dataset.on : button.dataset.off; }
 
   function bytes(s) {
     var raw = atob(s.replace(/-/g, "+").replace(/_/g, "/"));
     return Uint8Array.from(raw, function (c) { return c.charCodeAt(0); });
-  }
-  function send(sub, stop) {
-    var j = sub.toJSON();
-    var form = new URLSearchParams({ endpoint: j.endpoint, p256dh: j.keys.p256dh, auth: j.keys.auth });
-    if (stop) form.set("stop", "1");
-    return fetch(box.dataset.url, { method: "POST", body: form, credentials: "same-origin" }).then(function (res) {
-      if (!res.ok || res.redirected) throw new Error("refused");
-    });
   }
   function subscribe(reg) {
     var options = { userVisibleOnly: true, applicationServerKey: bytes(box.dataset.key) };
@@ -63,7 +90,7 @@
   }
 
   button.addEventListener("click", function () {
-    var stop = on();
+    var stop = isOn(url);
     button.disabled = true;
     note.textContent = "";
     (stop ? Promise.resolve("granted") : Notification.requestPermission()).then(function (answer) {
@@ -77,9 +104,9 @@
         // The browser's subscription stays: other bookings may use it too.
         return stop ? reg.pushManager.getSubscription() : subscribe(reg);
       }).then(function (sub) {
-        return sub && send(sub, stop);
+        return sub && send(url, sub, stop);
       }).then(function () {
-        remember(!stop);
+        remember(url, !stop);
         note.textContent = stop ? say("Turned off.") : say("Done. You'll get updates here.");
       });
     }).catch(function () {
@@ -89,29 +116,6 @@
       show();
     });
   });
-
-  // The owner's side. A password change makes the server forget every browser,
-  // so one that is on signs up again; logging out turns it off here.
-  if (box.dataset.url === "/account/push" && on()) {
-    var current = function () {
-      return navigator.serviceWorker.getRegistration("/").then(function (reg) {
-        return reg && reg.pushManager.getSubscription();
-      });
-    };
-    if (Notification.permission === "granted") {
-      current().then(function (sub) { return sub && send(sub, false); }).catch(function () {});
-    }
-    var logout = document.querySelector('form[action="/logout"]');
-    if (logout) {
-      logout.addEventListener("submit", function (e) {
-        if (!on()) return;
-        e.preventDefault();
-        var leave = function () { remember(false); HTMLFormElement.prototype.submit.call(logout); };
-        var wait = new Promise(function (done) { setTimeout(done, 3000); });
-        Promise.race([current().then(function (sub) { return sub && send(sub, true); }), wait]).then(leave, leave);
-      });
-    }
-  }
 
   show();
   reveal();

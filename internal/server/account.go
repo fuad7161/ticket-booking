@@ -37,14 +37,30 @@ func (s *Server) verifyPage(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) verify(w http.ResponseWriter, r *http.Request) {
 	secretPage(w)
+	was, _, _ := s.Auth.Account(r.Context(), s.sessionToken(r)) // zero: not logged in here
 	err := s.Auth.Confirm(r.Context(), r.PathValue("token"))
-	p, status := owner.LinkPage{Title: "Thank you!", Text: "Your email is confirmed."}, http.StatusOK
+	if err == nil {
+		now, _, _ := s.Auth.Account(r.Context(), s.sessionToken(r))
+		switch {
+		case was.ID == 0 || now.ID == 0:
+			redirect(w, r, "/login?confirmed")
+		case was.Email != now.Email && was.ConfirmedAt != nil:
+			redirect(w, r, "/account?confirmed")
+		case now.ProviderID == nil:
+			redirect(w, r, "/setup")
+		default:
+			redirect(w, r, lastStep)
+		}
+		return
+	}
+	var p owner.LinkPage
+	status := http.StatusUnprocessableEntity
 	switch {
 	case errors.Is(err, auth.ErrBadLink):
-		p.Title, p.Text, status = "This link doesn't work any more", "It may be used already, or too old. Log in to see if anything is left to do.", http.StatusUnprocessableEntity
+		p.Title, p.Text = "This link doesn't work any more", "It may be used already, or too old. Go on to see if anything is left to do."
 	case errors.Is(err, auth.ErrEmailTaken):
-		p.Title, p.Text, status = "That email is taken", "Another account uses this email address now, so yours stayed the same.", http.StatusUnprocessableEntity
-	case err != nil:
+		p.Title, p.Text = "That email is taken", "Another account uses this email address now, so yours stayed the same."
+	default:
 		s.fail(w, r, err)
 		return
 	}
@@ -57,13 +73,13 @@ func (s *Server) resendConfirmation(w http.ResponseWriter, r *http.Request, l lo
 	err := s.Auth.SendConfirmation(r.Context(), l.ID)
 	switch {
 	case errors.Is(err, auth.ErrMailSoon):
-		s.message(w, r, http.StatusTooManyRequests, "Check your email", emailSoon)
+		redirect(w, r, lastStep+"&mail=soon")
 	case errors.Is(err, auth.ErrMailBudget):
-		s.message(w, r, http.StatusServiceUnavailable, "Please try later", noEmailNow)
+		redirect(w, r, lastStep+"&mail=later")
 	case err != nil && !errors.Is(err, auth.ErrMailOff):
 		s.fail(w, r, err)
 	default:
-		redirect(w, r, "/dashboard?sent")
+		redirect(w, r, lastStep+"&mail=sent")
 	}
 }
 
@@ -104,12 +120,17 @@ func (s *Server) requestReset(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 	default:
 		noStore(w)
-		s.message(w, r, http.StatusOK, "Check your email",
-			lang(r).F("If %s has an account, a link to choose a new password is on its way. It works for 1 hour. Check your spam folder too.", p.Email))
+		s.render(w, r, http.StatusOK, owner.ButtonPage(owner.LinkPage{Title: lang(r).T("Check your email"), URL: "/login", Button: lang(r).T("Back to log in"),
+			Text: lang(r).F("If %s has an account, a link to choose a new password is on its way. It works for 1 hour. Check your spam folder too.", p.Email)}))
 	}
 }
 
-const resetLinkOld = "This link was used already, or it is more than an hour old. Ask for a new one on the log in page."
+func (s *Server) oldResetLink(w http.ResponseWriter, r *http.Request) {
+	s.render(w, r, http.StatusUnprocessableEntity, owner.ButtonPage(owner.LinkPage{
+		Title: lang(r).T("This link doesn't work any more"), Text: lang(r).T("This link was used already, or it is more than an hour old."),
+		URL: "/reset", Button: lang(r).T("Get a new link"),
+	}))
+}
 
 // newPasswordPage: GET /reset/{token}
 func (s *Server) newPasswordPage(w http.ResponseWriter, r *http.Request) {
@@ -117,7 +138,7 @@ func (s *Server) newPasswordPage(w http.ResponseWriter, r *http.Request) {
 	err := s.Auth.CheckReset(r.Context(), r.PathValue("token"))
 	switch {
 	case errors.Is(err, auth.ErrBadLink):
-		s.message(w, r, http.StatusUnprocessableEntity, "This link doesn't work any more", resetLinkOld)
+		s.oldResetLink(w, r)
 	case err != nil:
 		s.fail(w, r, err)
 	default:
@@ -137,14 +158,14 @@ func (s *Server) newPassword(w http.ResponseWriter, r *http.Request) {
 	err := s.Auth.Reset(r.Context(), r.PathValue("token"), r.PostForm.Get("password"))
 	switch {
 	case errors.Is(err, auth.ErrBadLink):
-		s.message(w, r, http.StatusUnprocessableEntity, "This link doesn't work any more", resetLinkOld)
+		s.oldResetLink(w, r)
 	case err != nil && passwordProblem(err) != "":
 		s.render(w, r, http.StatusUnprocessableEntity, owner.NewPasswordPage(owner.LinkPage{Action: r.URL.Path, Errors: map[string]string{"password": lang(r).T(passwordProblem(err))}}))
 	case err != nil:
 		s.fail(w, r, err)
 	default:
 		s.setSession(w, "")
-		s.render(w, r, http.StatusOK, owner.ButtonPage(owner.LinkPage{Title: lang(r).T("Password saved"), Text: lang(r).T("Log in with your new password.")}))
+		redirect(w, r, "/login?reset")
 	}
 }
 

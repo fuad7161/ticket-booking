@@ -1,6 +1,9 @@
 package server
 
 import (
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/base64"
 	"fmt"
 	"net/url"
 	"regexp"
@@ -47,11 +50,14 @@ func (o *shop) bookOnline(at time.Time, name, tel string) (manage, own string) {
 	return strings.TrimSuffix(w.Header().Get("Location"), "?new=1"), fmt.Sprintf("/bookings/%d", id)
 }
 
-func newShop(s *site, email, name string, form url.Values) *shop {
+func newShop(s *site, email, name string, form url.Values, booked ...bool) *shop {
 	s.t.Helper()
 	v, p := s.owner(email, name)
 	o := &shop{visitor: v, p: p, svc: v.newService(form)}
 	v.want(v.do("POST", o.svc+"/hours", url.Values{"open-3": {"1"}, "from-3": {"10:00"}, "to-3": {"14:00"}, "day": {"3"}, "time": {"10:00"}}), 303)
+	if len(booked) > 0 && !booked[0] {
+		return o
+	}
 	o.manage, o.booking = o.bookOnline(s.at(0, 0), "Rahim Uddin", "01711-000001")
 	return o
 }
@@ -275,16 +281,35 @@ func (s *site) mailOn() {
 	s.auth.UseMail(&notify.Outbox{Jobs: jobs, Key: []byte("key"), Queue: "notify_test"})
 }
 
+// mailedLink is the newest link of a kind: what the email would hold.
+func (s *site) mailedLink(kind string) string {
+	s.t.Helper()
+	var nonce string
+	if err := s.db.QueryRow(s.t.Context(), `SELECT args->>'nonce' FROM river_job WHERE kind = 'notify.email' AND args->>'mail' = $1 ORDER BY id DESC LIMIT 1`, kind).Scan(&nonce); err != nil {
+		s.t.Fatal(err)
+	}
+	mac := hmac.New(sha256.New, []byte("key"))
+	mac.Write([]byte("account-link\x00" + nonce))
+	return base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
+}
+
 func TestPageOpensOnceConfirmed(t *testing.T) {
 	s := newSite(t)
 	s.mailOn()
-	v, p := s.owner("a@example.com", "Salon")
-	s.want(v.do("GET", "/dashboard", nil), 200, "Confirm your email", "a@example.com")
+	o := newShop(s, "a@example.com", "Salon", service("one", "Haircut"), false)
+	v, p := o.visitor, o.p
+	s.want(v.do("GET", "/dashboard", nil), 200, "Confirm your email", `href="/share?new"`)
+	// The end of the setup must not say the page is open while it is not.
+	s.wantNot(s.want(v.do("GET", "/share?new", nil), 200, "Step 5 of 5", "Confirm your email", "a@example.com", "/setup/waiting"), "live!", "wa.me")
+	s.wantNot(s.want(v.do("GET", "/share", nil), 200, "Confirm your email"), "Step 5", "wa.me")
+	s.want(v.do("GET", "/setup/waiting", nil), 204)
 	s.want(s.get("/"+p.Slug), 404, "open yet")
 	s.want(s.get("/"+s.p.Provider.Slug), 200) // demo business without an account
-	s.want(v.do("POST", "/account/confirm", nil), 429, "few minutes ago")
+	v.goesTo(v.do("POST", "/account/confirm", nil), "/share?new&mail=soon")
+	s.want(v.do("GET", "/share?new&mail=soon", nil), 200, "few minutes ago")
 	s.clk.Advance(11 * time.Minute)
-	v.goesTo(v.do("POST", "/account/confirm", nil), "/dashboard?sent")
+	v.goesTo(v.do("POST", "/account/confirm", nil), "/share?new&mail=sent")
+	s.want(v.do("GET", "/share?new&mail=sent", nil), 200, "new link")
 
 	w := s.get("/verify/some-secret")
 	s.want(w, 200, "Confirm my email")
@@ -295,11 +320,41 @@ func TestPageOpensOnceConfirmed(t *testing.T) {
 	if strings.Contains(s.logs.String(), "some-secret") {
 		t.Error("a secret link is in the logs")
 	}
-	if _, err := s.db.Exec(t.Context(), `UPDATE accounts SET confirmed_at = now()`); err != nil {
-		t.Fatal(err)
-	}
+
+	// Tapped in the same browser: straight on to sharing.
+	link := "/verify/" + s.mailedLink(notify.MailVerify)
+	v.goesTo(v.do("POST", link, nil), "/share?new")
+	s.want(v.do("GET", "/share?new", nil), 200, "live!", "wa.me")
+	v.goesTo(v.do("GET", "/setup/waiting", nil), "/share?new")
 	s.want(s.get("/"+p.Slug), 200, "Salon")
-	s.wantNot(s.want(v.do("GET", "/dashboard", nil), 200), "Confirm your email")
+	s.wantNot(s.want(v.do("GET", "/dashboard", nil), 200, "Share your page"), "Confirm your email")
+	s.want(v.do("POST", link, nil), 422, "work any more", `href="/dashboard"`)
+}
+
+func TestConfirmElsewhere(t *testing.T) {
+	s := newSite(t)
+	s.mailOn()
+	v := &visitor{site: s}
+	v.do("POST", "/signup", creds("a@example.com", "long enough"))
+	phone := &visitor{site: s} // the email is read on another device
+	phone.goesTo(phone.do("POST", "/verify/"+s.mailedLink(notify.MailVerify), nil), "/login?confirmed")
+	s.want(phone.do("GET", "/login?confirmed", nil), 200, "Email confirmed")
+
+	// A new address, once confirmed, is not a step of the setup.
+	s.clk.Advance(11 * time.Minute)
+	v.goesTo(v.do("POST", "/account/email", url.Values{"email": {"b@example.com"}, "email_password": {"long enough"}}), "/account?sent")
+	v.goesTo(v.do("POST", "/verify/"+s.mailedLink(notify.MailChangeEmail), nil), "/account?confirmed")
+	s.want(v.do("GET", "/account?confirmed", nil), 200, "b@example.com", "new email address is saved")
+
+	// Before the business exists it leads to the setup.
+	w := &visitor{site: s}
+	w.do("POST", "/signup", creds("c@example.com", "long enough"))
+	w.goesTo(w.do("POST", "/verify/"+s.mailedLink(notify.MailVerify), nil), "/setup")
+
+	s.want(s.send("POST", "/reset", url.Values{"email": {"b@example.com"}}, false), 200, "Back to log in")
+	w = &visitor{site: s}
+	w.goesTo(w.do("POST", "/reset/"+s.mailedLink(notify.MailReset), url.Values{"password": {"a new password"}}), "/login?reset")
+	s.want(w.do("GET", "/login?reset", nil), 200, "Password saved")
 }
 
 func TestResetPages(t *testing.T) {
@@ -315,7 +370,7 @@ func TestResetPages(t *testing.T) {
 	if strings.ReplaceAll(known, "a@example.com", "") != strings.ReplaceAll(unknown, "b@example.com", "") {
 		t.Error("the answer shows who has an account")
 	}
-	s.want(s.get("/reset/nonsense"), 422, "work any more")
+	s.want(s.get("/reset/nonsense"), 422, "work any more", `href="/reset"`)
 	s.want(s.send("POST", "/reset", url.Values{"email": {"a@example.com"}, "website": {"x"}}, false), 429)
 	for range 10 {
 		s.send("POST", "/reset", url.Values{"email": {"c@example.com"}}, false)

@@ -1,6 +1,10 @@
 package owner
 
-import "bookingapp/web/components"
+import (
+	"cmp"
+
+	"bookingapp/web/components"
+)
 
 // front is the sign up and log in page: the form, and on a wide screen a
 // slip beside it.
@@ -63,9 +67,16 @@ templ SignupPage(f LoginForm) {
 templ LoginPage(f LoginForm) {
 	@front(say(ctx, "Log in")) {
 		<h1 class="page-title">{ say(ctx, "Log in") }</h1>
-		<p class="lead">{ say(ctx, "See today's bookings.") }</p>
+		if f.Done != "" {
+			@saved(true, f.Done)
+		} else {
+			<p class="lead">{ say(ctx, "See today's bookings.") }</p>
+		}
 		@alert(f.Alert)
 		<form method="post" action="/login" class="mt-6 grid gap-4" data-once novalidate>
+			if f.Next != "" {
+				<input type="hidden" name="next" value={ f.Next }/>
+			}
 			@email(f)
 			<div>
 				<div class="flex items-baseline justify-between gap-3">
@@ -109,11 +120,13 @@ templ honeypot() {
 
 templ AccountPage(n Nav, f PasswordForm) {
 	if n.Business == "" {
-		@plain(say(ctx, "Account")) {
+		@setup(say(ctx, "Account"), 0, "max-w-lg") {
+			@back("/setup", say(ctx, "Back"))
 			@accountBody(f)
 		}
 	} else {
 		@shell(say(ctx, "Account"), n) {
+			@back("/more", say(ctx, "More"))
 			@accountBody(f)
 		}
 	}
@@ -123,13 +136,6 @@ templ accountBody(f PasswordForm) {
 	<h1 class="page-title">{ say(ctx, "Account") }</h1>
 	<p class="lead break-words">{ sayf(ctx, "Logged in as %s", f.Email) }</p>
 	@saved(f.Done != "", f.Done)
-	if f.Push.Key != "" {
-		<section class="card mt-5" data-push-section hidden>
-			<h2 class="section-heading">{ say(ctx, "New bookings on this phone") }</h2>
-			<p class="mt-1 mb-4 text-ink-600">{ say(ctx, "Get a notification when someone books, moves or cancels.") }</p>
-			@pushButton(f.Push, say(ctx, "Turn on notifications"))
-		</section>
-	}
 	<div class="cards mt-5">
 		<details class="group" open?={ f.Errors["current"] != "" || f.Errors["password"] != "" }>
 			@accountSummary("lock", say(ctx, "Change password"))
@@ -145,7 +151,7 @@ templ accountBody(f PasswordForm) {
 			</form>
 		</details>
 		if f.MailOn {
-			<details class="group" open?={ f.Errors["email"] != "" || f.Errors["email_password"] != "" }>
+			<details class="group" open?={ f.OpenEmail || f.Errors["email"] != "" || f.Errors["email_password"] != "" }>
 				@accountSummary("user", say(ctx, "Change email"))
 				<form method="post" action="/account/email" class="grid gap-4 px-4 pt-1 pb-5 sm:px-5" data-once novalidate>
 					<div>
@@ -166,12 +172,6 @@ templ accountBody(f PasswordForm) {
 			</details>
 		}
 	</div>
-	<form method="post" action="/logout" class="mt-5">
-		<button type="submit" class="btn-secondary w-full">
-			@components.Icon("logout", "size-5")
-			{ say(ctx, "Log out") }
-		</button>
-	</form>
 }
 
 templ accountSummary(icon, text string) {
@@ -231,7 +231,7 @@ templ ButtonPage(p LinkPage) {
 				<button type="submit" class="btn-primary w-full">{ p.Button }</button>
 			</form>
 		} else {
-			<a href="/dashboard" class="btn-primary mt-6 w-full">{ say(ctx, "Continue") }</a>
+			<a href={ templ.SafeURL(cmp.Or(p.URL, "/dashboard")) } class="btn-primary mt-6 w-full">{ cmp.Or(p.Button, say(ctx, "Continue")) }</a>
 		}
 	}
 }

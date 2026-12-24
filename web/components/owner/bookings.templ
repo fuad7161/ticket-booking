@@ -36,16 +36,26 @@ templ steps(prev, next, before, after string) {
 	</div>
 }
 
-templ dayGroups(d Day) {
+// dayGroups lists a day's bookings. share: an empty day also offers to share
+// the page, which is what brings bookings.
+templ dayGroups(d Day, share bool) {
 	<section class="mt-5" aria-label={ say(ctx, "Bookings") }>
 		if len(d.Groups) == 0 {
 			<div class="rounded-2xl border-2 border-dashed border-ink-300 px-5 py-8 text-center">
 				<p class="text-lg font-bold text-ink-950">{ say(ctx, "No bookings yet.") }</p>
 				<p class="mt-1 text-ink-600">{ say(ctx, "New bookings show up here by themselves. Someone called? Add it yourself.") }</p>
-				<a href={ templ.SafeURL("/bookings/new?date=" + d.Date) } class="btn-primary mt-4">
-					@components.Icon("plus", "size-5")
-					{ say(ctx, "Add booking") }
-				</a>
+				<div class="mt-4 flex flex-wrap justify-center gap-2">
+					<a href={ templ.SafeURL("/bookings/new?date=" + d.Date) } class="btn-primary">
+						@components.Icon("plus", "size-5")
+						{ say(ctx, "Add booking") }
+					</a>
+					if share {
+						<a href="/share" class="btn-secondary">
+							@components.Icon("share", "size-5 text-brand-600")
+							{ say(ctx, "Share your page") }
+						</a>
+					}
+				</div>
 			</div>
 		} else {
 			for _, g := range d.Groups {

@@ -128,8 +128,8 @@ Three plain questions cover every business we support:
    The choice only selects the preset. The provider never sees the word "mode".
 4. **First service**: name, duration, price (optional, "Free" if empty).
 5. **Open hours**: pre-filled Mon–Fri 9:00–17:00, adjustable with simple toggles. For a class, the provider enters session times instead.
-6. **"You're live!"** screen: copy link · share on WhatsApp · download a printable QR poster · "See it as a customer".
-7. The dashboard shows a **setup checklist** (add photo or description, add another service, set time off) until it's complete.
+6. **Confirm the email**, if that isn't done yet: the page waits and moves on by itself. Then the **"You're live!"** screen: share on WhatsApp · copy link · print a poster · "View as customer".
+7. Someone who stops halfway comes back to the step that is open. The dashboard shows only that one next step, until customers can book.
 
 ### B. Customer: booking in 60 seconds
 1. Opens the link, sees the business and its services, then taps one.
@@ -671,3 +671,9 @@ Deploy:
 12. **(2026-12-15) Email kept, on a budget.** A free-tier service sends only provider account emails (verify, password reset, security notices). An `EmailBudget` guard enforces daily/monthly limits, keeps 20% for critical emails, and stops abuse. Customer emails moved to "Later".
 13. **(2026-12-16) M2 built.** See the implementation notes under §7. Two M1 test-infrastructure bugs surfaced and were fixed: goose's global settings raced when tests migrated schemas in parallel (now serialized), and `dbtest` put `public` on the test `search_path`, so once CI's migration check left `public` migrated, test schemas silently skipped their migrations (the search path is now the test schema only).
 14. **(2026-12-24) Redesign and Bangla.** Every screen is drawn as a serial slip: a stub with the time, a tear line, one green and one marigold. Owners get a menu at the thumb on a phone and at the side on a computer. The homepage shows Log in and Sign up on every screen size. GSAP, ScrollTrigger and Lenis are gone: the homepage needs one small script. All pages, account emails and notifications are in English and Bangla. Setup starts with 24 cards, one for each type of business (Yoga, Gym and Dance are separate); no migration, the type is free text.
+15. **(2026-12-24) One flow per journey.** `internal/server/flow.go` answers "what is left before customers can book?" for every page; no page decides for itself.
+    - **Setup** is 5 steps without a menu: type, business, first service, times, page open. Leaving and coming back leads to the open step. Only the very first service is a step; later ones are ordinary pages.
+    - **Confirming the email is the last step**, not a banner. "You're live!" shows only when customers can really book. The waiting page moves on by itself when the link is tapped on another device.
+    - **Back in:** logging in continues to the page that was asked for (own paths only). Log out, confirm and reset all end on the log in page with one line that says what happened. After a reset people log in themselves, on purpose.
+    - **Log out** is one component: in the setup header, under "You" in More, and in the side menu. It also turns off notifications on that phone, from every page.
+    - **More** is grouped: your booking page, your business, you. Today keeps only what the day needs. Notifications are switched on in News only.

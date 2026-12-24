@@ -15,6 +15,8 @@ type Nav struct {
 type LoginForm struct {
 	Email string
 	Alert string
+	Done  string // what was just done, such as logging out
+	Next  string // the page to open after logging in
 	// Errors by field: "email", "password".
 	Errors map[string]string
 }
@@ -35,12 +37,12 @@ type SetupForm struct {
 
 // PasswordForm is the account page.
 type PasswordForm struct {
-	Email    string
-	Done     string            // what was just done; empty: nothing
-	Errors   map[string]string // "current", "password", "email", "email_password"
-	MailOn   bool              // the email address can be changed
-	NewEmail string            // as typed
-	Push     Push
+	Email     string
+	Done      string            // what was just done; empty: nothing
+	Errors    map[string]string // "current", "password", "email", "email_password"
+	MailOn    bool              // the email address can be changed
+	NewEmail  string            // as typed
+	OpenEmail bool              // came to change the email
 }
 
 // Push is what the browser needs to turn on notifications. An empty Key
@@ -53,6 +55,7 @@ type LinkPage struct {
 	Alert       string
 	Action      string // the form's address
 	Button      string
+	URL         string // where the button leads when there is no Action; empty: the dashboard
 	Email       string
 	Contact     string // who to ask when email is off
 	Errors      map[string]string
@@ -61,13 +64,8 @@ type LinkPage struct {
 // Home is the dashboard.
 type Home struct {
 	Nav       Nav
-	Link      string // full public URL
-	LinkText  string // without https://
-	Path      string
-	Steps     []Step // setup checklist; empty when done
+	Next      *Next // what still keeps customers from booking; nil: nothing
 	Conflicts []BookingLine
-	Confirm   string // the email that still has to be confirmed; empty: none
-	Sent      bool   // a new confirmation email is on its way
 	Day       Day
 	CodeError string
 	Code      string
@@ -190,10 +188,11 @@ type NewsPage struct {
 	Push   Push
 }
 
-// Step is one line of the setup checklist.
-type Step struct {
-	Text, URL string
-	Done      bool
+// Next is the one thing to do before customers can book.
+type Next struct {
+	Title, Text, URL string
+	NoTimes          bool   // there is nothing to book at all
+	Confirm          string // the email address to confirm
 }
 
 // BookingLine is a booking the owner may have to call about.
@@ -224,6 +223,7 @@ type Option struct {
 // ServiceForm creates or edits a service. Values are as typed.
 type ServiceForm struct {
 	Nav    Nav
+	Setup  bool // the first service: a step of the setup
 	New    bool
 	Action string
 	Back   string
@@ -256,6 +256,9 @@ const (
 
 // AdvancedOpen shows the extra settings when one of them has a problem.
 func (f ServiceForm) AdvancedOpen() bool {
+	if f.New && f.Errors["description"] != "" {
+		return true
+	}
 	for _, k := range []string{"spots", "max", "buffer", "notice", "advance", "cutoff"} {
 		if f.Errors[k] != "" && (!f.Group || (k != "spots" && k != "max")) {
 			return true
@@ -288,7 +291,8 @@ type HoursForm struct {
 	Length       string
 	Back         string
 	Action       string
-	First        bool // part of the first setup
+	First        bool // the service was just made
+	Setup        bool // and it is the first one: a step of the setup
 	Saved        bool
 	Error        string
 	Who          []Tab // everyone, then each person; empty when there is only one
@@ -353,7 +357,10 @@ type TimeOffRow struct{ When, Who, Note, RemoveURL string }
 // Share is "Your page is ready" and the poster.
 type Share struct {
 	Nav                        Nav
-	New                        bool
+	New                        bool   // the end of the setup
+	Next                       *Next  // customers can't book yet
+	Mail                       string // about the confirmation email just asked for
+	MailSent                   bool
 	Name, Link, LinkText, Path string
 	WhatsApp                   string
 	QR, QRBox                  string

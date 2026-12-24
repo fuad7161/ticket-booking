@@ -69,6 +69,15 @@ func (s *Server) people(r *http.Request, o owned) ([]store.Resource, error) {
 
 // dashboard: GET /dashboard?date=2026-01-02, today by default.
 func (s *Server) dashboard(w http.ResponseWriter, r *http.Request, o owned) {
+	n, err := s.serviceCount(r.Context(), o)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if n == 0 { // left the setup halfway
+		redirect(w, r, "/services/new")
+		return
+	}
 	s.showHome(w, r, o, http.StatusOK, s.dayFrom(o, r.URL.Query().Get("date")), "", "")
 }
 
@@ -84,12 +93,7 @@ func (s *Server) showHome(w http.ResponseWriter, r *http.Request, o owned, statu
 		s.render(w, r, status, owner.HomePage(owner.Home{Nav: o.navOn(day), Day: day}))
 		return
 	}
-	services, err := s.Queries.ListActiveServices(ctx, o.ID)
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	withTimes, err := s.Queries.ListServicesWithTimes(ctx, store.ListServicesWithTimesParams{ProviderID: o.ID, Now: s.Clock.Now()})
+	next, err := s.nextStep(ctx, o)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -104,24 +108,7 @@ func (s *Server) showHome(w http.ResponseWriter, r *http.Request, o owned, statu
 		s.fail(w, r, err)
 		return
 	}
-	h := owner.Home{Nav: o.navOn(day), Path: o.view.URL, Conflicts: s.bookingLines(o, bookings), Day: day, Code: code, CodeError: codeError}
-	if s.Auth.MailOn() && o.login.ConfirmedAt == nil {
-		h.Confirm, h.Sent = o.login.Email, r.URL.Query().Has("sent")
-	}
-	h.Link, h.LinkText = s.publicLink(o)
-	if len(services) == 0 || len(withTimes) == 0 {
-		hours := "/services"
-		if len(services) > 0 {
-			hours = fmt.Sprintf("/services/%d/hours?first=1", services[0].ID)
-		}
-		h.Steps = []owner.Step{
-			{Text: o.lang.T("Tell us about your business"), URL: "/business", Done: true},
-			{Text: o.lang.F("Add your first %s", h.Nav.Words.One), URL: "/services/new", Done: len(services) > 0},
-			{Text: o.lang.T("Set when you're open"), URL: hours},
-			{Text: o.lang.T("Share your link"), URL: "/share"},
-		}
-	}
-	s.render(w, r, status, owner.HomePage(h))
+	s.render(w, r, status, owner.HomePage(owner.Home{Nav: o.navOn(day), Next: next, Conflicts: s.bookingLines(o, bookings), Day: day, Code: code, CodeError: codeError}))
 }
 
 func (s *Server) publicLink(o owned) (link, text string) {
@@ -144,9 +131,23 @@ func (s *Server) bookingLines(o owned, list []booking.Booking) []owner.BookingLi
 }
 
 func (s *Server) sharePage(w http.ResponseWriter, r *http.Request, o owned) {
+	next, err := s.nextStep(r.Context(), o)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
 	link, text := s.publicLink(o)
+	mail, sent := "", false
+	switch r.URL.Query().Get("mail") {
+	case "sent":
+		mail, sent = o.lang.T("We sent you a new link."), true
+	case "soon":
+		mail = o.lang.T(emailSoon)
+	case "later":
+		mail = o.lang.T(noEmailNow)
+	}
 	s.render(w, r, http.StatusOK, owner.SharePage(owner.Share{
-		Nav: o.nav("share"), New: r.URL.Query().Has("new"), Name: o.Name, Link: link, LinkText: text, Path: o.view.URL,
+		Nav: o.nav("share"), Next: next, Mail: mail, MailSent: sent, New: r.URL.Query().Has("new"), Name: o.Name, Link: link, LinkText: text, Path: o.view.URL,
 		WhatsApp: public.WhatsApp("", o.lang.F("Book %s online: %s", o.Name, link)),
 	}))
 }
@@ -226,7 +227,7 @@ func (s *Server) servicesPage(w http.ResponseWriter, r *http.Request, o owned) {
 		}
 		rows = append(rows, row)
 	}
-	s.render(w, r, http.StatusOK, owner.ServicesPage(o.nav("services"), rows))
+	s.render(w, r, http.StatusOK, owner.ServicesPage(o.nav("services"), rows, r.URL.Query().Has("added")))
 }
 
 // serviceForm fills the form from input. id 0 is a new service.
@@ -255,7 +256,9 @@ func (s *Server) serviceForm(r *http.Request, o owned, id int64, in businesses.S
 	}
 	f.Count = typed(in.NewPlaces)
 	if id == 0 {
-		return f, nil
+		n, err := s.serviceCount(r.Context(), o)
+		f.Setup = n == 0
+		return f, err
 	}
 	f.Action = fmt.Sprintf("/services/%d", id)
 	f.HoursURL, f.HoursLabel = f.Action+"/hours", o.lang.T("Open hours")
@@ -328,7 +331,12 @@ func (s *Server) newServicePage(w http.ResponseWriter, r *http.Request, o owned)
 		group = true
 	default:
 		if t.ID == "other" { // nothing to go by: ask
-			s.render(w, r, http.StatusOK, owner.KindPage(o.nav("services")))
+			n, err := s.serviceCount(r.Context(), o)
+			if err != nil {
+				s.fail(w, r, err)
+				return
+			}
+			s.render(w, r, http.StatusOK, owner.KindPage(o.nav("services"), n == 0))
 			return
 		}
 		group = t.Group
@@ -612,6 +620,13 @@ func (s *Server) hoursForm(r *http.Request, o owned, svc store.Service, who int6
 		Back: base, Action: base + "/hours", First: first, Group: svc.Preset == "ticket",
 		OneOffAction: base + "/sessions", MinDate: s.Clock.Now().In(o.loc).Format(dateFormat),
 	}
+	if first {
+		n, err := s.serviceCount(ctx, o)
+		if err != nil {
+			return f, err
+		}
+		f.Setup = n == 1
+	}
 	doing, err := s.Queries.ListServiceResources(ctx, store.ListServiceResourcesParams{ProviderID: o.ID, ServiceID: svc.ID})
 	if err != nil {
 		return f, err
@@ -680,6 +695,9 @@ func (s *Server) hoursForm(r *http.Request, o owned, svc store.Service, who int6
 			When: o.lang.DateTime(slot.StartTime.In(o.loc)), Booked: o.lang.F("%d of %d booked", slot.BookedCount, slot.Capacity),
 			RemoveURL: fmt.Sprintf("%s/sessions/%d/remove", base, slot.ID),
 		}
+		if first {
+			row.RemoveURL += "?first=1" // stay in the setup
+		}
 		if len(doing) > 1 {
 			row.With = slot.ResourceName
 		}
@@ -741,6 +759,15 @@ func (s *Server) saveHours(w http.ResponseWriter, r *http.Request, o owned) {
 			problem = o.lang.T("Choose at least one day. If they don't do this service, change that on the service instead.")
 		case first && svc.Preset != "ticket":
 			problem = o.lang.T("Choose at least one day.")
+		case first: // one-time sessions are enough
+			withTimes, err := s.Queries.ListServicesWithTimes(r.Context(), store.ListServicesWithTimesParams{ProviderID: o.ID, Now: s.Clock.Now()})
+			if err != nil {
+				s.fail(w, r, err)
+				return
+			}
+			if !slices.Contains(withTimes, svc.ID) {
+				problem = o.lang.T("Add at least one session time.")
+			}
 		}
 	}
 	if problem == "" {
@@ -767,16 +794,16 @@ func (s *Server) saveHours(w http.ResponseWriter, r *http.Request, o owned) {
 	}
 	switch {
 	case first:
-		services, err := s.Queries.ListActiveServices(r.Context(), o.ID)
+		n, err := s.serviceCount(r.Context(), o)
 		if err != nil {
 			s.fail(w, r, err)
 			return
 		}
-		if len(services) == 1 {
-			redirect(w, r, "/share?new")
+		if n == 1 {
+			redirect(w, r, lastStep)
 			return
 		}
-		redirect(w, r, "/services")
+		redirect(w, r, "/services?added")
 	case who != 0:
 		redirect(w, r, fmt.Sprintf("/services/%d/hours?who=%d&saved", svc.ID, who))
 	default:
@@ -844,7 +871,7 @@ func (s *Server) removeSession(w http.ResponseWriter, r *http.Request, o owned) 
 		s.ownerError(w, r, err)
 		return
 	}
-	slotID := pathID(r, "slot")
+	slotID, first := pathID(r, "slot"), r.URL.Query().Has("first")
 	slot, err := s.Queries.GetSlot(r.Context(), store.GetSlotParams{ID: slotID, ProviderID: o.ID})
 	if isNoRows(err) || (err == nil && (slot.ServiceID != svc.ID || slot.Origin != "manual")) {
 		s.notFound(w, r)
@@ -857,7 +884,7 @@ func (s *Server) removeSession(w http.ResponseWriter, r *http.Request, o owned) 
 	_, err = s.Bookings.CancelSlot(r.Context(), booking.CancelSlotInput{ProviderID: o.ID, SlotID: slotID, Actor: o.actor(), OnlyIfEmpty: true})
 	switch {
 	case errors.Is(err, booking.ErrHasBookings):
-		f, err := s.hoursForm(r, o, svc, 0, false)
+		f, err := s.hoursForm(r, o, svc, 0, first)
 		if err != nil {
 			s.fail(w, r, err)
 			return
@@ -866,6 +893,8 @@ func (s *Server) removeSession(w http.ResponseWriter, r *http.Request, o owned) 
 		s.render(w, r, http.StatusUnprocessableEntity, owner.HoursPage(f))
 	case err != nil && !errors.Is(err, booking.ErrSlotCancelled) && !errors.Is(err, booking.ErrAlreadyStarted):
 		s.ownerError(w, r, err)
+	case first:
+		redirect(w, r, fmt.Sprintf("/services/%d/hours?first=1", svc.ID))
 	default:
 		redirect(w, r, fmt.Sprintf("/services/%d/hours?saved", svc.ID))
 	}

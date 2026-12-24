@@ -8,8 +8,7 @@ import (
 
 // TypePage is the first step: it decides the words on every page after it.
 templ TypePage(types []Words) {
-	@page(say(ctx, "What do you run?"), "max-w-2xl") {
-		@progress(1)
+	@setup(say(ctx, "What do you run?"), stepType, "max-w-2xl") {
 		<h1 class="page-title">{ say(ctx, "What do you run?") }</h1>
 		<p class="lead">{ say(ctx, "We'll set things up to fit. You can change it later.") }</p>
 		<ul class="types mt-5">
@@ -19,7 +18,6 @@ templ TypePage(types []Words) {
 				</li>
 			}
 		</ul>
-		@logOutLink()
 	}
 }
 
@@ -33,28 +31,9 @@ templ TypeCard(url string, w Words) {
 	</a>
 }
 
-templ logOutLink() {
-	<form method="post" action="/logout" class="mt-5 text-center">
-		<button type="submit" class="text-link min-h-11">{ say(ctx, "Log out") }</button>
-	</form>
-}
-
-// progress shows how far the first setup is: 4 short steps.
-templ progress(step int) {
-	<div class="mt-2 mb-4 flex items-center gap-3">
-		<div class="flex flex-1 gap-1.5" aria-hidden="true">
-			for i := range 4 {
-				<span class={ "h-1.5 flex-1 rounded-full", templ.KV("bg-brand-600", i < step), templ.KV("bg-ink-300", i >= step) }></span>
-			}
-		</div>
-		<p class="text-[0.9375rem] font-semibold text-ink-600">{ sayf(ctx, "Step %d of %d", step, 4) }</p>
-	</div>
-}
-
 templ SetupPage(f SetupForm) {
-	@plain(say(ctx, "About your business")) {
+	@setup(say(ctx, "About your business"), stepBusiness, "max-w-lg") {
 		@back("/setup", f.Words.Title)
-		@progress(2)
 		<h1 class="page-title">{ say(ctx, "About your business") }</h1>
 		<p class="lead">{ say(ctx, "Customers see this on your booking page.") }</p>
 		if len(f.Errors) > 0 {
@@ -107,51 +86,16 @@ templ SetupPage(f SetupForm) {
 			</div>
 			<button type="submit" class="btn-primary w-full">{ say(ctx, "Continue") }</button>
 		</form>
-		@logOutLink()
 	}
 }
 
 // HomePage is one day of bookings, today first, with what needs attention.
 templ HomePage(h Home) {
 	@shell(h.Day.Title+": "+h.Nav.Business, h.Nav) {
-		if h.Confirm != "" {
-			<div class="alert mt-0 mb-5">
-				<p class="font-bold">{ say(ctx, "Confirm your email to open your page") }</p>
-				if h.Sent {
-					<p class="mt-0.5 break-words" role="status">{ sayf(ctx, "We sent a link to %s. Check your spam folder too.", h.Confirm) }</p>
-				} else {
-					<p class="mt-0.5 break-words">{ sayf(ctx, "Customers can't see it yet. Tap the link we sent to %s.", h.Confirm) }</p>
-				}
-				<form method="post" action="/account/confirm" class="mt-3" data-once>
-					<button type="submit" class="btn-secondary btn-sm">{ say(ctx, "Send it again") }</button>
-				</form>
-			</div>
+		if h.Next != nil {
+			@nextCard(*h.Next)
 		}
 		@dayHeader(h.Day)
-		if len(h.Steps) > 0 {
-			<section class="mt-5 overflow-hidden rounded-2xl bg-white" aria-labelledby="steps-title">
-				<h2 id="steps-title" class="section-heading bg-sun-400 px-4 py-3">{ say(ctx, "Get ready for bookings") }</h2>
-				<ol class="divide-y divide-ink-100">
-					for _, st := range h.Steps {
-						<li>
-							<a href={ templ.SafeURL(st.URL) } class={ "step", templ.KV("is-done", st.Done) }>
-								<span class="step-mark" aria-hidden="true">
-									if st.Done {
-										@components.Icon("check", "size-4")
-									}
-								</span>
-								<span class="flex-1">{ st.Text }</span>
-								if st.Done {
-									<span class="sr-only">{ say(ctx, "(done)") }</span>
-								} else {
-									@chevron()
-								}
-							</a>
-						</li>
-					}
-				</ol>
-			</section>
-		}
 		if len(h.Conflicts) > 0 {
 			<section class="mt-6" aria-labelledby="conflicts-title">
 				<h2 id="conflicts-title" class="section-heading">{ say(ctx, "Bookings outside your open hours") }</h2>
@@ -159,8 +103,12 @@ templ HomePage(h Home) {
 				@bookingLines(h.Conflicts)
 			</section>
 		}
-		@dayGroups(h.Day)
-		if h.Day.IsToday {
+		if h.Next == nil || !h.Next.NoTimes || len(h.Day.Groups) > 0 {
+			@dayGroups(h.Day, h.Day.IsToday && h.Next == nil)
+		}
+		if h.Next != nil && h.Next.NoTimes {
+			// Nothing can be booked: only the next step matters.
+		} else if h.Day.IsToday {
 			@dayTools(h)
 		} else if h.Day.CanCancel {
 			<div class="mt-6">
@@ -208,7 +156,6 @@ templ dayTools(h Home) {
 	</div>
 	<div class="tiles mt-2.5">
 		@tile("/bookings/reminders", "bell", "area-event", say(ctx, "Reminders"), say(ctx, "Remind tomorrow's customers"))
-		@tile("/share", "share", "area-sport", say(ctx, "Your booking page"), h.LinkText)
 		if h.Day.CanCancel {
 			@tile("/bookings/cancel-day?date="+h.Day.Date, "moon", "area-care", say(ctx, "Can't work?"), say(ctx, "Cancel this day"))
 		}
@@ -244,46 +191,88 @@ templ BusinessPage(f BusinessForm) {
 	}
 }
 
+// SharePage ends the setup, and is under "More" later. Until the email is
+// confirmed the page is closed, so there is nothing to share yet.
 templ SharePage(p Share) {
-	@shell(say(ctx, "Share your page"), p.Nav) {
-		if p.New {
-			@progress(4)
-			<h1 class="page-title">{ say(ctx, "You're live!") }</h1>
-			<p class="lead">{ say(ctx, "Customers can book now. Send them your link.") }</p>
-		} else {
+	@frame(say(ctx, "Share your page"), p.Nav, p.New, stepOpen) {
+		if !p.New {
 			@back("/more", say(ctx, "More"))
-			<h1 class="page-title">{ say(ctx, "Share your page") }</h1>
 		}
-		<div class={ "ticket mt-5", templ.KV("printing", p.New) }>
-			<div class="ticket-head">
-				<p class="text-brand-100">{ say(ctx, "Your booking page") }</p>
-				<p class="mt-1 text-xl leading-snug font-bold break-all">{ p.LinkText }</p>
-			</div>
-			<div class="tear"></div>
-			<div class="grid gap-2.5 p-5">
-				<a href={ templ.SafeURL(p.WhatsApp) } target="_blank" rel="noopener noreferrer" class="btn-primary">
-					@components.Icon("chat", "size-5")
-					{ say(ctx, "Share on WhatsApp") }
+		switch  {
+			case p.Next != nil && p.Next.Confirm != "":
+				@confirmEmail(p)
+			case p.Next != nil:
+				<h1 class="page-title mb-5">{ say(ctx, "Almost there") }</h1>
+				@nextCard(*p.Next)
+			default:
+				@shareBody(p)
+		}
+	}
+}
+
+// confirmEmail waits for the link in the email to be tapped, here or on
+// another device, and then moves on by itself.
+templ confirmEmail(p Share) {
+	<div hx-get="/setup/waiting" hx-trigger="every 4s" hx-swap="none"></div>
+	<h1 class="page-title">{ say(ctx, "Confirm your email") }</h1>
+	<p class="lead">{ say(ctx, "One last thing. Tap the link we sent you, and your page opens for customers.") }</p>
+	if p.Mail != "" {
+		<p class={ "alert", templ.KV("alert-ok", p.MailSent) } role="status">{ p.Mail }</p>
+	}
+	<div class="card mt-5">
+		<p class="text-ink-600">{ say(ctx, "Sent to") }</p>
+		<p class="text-lg font-bold break-words text-ink-950">{ p.Next.Confirm }</p>
+		<p class="mt-2 text-ink-700">{ say(ctx, "Not there? Check your spam folder too.") }</p>
+		<form method="post" action="/account/confirm" class="mt-4" data-once>
+			<button type="submit" class="btn-primary w-full">{ say(ctx, "Send it again") }</button>
+		</form>
+		<a href="/account?email" class="btn-secondary mt-2.5 w-full">{ say(ctx, "Change the email address") }</a>
+	</div>
+	if p.New {
+		@toToday(say(ctx, "Do this later"))
+	}
+}
+
+templ toToday(text string) {
+	<p class="mt-5 text-center"><a href="/dashboard" class="text-link inline-flex min-h-11 items-center">{ text }</a></p>
+}
+
+templ shareBody(p Share) {
+	if p.New {
+		<h1 class="page-title">{ say(ctx, "You're live!") }</h1>
+		<p class="lead">{ say(ctx, "Customers can book now. Send them your link.") }</p>
+	} else {
+		<h1 class="page-title">{ say(ctx, "Share your page") }</h1>
+	}
+	<div class={ "ticket mt-5", templ.KV("printing", p.New) }>
+		<div class="ticket-head">
+			<p class="text-brand-100">{ say(ctx, "Your booking page") }</p>
+			<p class="mt-1 text-xl leading-snug font-bold break-all">{ p.LinkText }</p>
+		</div>
+		<div class="tear"></div>
+		<div class="grid gap-2.5 p-5">
+			<a href={ templ.SafeURL(p.WhatsApp) } target="_blank" rel="noopener noreferrer" class="btn-primary">
+				@components.Icon("chat", "size-5")
+				{ say(ctx, "Share on WhatsApp") }
+			</a>
+			<div class="grid gap-2.5 sm:grid-cols-3">
+				<button type="button" class="btn-secondary" data-copy={ p.Link } hidden>
+					@components.Icon("link", "size-5 text-brand-600")
+					<span data-copy-text>{ say(ctx, "Copy link") }</span>
+				</button>
+				<a href="/share/poster" class="btn-secondary">
+					@components.Icon("ticket", "size-5 text-brand-600")
+					{ say(ctx, "Print a poster") }
 				</a>
-				<div class="grid gap-2.5 sm:grid-cols-3">
-					<button type="button" class="btn-secondary" data-copy={ p.Link } hidden>
-						@components.Icon("link", "size-5 text-brand-600")
-						<span data-copy-text>{ say(ctx, "Copy link") }</span>
-					</button>
-					<a href="/share/poster" class="btn-secondary">
-						@components.Icon("ticket", "size-5 text-brand-600")
-						{ say(ctx, "Print a poster") }
-					</a>
-					<a href={ templ.SafeURL(p.Path) } class="btn-secondary">
-						@components.Icon("eye", "size-5 text-brand-600")
-						{ say(ctx, "View as customer") }
-					</a>
-				</div>
+				<a href={ templ.SafeURL(p.Path) } class="btn-secondary">
+					@components.Icon("eye", "size-5 text-brand-600")
+					{ say(ctx, "View as customer") }
+				</a>
 			</div>
 		</div>
-		if p.New {
-			<p class="mt-5 text-center"><a href="/dashboard" class="text-link inline-flex min-h-11 items-center">{ say(ctx, "Go to my dashboard") }</a></p>
-		}
+	</div>
+	if p.New {
+		<a href="/dashboard" class="btn-secondary mt-4 w-full">{ say(ctx, "Go to my dashboard") }</a>
 	}
 }
 

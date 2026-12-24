@@ -7,9 +7,10 @@ import (
 	"bookingapp/web/components"
 )
 
-templ ServicesPage(n Nav, rows []ServiceRow) {
+templ ServicesPage(n Nav, rows []ServiceRow, added bool) {
 	@shell(n.Words.Many, n) {
 		<h1 class="page-title">{ n.Words.Many }</h1>
+		@saved(added, say(ctx, "Saved. Customers can book it now."))
 		if len(rows) == 0 {
 			<p class="lead">{ sayf(ctx, "Add what customers can book, like %s.", n.Words.NameEx) }</p>
 		} else {
@@ -44,8 +45,11 @@ templ ServicesPage(n Nav, rows []ServiceRow) {
 }
 
 // KindPage asks what kind of service it is, in the owner's words.
-templ KindPage(n Nav) {
-	@shell(say(ctx, "What do you offer?"), n) {
+templ KindPage(n Nav, inSetup bool) {
+	@frame(say(ctx, "What do you offer?"), n, inSetup, stepService) {
+		if !inSetup {
+			@back("/services", say(ctx, "Back"))
+		}
 		<h1 class="page-title">{ say(ctx, "What do you offer?") }</h1>
 		<div class="tiles mt-5 sm:grid-cols-2">
 			@tile("/services/new?kind=one", "user", "area-sport", say(ctx, "Appointments"), say(ctx, "One customer at a time"))
@@ -55,11 +59,10 @@ templ KindPage(n Nav) {
 }
 
 templ ServicePage(f ServiceForm) {
-	@shell(serviceTitle(ctx, f), f.Nav) {
-		if f.New {
-			@progress(3)
+	@frame(serviceTitle(ctx, f), f.Nav, f.Setup, stepService) {
+		if !f.Setup || f.Back != "/services" {
+			@back(f.Back, say(ctx, "Back"))
 		}
-		@back(f.Back, say(ctx, "Back"))
 		<h1 class="page-title">{ serviceTitle(ctx, f) }</h1>
 		@saved(f.Saved, say(ctx, "Saved. Times already booked stay as they were."))
 		if len(f.Errors) > 0 {
@@ -122,14 +125,15 @@ templ ServicePage(f ServiceForm) {
 						@countField(f, sayf(ctx, "Add more %s? How many?", strings.ToLower(f.Words.People)))
 					}
 			}
-			<div>
-				<label for="description" class="label">{ say(ctx, "Description (optional)") }</label>
-				<textarea id="description" name="description" rows="2" maxlength="2000" class="input input-area" { describe("description", f.Errors, "")... }>{ f.Description }</textarea>
-				@fieldError("description", f.Errors)
-			</div>
+			if !f.New {
+				@descriptionField(f)
+			}
 			<details class="more" open?={ f.AdvancedOpen() }>
 				<summary>{ say(ctx, "Advanced settings") }</summary>
 				<div class="mt-3 grid gap-5">
+					if f.New {
+						@descriptionField(f)
+					}
 					@numberField("buffer", say(ctx, "Break after each booking, in minutes"), say(ctx, "Time to clean up or rest."), f.Buffer, f.Errors)
 					@selectField("notice", say(ctx, "Book at least this long before"), "", f.Notice, f.Errors)
 					@selectField("advance", say(ctx, "Book up to this far ahead"), "", f.Advance, f.Errors)
@@ -187,6 +191,14 @@ templ ServicePage(f ServiceForm) {
 	}
 }
 
+templ descriptionField(f ServiceForm) {
+	<div>
+		<label for="description" class="label">{ say(ctx, "Description (optional)") }</label>
+		<textarea id="description" name="description" rows="2" maxlength="2000" class="input input-area" { describe("description", f.Errors, "")... }>{ f.Description }</textarea>
+		@fieldError("description", f.Errors)
+	</div>
+}
+
 templ countField(f ServiceForm, label string) {
 	<div>
 		<label for="count" class="label">{ label }</label>
@@ -237,10 +249,8 @@ func upcoming(ctx context.Context, n int) string {
 }
 
 templ HoursPage(f HoursForm) {
-	@shell(hoursTitle(ctx, f.Group), f.Nav) {
-		if f.First {
-			@progress(4)
-		} else {
+	@frame(hoursTitle(ctx, f.Group), f.Nav, f.Setup, stepTimes) {
+		if !f.Setup {
 			@back(f.Back, f.Service)
 		}
 		<h1 class="page-title">{ hoursTitle(ctx, f.Group) }</h1>
@@ -287,8 +297,8 @@ templ HoursPage(f HoursForm) {
 				@dayRows(f)
 			}
 			<button type="submit" class="btn-primary mt-4 w-full">
-				if f.First {
-					{ say(ctx, "Finish") }
+				if f.Setup {
+					{ say(ctx, "Continue") }
 				} else {
 					{ say(ctx, "Save") }
 				}

@@ -40,6 +40,85 @@ templ page(title, width string) {
 	}
 }
 
+// setup is every step from signing up to an open page: no menu, only the way
+// forward. step 0 has no progress line.
+templ setup(title string, step int, width string) {
+	@document(title) {
+		<div class={ "mx-auto px-4 pb-14", width }>
+			<header class="topbar mb-2">
+				@components.Logo()
+				<div class="flex flex-none items-center">
+					@components.LanguageSwitch("lang")
+					@logOut("lang")
+				</div>
+			</header>
+			<main id="main">
+				if step > 0 {
+					@progress(step)
+				}
+				{ children... }
+			</main>
+		</div>
+	}
+}
+
+// progress shows how far the setup is.
+templ progress(step int) {
+	<div class="mt-2 mb-5 flex items-center gap-3">
+		<div class="flex flex-1 gap-1.5" aria-hidden="true">
+			for i := range setupSteps {
+				<span class={ "h-1.5 flex-1 rounded-full", templ.KV("bg-brand-600", i < step), templ.KV("bg-ink-300", i >= step) }></span>
+			}
+		</div>
+		<p class="text-[0.9375rem] font-semibold text-ink-600">{ sayf(ctx, "Step %d of %d", step, setupSteps) }</p>
+	</div>
+}
+
+// The steps of the setup (see internal/server/flow.go).
+const (
+	stepType = iota + 1
+	stepBusiness
+	stepService
+	stepTimes
+	stepOpen
+	setupSteps = stepOpen
+)
+
+// frame is a page that is a step of the setup the first time, and an
+// ordinary page later.
+templ frame(title string, n Nav, inSetup bool, step int) {
+	if inSetup {
+		@setup(title, step, "max-w-lg") {
+			{ children... }
+		}
+	} else {
+		@shell(title, n) {
+			{ children... }
+		}
+	}
+}
+
+// logOut is the only log out button; class says how it looks.
+templ logOut(class string) {
+	<form method="post" action="/logout">
+		<button type="submit" class={ class }>
+			{ children... }
+			{ say(ctx, "Log out") }
+		</button>
+	</form>
+}
+
+// nextCard is the one thing to do before customers can book.
+templ nextCard(n Next) {
+	<a href={ templ.SafeURL(n.URL) } class="mb-5 flex items-center gap-3 rounded-2xl bg-sun-400 px-4 py-4 text-ink-950 hover:bg-sun-300">
+		<span class="min-w-0 flex-1">
+			<span class="block text-lg leading-snug font-bold">{ n.Title }</span>
+			<span class="block">{ n.Text }</span>
+		</span>
+		@components.Icon("chevron-right", "size-6 flex-none")
+	</a>
+}
+
 // shell is every page of a business: a menu at the thumb on a phone, at the
 // side on a computer.
 templ shell(title string, n Nav) {
@@ -109,6 +188,11 @@ templ side(n Nav) {
 			@sideLink("/business", "briefcase", say(ctx, "Business details"), n.Current == "business")
 			@sideLink("/account", "user", say(ctx, "Account"), n.Current == "account")
 		</nav>
+		<div class="mt-auto pt-3">
+			@logOut("side-link w-full") {
+				@components.Icon("logout", "size-5 flex-none")
+			}
+		</div>
 	</div>
 }
 
@@ -157,26 +241,37 @@ templ Bell(unread int) {
 	</a>
 }
 
-// MorePage has everything that isn't needed every day.
+// MorePage has everything that isn't needed every day, by subject.
 templ MorePage(n Nav, email string) {
 	@shell(say(ctx, "More"), n) {
 		<h1 class="page-title">{ say(ctx, "More") }</h1>
-		<nav class="tiles mt-5" aria-label={ say(ctx, "More") }>
+		@moreGroup(say(ctx, "Your booking page")) {
 			@tile("/share", "share", "area-sport", say(ctx, "Share your page"), say(ctx, "Link, WhatsApp and poster"))
 			@tile(n.Path, "eye", "area-health", say(ctx, "View as customer"), say(ctx, "See what they see"))
+		}
+		@moreGroup(say(ctx, "Your business")) {
 			@tile("/people", "users", "area-learn", n.Words.People, say(ctx, "Names and open hours"))
 			@tile("/time-off", "moon", "area-care", say(ctx, "Time off"), say(ctx, "Holidays, breaks, repairs"))
 			@tile("/business", "briefcase", "area-event", say(ctx, "Business details"), say(ctx, "Name, phone number, limits"))
-			@tile("/account", "user", "area-work", say(ctx, "Account"), say(ctx, "Email and password"))
-		</nav>
-		<form method="post" action="/logout" class="mt-5">
-			<button type="submit" class="btn-secondary w-full">
-				@components.Icon("logout", "size-5")
-				{ say(ctx, "Log out") }
-			</button>
-		</form>
-		<p class="mt-3 text-center text-[0.9375rem] break-words text-ink-600">{ sayf(ctx, "Logged in as %s", email) }</p>
+		}
+		@moreGroup(say(ctx, "You")) {
+			@tile("/account", "user", "area-work", say(ctx, "Account"), email)
+			@logOut("tile font-bold") {
+				<span class="type-icon size-12 bg-ink-100 text-ink-700">
+					@components.Icon("logout", "size-6")
+				</span>
+			}
+		}
 	}
+}
+
+templ moreGroup(title string) {
+	<section class="mt-6" aria-label={ title }>
+		<h2 class="section-heading">{ title }</h2>
+		<div class="tiles mt-2.5">
+			{ children... }
+		</div>
+	</section>
 }
 
 // tile is a card with a picture, for choosing where to go.

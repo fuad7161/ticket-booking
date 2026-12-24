@@ -57,7 +57,7 @@ async function openShop(page, look, group) {
       await page.fill(`input[name="to-${d}"]`, "20:00");
     }
   }
-  await page.getByRole("button", { name: "Finish" }).click();
+  await page.getByRole("button", { name: "Continue" }).click();
   await page.waitForURL("**/share?new");
   await look("share");
   const link = await page.evaluate(() => document.body.innerText.match(/\/(test-shop-[a-z0-9-]+)/)[1]);

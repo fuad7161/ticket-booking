@@ -61,7 +61,7 @@ func (s *Server) loggedIn(next func(http.ResponseWriter, *http.Request, login)) 
 		token := s.sessionToken(r)
 		a, renewed, err := s.Auth.Account(r.Context(), token)
 		if errors.Is(err, auth.ErrNoSession) {
-			redirect(w, r, "/login")
+			redirect(w, r, loginURL(r))
 			return
 		}
 		if err != nil {
@@ -104,7 +104,7 @@ func (s *Server) guest(next http.HandlerFunc) http.HandlerFunc {
 		noStore(w)
 		if token := s.sessionToken(r); token != "" {
 			if _, _, err := s.Auth.Account(r.Context(), token); err == nil {
-				redirect(w, r, "/dashboard")
+				redirect(w, r, afterLogin(r.URL.Query().Get("next")))
 				return
 			}
 		}
@@ -158,14 +158,24 @@ func passwordProblem(err error) string {
 }
 
 func (s *Server) loginPage(w http.ResponseWriter, r *http.Request) {
-	s.render(w, r, http.StatusOK, owner.LoginPage(owner.LoginForm{}))
+	q := r.URL.Query()
+	f := owner.LoginForm{Next: q.Get("next")}
+	switch {
+	case q.Has("out"):
+		f.Done = lang(r).T("You're logged out.")
+	case q.Has("confirmed"):
+		f.Done = lang(r).T("Email confirmed. Log in to go on.")
+	case q.Has("reset"):
+		f.Done = lang(r).T("Password saved. Log in with your new one.")
+	}
+	s.render(w, r, http.StatusOK, owner.LoginPage(f))
 }
 
 func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	if !s.parseForm(w, r) {
 		return
 	}
-	f := owner.LoginForm{Email: strings.TrimSpace(r.PostForm.Get("email"))}
+	f := owner.LoginForm{Email: strings.TrimSpace(r.PostForm.Get("email")), Next: r.PostForm.Get("next")}
 	// By email too: the visitor's address can be faked.
 	ip, email := s.clientIP(r), strings.ToLower(f.Email)
 	if !s.loginByIP.take(ip) || !s.loginByEmail.take(email) {
@@ -186,7 +196,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	s.loginByIP.refund(ip)
 	s.loginByEmail.refund(email)
 	s.setSession(w, token)
-	redirect(w, r, "/dashboard")
+	redirect(w, r, afterLogin(f.Next))
 }
 
 func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
@@ -196,7 +206,7 @@ func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.setSession(w, "")
-	redirect(w, r, "/login")
+	redirect(w, r, "/login?out")
 }
 
 // ownerNav is empty before setup.
@@ -213,12 +223,14 @@ func (s *Server) ownerNav(r *http.Request, l login, current string) (owner.Nav, 
 }
 
 func (s *Server) accountPage(w http.ResponseWriter, r *http.Request, l login) {
-	f := owner.PasswordForm{}
+	f := owner.PasswordForm{OpenEmail: r.URL.Query().Has("email")}
 	switch q := r.URL.Query(); {
 	case q.Has("changed"):
 		f.Done = lang(r).T("Password changed. Other devices were logged out.")
 	case q.Has("sent"):
 		f.Done = lang(r).T("We sent a link to your new email address. Tap it to finish.")
+	case q.Has("confirmed"):
+		f.Done = lang(r).T("Your new email address is saved.")
 	}
 	s.showAccount(w, r, l, http.StatusOK, f)
 }
@@ -230,9 +242,6 @@ func (s *Server) showAccount(w http.ResponseWriter, r *http.Request, l login, st
 		return
 	}
 	f.Email, f.MailOn = l.Email, s.Auth.MailOn()
-	if l.ProviderID != nil {
-		f.Push = s.ownerPush()
-	}
 	s.render(w, r, status, owner.AccountPage(n, f))
 }
 

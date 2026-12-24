@@ -103,6 +103,7 @@ func New(d Deps) http.Handler {
 	mux.HandleFunc("POST /reset/{token}", s.newPassword)
 	mux.HandleFunc("GET /setup", s.loggedIn(s.setupPage))
 	mux.HandleFunc("POST /setup", s.loggedIn(s.setup))
+	mux.HandleFunc("GET /setup/waiting", s.loggedIn(s.waiting))
 	mux.HandleFunc("GET /dashboard", s.ownerOf(s.dashboard))
 	mux.HandleFunc("GET /dashboard/bell", s.ownerOf(s.bell))
 	mux.HandleFunc("GET /dashboard/news", s.ownerOf(s.newsPage))

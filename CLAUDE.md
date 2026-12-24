@@ -24,7 +24,7 @@ Toolchain: Go 1.25 (system). Dev tools are pinned in `tools/go.mod` and built in
 - `internal/auth`: accounts and sessions. `internal/business`: owner settings (services, hours, people); reserved link names live here. Business types: `types.go` here + their words in `web/components/owner/words.go`
 - `internal/notify`: web push, reminders, budgeted email. Jobs go in the caller's transaction, on a queue per `APP_ENV`. The in-site news itself is written by the engine
 - `internal/maintenance`: nightly check, clean-up and anonymizing. `internal/platform/alert`: errors to a webhook
-- `internal/server`: HTTP handlers + middleware (thin: parse → call domain → render). `day.go`: the owner's bookings; `account.go`: email links, push, legal
+- `internal/server`: HTTP handlers + middleware (thin: parse → call domain → render). `day.go`: the owner's bookings; `account.go`: email links, push, legal; `flow.go`: the setup steps and "what is next", ask it instead of deciding in a page
 - `internal/i18n`: English and Bangla. The English text is the key; the Bangla is in `bn.go` (scripts: `web/static/js/bn.js`). Dates, times and digits too
 - `internal/store`: sqlc output; queries in `internal/store/queries/*.sql`
 - `internal/platform/{config,clock,phone,db}`: plumbing; `db/dbtest` gives tests an isolated migrated schema
