@@ -6,7 +6,7 @@ package owner
 type Nav struct {
 	Business string // empty before setup
 	Words    Words  // what this type of business calls things
-	Current  string // "home", "services", "timeoff" or "account"
+	Current  string // "today", "week", "services", "timeoff", "account" or "home"
 }
 
 // LoginForm is used by both sign up and log in.
@@ -31,11 +31,29 @@ type SetupForm struct {
 	Errors                  map[string]string
 }
 
-// PasswordForm is "Change password".
+// PasswordForm is the account page.
 type PasswordForm struct {
-	Email  string
-	Done   bool
-	Errors map[string]string // "current", "password"
+	Email    string
+	Done     string            // what was just done; empty: nothing
+	Errors   map[string]string // "current", "password", "email", "email_password"
+	MailOn   bool              // the email address can be changed
+	NewEmail string            // as typed
+	Push     Push
+}
+
+// Push is what the browser needs to turn on notifications. An empty Key
+// means they are off for the whole site.
+type Push struct{ Key, URL string }
+
+// LinkPage is a page opened from an email, or about one.
+type LinkPage struct {
+	Title, Text string
+	Alert       string
+	Action      string // the form's address
+	Button      string
+	Email       string
+	Contact     string // who to ask when email is off
+	Errors      map[string]string
 }
 
 // Home is the dashboard.
@@ -46,6 +64,127 @@ type Home struct {
 	Path      string
 	Steps     []Step // setup checklist; empty when done
 	Conflicts []BookingLine
+	Confirm   string // the email that still has to be confirmed; empty: none
+	Sent      bool   // a new confirmation email is on its way
+	Day       Day
+	CodeError string
+	Code      string
+}
+
+// Day is one day of bookings.
+type Day struct {
+	Date      string // 2006-01-02
+	Title     string // "Today", "Tomorrow" or the weekday
+	Full      string // "Monday, 2 March 2026"
+	Prev      string // links
+	Next      string
+	IsToday   bool
+	CanCancel bool // something is left of the day
+	Groups    []Group
+	Summary   string // "5 bookings"
+}
+
+// Group is what happens at one time: one visit, or a session with everyone in it.
+type Group struct {
+	Time, Service, With string
+	People              string // "12 people"; empty for one-at-a-time services
+	CancelURL           string // cancel the whole session
+	Rows                []BookingRow
+}
+
+// BookingRow is one booking on the owner's pages.
+type BookingRow struct {
+	ID, URL                       string
+	Time, When                    string
+	Status, StatusKind            string
+	Name, Service, With, Quantity string
+	Phone, Tel, WhatsApp          string // empty once the customer's data is deleted
+	Remind, RemindSMS             string // links that open with the reminder written
+	Reminded                      string // "Reminded"; empty: not yet
+	CanAttend, CanMiss            bool
+	Note                          string // why it was cancelled
+}
+
+// Week is seven days, short.
+type Week struct {
+	Nav        Nav
+	Title      string
+	Prev, Next string
+	Days       []Day
+	Query      string
+	Results    []BookingRow
+}
+
+// BookingPage is one booking with everything that can be done with it.
+type BookingPage struct {
+	Nav                  Nav
+	Row                  BookingRow
+	Alert, Done          string
+	Code, Price, Made    string
+	Back                 string
+	CanMove, CanCancel   bool
+	CanMessage, CanForgo bool // CanForgo: the customer's data can be deleted
+	Blocked              bool
+	Tell                 string // WhatsApp link that tells the customer it is cancelled
+}
+
+// BookForm adds a booking, or moves one (Move set).
+type BookForm struct {
+	Nav                  Nav
+	Move                 *BookingRow
+	Services, People     []Option
+	Page                 string // address of this page
+	Back                 string
+	Date, DateText, Zone string
+	Times                []BookTime
+	Service, With        string
+	Key, Name, Phone     string
+	Time                 string
+	Quantity             string
+	MaxQuantity          int
+	Alert                string
+	Errors               map[string]string
+}
+
+// BookTime is one free time.
+type BookTime struct {
+	ID, Text, Spots string
+	On              bool
+}
+
+// CancelForm cancels a day or one session.
+type CancelForm struct {
+	Nav            Nav
+	Title, Text    string
+	Action, Button string
+	Back, Date     string
+	People         []Option // a day only; empty when there is only one
+	Rows           []BookingRow
+}
+
+// ContactList is a list of customers to reach.
+type ContactList struct {
+	Nav         Nav
+	Title, Text string
+	Back        string
+	Empty       string
+	Reminders   bool
+	Rows        []BookingRow
+}
+
+// News is one line of the bell's list.
+type News struct {
+	Text, Details, At, URL string
+	New                    bool
+}
+
+// NewsPage is the bell's list.
+type NewsPage struct {
+	Nav    Nav
+	List   []News
+	Newest string // mark as read up to this one
+	Unread bool
+	Push   Push
 }
 
 // Step is one line of the setup checklist.
@@ -222,6 +361,7 @@ type BusinessForm struct {
 	Nav         Nav
 	Types       []Option
 	Name, Phone string
+	Upcoming    string // most upcoming bookings per customer
 	Saved       bool
 	Errors      map[string]string
 }

@@ -5,6 +5,7 @@ type DocOptions struct {
 	Title       string
 	Description string
 	BodyClass   string
+	Manifest    string // makes the page installable
 	// HeadScripts run before first paint (keep them tiny).
 	HeadScripts []string
 	// Scripts are classic deferred scripts; Modules are ES modules. Both
@@ -33,6 +34,10 @@ templ Document(o DocOptions) {
 			}
 			<meta name="theme-color" content="#fafaf7"/>
 			<link rel="icon" href="/static/favicon.svg" type="image/svg+xml"/>
+			if o.Manifest != "" {
+				<link rel="manifest" href={ o.Manifest }/>
+				<link rel="apple-touch-icon" href="/static/icon-180.png"/>
+			}
 			<link rel="preload" href="/static/fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin/>
 			<link rel="stylesheet" href="/static/css/app.css"/>
 			for _, src := range o.HeadScripts {

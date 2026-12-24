@@ -1,6 +1,7 @@
 package config
 
 import (
+	"maps"
 	"strings"
 	"testing"
 	"time"
@@ -73,5 +74,34 @@ func TestLoadHostDefaults(t *testing.T) {
 				t.Fatalf("got addr %q base %q, want %q %q", cfg.Addr, cfg.BaseURL, tt.wantAddr, tt.wantBase)
 			}
 		})
+	}
+}
+
+func TestMailSettings(t *testing.T) {
+	prod := map[string]string{"APP_ENV": "prod", "DATABASE_URL": "x", "SESSION_SECRET": strings.Repeat("s", 32), "BASE_URL": "https://a.example"}
+	load := func(extra ...string) (Config, error) {
+		env := maps.Clone(prod)
+		for i := 0; i < len(extra); i += 2 {
+			env[extra[i]] = extra[i+1]
+		}
+		return LoadFrom(func(k string) string { return env[k] })
+	}
+	if c, err := load(); err != nil || c.Mail.Driver != MailOff || c.RetentionMonths != 24 {
+		t.Errorf("an existing deployment must start as it is: %+v %v", c.Mail, err)
+	}
+	if c, err := load("APP_ENV", "dev"); err != nil || c.Mail.Driver != MailConsole {
+		t.Errorf("dev: %+v %v", c.Mail, err)
+	}
+	smtp := []string{"MAIL_DRIVER", "smtp", "SMTP_USER", "u", "SMTP_PASS", "p", "EMAIL_FROM", "Site <no-reply@a.example>"}
+	if c, err := load(smtp...); err != nil || c.Mail.From.Address != "no-reply@a.example" || c.Mail.DailyLimit != 280 {
+		t.Errorf("smtp: %+v %v", c.Mail, err)
+	}
+	for _, bad := range [][]string{
+		{"MAIL_DRIVER", "console"}, {"MAIL_DRIVER", "smtp"}, {"MAIL_DRIVER", "x"}, append(smtp[:6:6], "EMAIL_FROM", "junk"),
+		{"VAPID_PUBLIC_KEY", "x"}, {"RETENTION_MONTHS", "1"}, {"ALERT_WEBHOOK_URL", "x"},
+	} {
+		if _, err := load(bad...); err == nil {
+			t.Errorf("%v was accepted", bad)
+		}
 	}
 }

@@ -77,7 +77,7 @@ const createProvider = `-- name: CreateProvider :one
 
 INSERT INTO providers (slug, name, timezone, currency, phone, business_type)
 VALUES ($1, $2, $3, $4, $5, coalesce(nullif($6::text, ''), 'other'))
-RETURNING id, slug, name, timezone, currency, phone, created_at, updated_at, archived_at, business_type
+RETURNING id, slug, name, timezone, currency, phone, created_at, updated_at, archived_at, business_type, max_upcoming
 `
 
 type CreateProviderParams struct {
@@ -114,6 +114,7 @@ func (q *Queries) CreateProvider(ctx context.Context, arg CreateProviderParams) 
 		&i.UpdatedAt,
 		&i.ArchivedAt,
 		&i.BusinessType,
+		&i.MaxUpcoming,
 	)
 	return i, err
 }
@@ -246,7 +247,7 @@ func (q *Queries) DeleteServiceHours(ctx context.Context, arg DeleteServiceHours
 }
 
 const getProvider = `-- name: GetProvider :one
-SELECT id, slug, name, timezone, currency, phone, created_at, updated_at, archived_at, business_type FROM providers WHERE id = $1
+SELECT id, slug, name, timezone, currency, phone, created_at, updated_at, archived_at, business_type, max_upcoming FROM providers WHERE id = $1
 `
 
 func (q *Queries) GetProvider(ctx context.Context, id int64) (Provider, error) {
@@ -263,12 +264,13 @@ func (q *Queries) GetProvider(ctx context.Context, id int64) (Provider, error) {
 		&i.UpdatedAt,
 		&i.ArchivedAt,
 		&i.BusinessType,
+		&i.MaxUpcoming,
 	)
 	return i, err
 }
 
 const getProviderBySlug = `-- name: GetProviderBySlug :one
-SELECT id, slug, name, timezone, currency, phone, created_at, updated_at, archived_at, business_type FROM providers WHERE slug = $1
+SELECT id, slug, name, timezone, currency, phone, created_at, updated_at, archived_at, business_type, max_upcoming FROM providers WHERE slug = $1
 `
 
 func (q *Queries) GetProviderBySlug(ctx context.Context, slug string) (Provider, error) {
@@ -285,6 +287,7 @@ func (q *Queries) GetProviderBySlug(ctx context.Context, slug string) (Provider,
 		&i.UpdatedAt,
 		&i.ArchivedAt,
 		&i.BusinessType,
+		&i.MaxUpcoming,
 	)
 	return i, err
 }
@@ -596,7 +599,7 @@ func (q *Queries) ListServices(ctx context.Context, providerID int64) ([]Service
 }
 
 const lockProvider = `-- name: LockProvider :one
-SELECT id, slug, name, timezone, currency, phone, created_at, updated_at, archived_at, business_type FROM providers WHERE id = $1 FOR NO KEY UPDATE
+SELECT id, slug, name, timezone, currency, phone, created_at, updated_at, archived_at, business_type, max_upcoming FROM providers WHERE id = $1 FOR NO KEY UPDATE
 `
 
 // One settings change at a time per business. NO KEY UPDATE, so bookings
@@ -615,6 +618,7 @@ func (q *Queries) LockProvider(ctx context.Context, id int64) (Provider, error) 
 		&i.UpdatedAt,
 		&i.ArchivedAt,
 		&i.BusinessType,
+		&i.MaxUpcoming,
 	)
 	return i, err
 }
@@ -768,9 +772,9 @@ func (q *Queries) UnlinkServiceResources(ctx context.Context, arg UnlinkServiceR
 
 const updateProvider = `-- name: UpdateProvider :one
 UPDATE providers
-SET name = $1, phone = $2, timezone = $3, currency = $4, business_type = $5, updated_at = now()
-WHERE id = $6
-RETURNING id, slug, name, timezone, currency, phone, created_at, updated_at, archived_at, business_type
+SET name = $1, phone = $2, timezone = $3, currency = $4, business_type = $5, max_upcoming = $6, updated_at = now()
+WHERE id = $7
+RETURNING id, slug, name, timezone, currency, phone, created_at, updated_at, archived_at, business_type, max_upcoming
 `
 
 type UpdateProviderParams struct {
@@ -779,6 +783,7 @@ type UpdateProviderParams struct {
 	Timezone     string
 	Currency     string
 	BusinessType string
+	MaxUpcoming  int32
 	ID           int64
 }
 
@@ -789,6 +794,7 @@ func (q *Queries) UpdateProvider(ctx context.Context, arg UpdateProviderParams) 
 		arg.Timezone,
 		arg.Currency,
 		arg.BusinessType,
+		arg.MaxUpcoming,
 		arg.ID,
 	)
 	var i Provider
@@ -803,6 +809,7 @@ func (q *Queries) UpdateProvider(ctx context.Context, arg UpdateProviderParams) 
 		&i.UpdatedAt,
 		&i.ArchivedAt,
 		&i.BusinessType,
+		&i.MaxUpcoming,
 	)
 	return i, err
 }

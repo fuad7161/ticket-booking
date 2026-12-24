@@ -386,6 +386,50 @@ func (q *Queries) InsertTimeOff(ctx context.Context, arg InsertTimeOffParams) (i
 	return id, err
 }
 
+const listBlocksIn = `-- name: ListBlocksIn :many
+SELECT lower(during)::timestamptz AS start_time, upper(during)::timestamptz AS end_time FROM busy_blocks
+WHERE provider_id = $1 AND resource_id = $2
+  AND during && tstzrange($3::timestamptz, $4::timestamptz, '[)')
+ORDER BY lower(during)
+`
+
+type ListBlocksInParams struct {
+	ProviderID int64
+	ResourceID int64
+	StartTime  time.Time
+	EndTime    time.Time
+}
+
+type ListBlocksInRow struct {
+	StartTime time.Time
+	EndTime   time.Time
+}
+
+func (q *Queries) ListBlocksIn(ctx context.Context, arg ListBlocksInParams) ([]ListBlocksInRow, error) {
+	rows, err := q.db.Query(ctx, listBlocksIn,
+		arg.ProviderID,
+		arg.ResourceID,
+		arg.StartTime,
+		arg.EndTime,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListBlocksInRow{}
+	for rows.Next() {
+		var i ListBlocksInRow
+		if err := rows.Scan(&i.StartTime, &i.EndTime); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listBookedRuleSlots = `-- name: ListBookedRuleSlots :many
 SELECT id, service_id, resource_id, start_time FROM slots
 WHERE provider_id = $1 AND origin = 'rule' AND booked_count > 0 AND start_time > $2
@@ -449,6 +493,46 @@ func (q *Queries) ListBookedSlotsIn(ctx context.Context, arg ListBookedSlotsInPa
 		arg.ResourceIds,
 		arg.StartTime,
 		arg.EndTime,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []int64{}
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listBookedSlotsStarting = `-- name: ListBookedSlotsStarting :many
+SELECT id FROM slots
+WHERE provider_id = $1 AND resource_id = ANY($2::bigint[]) AND booked_count > 0
+  AND start_time >= $3 AND start_time < $4
+ORDER BY id
+`
+
+type ListBookedSlotsStartingParams struct {
+	ProviderID  int64
+	ResourceIds []int64
+	FromTime    time.Time
+	ToTime      time.Time
+}
+
+// Slots with bookings that start in [from, to), for cancelling a day.
+func (q *Queries) ListBookedSlotsStarting(ctx context.Context, arg ListBookedSlotsStartingParams) ([]int64, error) {
+	rows, err := q.db.Query(ctx, listBookedSlotsStarting,
+		arg.ProviderID,
+		arg.ResourceIds,
+		arg.FromTime,
+		arg.ToTime,
 	)
 	if err != nil {
 		return nil, err

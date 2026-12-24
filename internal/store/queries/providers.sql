@@ -103,7 +103,7 @@ SELECT * FROM providers WHERE id = @id FOR NO KEY UPDATE;
 
 -- name: UpdateProvider :one
 UPDATE providers
-SET name = @name, phone = @phone, timezone = @timezone, currency = @currency, business_type = @business_type, updated_at = now()
+SET name = @name, phone = @phone, timezone = @timezone, currency = @currency, business_type = @business_type, max_upcoming = @max_upcoming, updated_at = now()
 WHERE id = @id
 RETURNING *;
 

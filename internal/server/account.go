@@ -1,0 +1,249 @@
+package server
+
+import (
+	"errors"
+	"net/http"
+	"strings"
+
+	"bookingapp/internal/auth"
+	"bookingapp/internal/booking"
+	"bookingapp/internal/notify"
+	"bookingapp/web/components/owner"
+	"bookingapp/web/components/public"
+)
+
+// Pages behind links in emails, web push, and the legal pages.
+
+const (
+	noEmailNow = "We couldn't send the email right now. Please try again later."
+	emailSoon  = "We sent you an email a few minutes ago. Check your spam folder, or try again in 10 minutes."
+)
+
+// secretPage keeps a page with a secret in its address out of caches,
+// search engines and other sites' logs.
+func secretPage(w http.ResponseWriter) {
+	noStore(w)
+	w.Header().Set("X-Robots-Tag", "noindex, nofollow")
+	w.Header().Set("Referrer-Policy", "same-origin")
+}
+
+// verifyPage: GET /verify/{token}
+func (s *Server) verifyPage(w http.ResponseWriter, r *http.Request) {
+	secretPage(w)
+	s.render(w, r, http.StatusOK, owner.ButtonPage(owner.LinkPage{
+		Title: "Confirm your email", Text: "One tap and you're done.", Action: "/verify/" + r.PathValue("token"), Button: "Confirm my email",
+	}))
+}
+
+func (s *Server) verify(w http.ResponseWriter, r *http.Request) {
+	secretPage(w)
+	err := s.Auth.Confirm(r.Context(), r.PathValue("token"))
+	p, status := owner.LinkPage{Title: "Thank you!", Text: "Your email is confirmed."}, http.StatusOK
+	switch {
+	case errors.Is(err, auth.ErrBadLink):
+		p.Title, p.Text, status = "This link doesn't work any more", "It may be used already, or too old. Log in to see if anything is left to do.", http.StatusUnprocessableEntity
+	case errors.Is(err, auth.ErrEmailTaken):
+		p.Title, p.Text, status = "That email is taken", "Another account uses this email address now, so yours stayed the same.", http.StatusUnprocessableEntity
+	case err != nil:
+		s.fail(w, r, err)
+		return
+	}
+	s.render(w, r, status, owner.ButtonPage(p))
+}
+
+// resendConfirmation: POST /account/confirm
+func (s *Server) resendConfirmation(w http.ResponseWriter, r *http.Request, l login) {
+	err := s.Auth.SendConfirmation(r.Context(), l.ID)
+	switch {
+	case errors.Is(err, auth.ErrMailSoon):
+		s.message(w, r, http.StatusTooManyRequests, "Check your email", emailSoon)
+	case errors.Is(err, auth.ErrMailBudget):
+		s.message(w, r, http.StatusServiceUnavailable, "Please try later", noEmailNow)
+	case err != nil && !errors.Is(err, auth.ErrMailOff):
+		s.fail(w, r, err)
+	default:
+		redirect(w, r, "/dashboard?sent")
+	}
+}
+
+func (s *Server) resetRequestPage(w http.ResponseWriter, r *http.Request) {
+	s.showResetRequest(w, r, http.StatusOK, owner.LinkPage{})
+}
+
+func (s *Server) showResetRequest(w http.ResponseWriter, r *http.Request, status int, p owner.LinkPage) {
+	noStore(w)
+	p.Contact = s.Config.ContactEmail
+	if s.Auth.MailOn() {
+		p.Action = "/reset"
+	}
+	s.render(w, r, status, owner.ResetRequestPage(p))
+}
+
+// requestReset: POST /reset. The answer is the same whether or not the
+// account exists.
+func (s *Server) requestReset(w http.ResponseWriter, r *http.Request) {
+	if !s.parseForm(w, r) {
+		return
+	}
+	p := owner.LinkPage{Email: strings.TrimSpace(r.PostForm.Get("email"))}
+	if r.PostForm.Get("website") != "" || !s.resetByIP.take(s.clientIP(r)) {
+		p.Alert = tooManyTries
+		s.showResetRequest(w, r, http.StatusTooManyRequests, p)
+		return
+	}
+	err := s.Auth.RequestReset(r.Context(), p.Email)
+	switch {
+	case errors.Is(err, auth.ErrInvalidEmail):
+		p.Errors = map[string]string{"email": "Enter your email address, like name@example.com."}
+		s.showResetRequest(w, r, http.StatusUnprocessableEntity, p)
+	case errors.Is(err, auth.ErrMailBudget), errors.Is(err, auth.ErrMailOff):
+		p.Alert = noEmailNow
+		s.showResetRequest(w, r, http.StatusServiceUnavailable, p)
+	case err != nil:
+		s.fail(w, r, err)
+	default:
+		noStore(w)
+		s.message(w, r, http.StatusOK, "Check your email",
+			"If "+p.Email+" has an account, a link to choose a new password is on its way. It works for 1 hour. Check your spam folder too.")
+	}
+}
+
+const resetLinkOld = "This link was used already, or it is more than an hour old. Ask for a new one on the log in page."
+
+// newPasswordPage: GET /reset/{token}
+func (s *Server) newPasswordPage(w http.ResponseWriter, r *http.Request) {
+	secretPage(w)
+	err := s.Auth.CheckReset(r.Context(), r.PathValue("token"))
+	switch {
+	case errors.Is(err, auth.ErrBadLink):
+		s.message(w, r, http.StatusUnprocessableEntity, "This link doesn't work any more", resetLinkOld)
+	case err != nil:
+		s.fail(w, r, err)
+	default:
+		s.render(w, r, http.StatusOK, owner.NewPasswordPage(owner.LinkPage{Action: r.URL.Path}))
+	}
+}
+
+func (s *Server) newPassword(w http.ResponseWriter, r *http.Request) {
+	secretPage(w)
+	if !s.parseForm(w, r) {
+		return
+	}
+	if !s.resetByIP.take(s.clientIP(r)) {
+		s.message(w, r, http.StatusTooManyRequests, "Please wait", tooManyTries)
+		return
+	}
+	err := s.Auth.Reset(r.Context(), r.PathValue("token"), r.PostForm.Get("password"))
+	switch {
+	case errors.Is(err, auth.ErrBadLink):
+		s.message(w, r, http.StatusUnprocessableEntity, "This link doesn't work any more", resetLinkOld)
+	case err != nil && passwordProblem(err) != "":
+		s.render(w, r, http.StatusUnprocessableEntity, owner.NewPasswordPage(owner.LinkPage{Action: r.URL.Path, Errors: map[string]string{"password": passwordProblem(err)}}))
+	case err != nil:
+		s.fail(w, r, err)
+	default:
+		s.setSession(w, "")
+		s.render(w, r, http.StatusOK, owner.ButtonPage(owner.LinkPage{Title: "Password saved", Text: "Log in with your new password."}))
+	}
+}
+
+// changeEmail: POST /account/email
+func (s *Server) changeEmail(w http.ResponseWriter, r *http.Request, l login) {
+	if !s.parseForm(w, r) {
+		return
+	}
+	f := owner.PasswordForm{NewEmail: strings.TrimSpace(r.PostForm.Get("email")), Errors: map[string]string{}}
+	if !s.loginByEmail.take(l.Email) {
+		f.Errors["email_password"] = tooManyTries
+		s.showAccount(w, r, l, http.StatusTooManyRequests, f)
+		return
+	}
+	err := s.Auth.ChangeEmail(r.Context(), l.ID, r.PostForm.Get("email_password"), f.NewEmail)
+	if !errors.Is(err, auth.ErrBadLogin) {
+		s.loginByEmail.refund(l.Email)
+	}
+	switch {
+	case err == nil:
+		redirect(w, r, "/account?sent")
+		return
+	case errors.Is(err, auth.ErrBadLogin):
+		f.Errors["email_password"] = "That isn't your current password."
+	case errors.Is(err, auth.ErrInvalidEmail):
+		f.Errors["email"] = "Enter an email address, like name@example.com."
+	case errors.Is(err, auth.ErrEmailTaken):
+		f.Errors["email"] = "This email already has an account."
+	case errors.Is(err, auth.ErrMailSoon):
+		f.Errors["email"] = emailSoon
+	case errors.Is(err, auth.ErrMailBudget), errors.Is(err, auth.ErrMailOff):
+		f.Errors["email"] = noEmailNow
+	default:
+		s.fail(w, r, err)
+		return
+	}
+	s.showAccount(w, r, l, http.StatusUnprocessableEntity, f)
+}
+
+// ---------- Web push ----------
+
+func (s *Server) ownerPush() owner.Push {
+	if s.Push == nil {
+		return owner.Push{}
+	}
+	return owner.Push{Key: s.Config.VAPIDPublicKey, URL: "/account/push"}
+}
+
+func (s *Server) ownerFollows(w http.ResponseWriter, r *http.Request, o owned) {
+	s.follow(w, r, o.ID, nil)
+}
+
+// customerFollows: POST /b/{token}/push
+func (s *Server) customerFollows(w http.ResponseWriter, r *http.Request) {
+	if m, ok := s.findManaged(w, r); ok {
+		s.follow(w, r, m.ProviderID, &m.Booking)
+	}
+}
+
+// follow turns notifications on, or off with stop=1, for one browser.
+func (s *Server) follow(w http.ResponseWriter, r *http.Request, providerID int64, b *booking.Booking) {
+	if !s.parseForm(w, r) {
+		return
+	}
+	if s.Push == nil {
+		s.notFound(w, r)
+		return
+	}
+	if !s.pushByIP.take(s.clientIP(r)) {
+		http.Error(w, tooManyTries, http.StatusTooManyRequests)
+		return
+	}
+	get := r.PostForm.Get
+	var err error
+	if get("stop") == "1" {
+		var id *int64
+		if b != nil {
+			id = &b.ID
+		}
+		err = s.Push.Unfollow(r.Context(), providerID, id, get("endpoint"))
+	} else {
+		err = s.Push.Follow(r.Context(), providerID, b, get("endpoint"), get("p256dh"), get("auth"))
+	}
+	switch {
+	case errors.Is(err, notify.ErrBadSubscription):
+		http.Error(w, "This browser can't get notifications from us.", http.StatusUnprocessableEntity)
+	case err != nil:
+		Logger(r.Context()).Error("push subscription failed", "error", err)
+		http.Error(w, "Something went wrong on our side. Please try again.", http.StatusInternalServerError)
+	default:
+		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
+// ---------- Legal ----------
+
+func (s *Server) privacyPage(w http.ResponseWriter, r *http.Request) {
+	s.render(w, r, http.StatusOK, public.PrivacyPage(s.Config.ContactEmail, s.Config.RetentionMonths))
+}
+
+func (s *Server) termsPage(w http.ResponseWriter, r *http.Request) {
+	s.render(w, r, http.StatusOK, public.TermsPage(s.Config.ContactEmail))
+}

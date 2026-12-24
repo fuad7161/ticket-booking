@@ -12,6 +12,7 @@ import (
 	"bookingapp/internal/auth"
 	"bookingapp/internal/booking"
 	businesses "bookingapp/internal/business"
+	"bookingapp/internal/notify"
 	"bookingapp/internal/platform/clock"
 	"bookingapp/internal/platform/config"
 	"bookingapp/internal/store"
@@ -33,6 +34,7 @@ type Deps struct {
 	Bookings *booking.Engine
 	Auth     *auth.Service
 	Business *businesses.Service
+	Push     *notify.Subscriptions // nil: web push is off
 }
 
 // Server is the HTTP application.
@@ -42,6 +44,11 @@ type Server struct {
 	findByPhone, findByIP *limiter
 	// Failed logins, and all sign-ups.
 	loginByEmail, loginByIP, signupByIP *limiter
+	// All tries. Phones of one mobile network often share one address, so the
+	// limits per address are wide; the ones per phone number are not.
+	bookByPhone, bookByIP, changeByIP, pushByIP, resetByIP *limiter
+	// Secret links that don't exist.
+	badLinkByIP *limiter
 }
 
 // New builds the HTTP handler with all routes and middleware.
@@ -53,6 +60,12 @@ func New(d Deps) http.Handler {
 		loginByEmail: newLimiter(d.Clock, 10, 15*time.Minute),
 		loginByIP:    newLimiter(d.Clock, 30, 15*time.Minute),
 		signupByIP:   newLimiter(d.Clock, 20, 15*time.Minute),
+		bookByPhone:  newLimiter(d.Clock, 10, 15*time.Minute),
+		bookByIP:     newLimiter(d.Clock, 60, 15*time.Minute),
+		changeByIP:   newLimiter(d.Clock, 60, 15*time.Minute),
+		pushByIP:     newLimiter(d.Clock, 120, 15*time.Minute),
+		resetByIP:    newLimiter(d.Clock, 10, 15*time.Minute),
+		badLinkByIP:  newLimiter(d.Clock, 30, 15*time.Minute),
 	}
 
 	mux := http.NewServeMux()
@@ -63,7 +76,11 @@ func New(d Deps) http.Handler {
 
 	mux.Handle("GET /static/", staticHandler(web.Static, d.Config.IsProd()))
 
+	mux.HandleFunc("GET /sw.js", s.serviceWorker)
+
 	mux.HandleFunc("GET /{$}", s.home)
+	mux.HandleFunc("GET /privacy", s.privacyPage)
+	mux.HandleFunc("GET /terms", s.termsPage)
 
 	// The owner's side. internal/business reserves these first path parts, so
 	// no business can take one as its link.
@@ -74,9 +91,36 @@ func New(d Deps) http.Handler {
 	mux.HandleFunc("POST /logout", s.logout)
 	mux.HandleFunc("GET /account", s.loggedIn(s.accountPage))
 	mux.HandleFunc("POST /account/password", s.loggedIn(s.changePassword))
+	mux.HandleFunc("POST /account/email", s.loggedIn(s.changeEmail))
+	mux.HandleFunc("POST /account/confirm", s.loggedIn(s.resendConfirmation))
+	mux.HandleFunc("POST /account/push", s.ownerOf(s.ownerFollows))
+	mux.HandleFunc("GET /verify/{token}", s.verifyPage)
+	mux.HandleFunc("POST /verify/{token}", s.verify)
+	mux.HandleFunc("GET /reset", s.resetRequestPage)
+	mux.HandleFunc("POST /reset", s.requestReset)
+	mux.HandleFunc("GET /reset/{token}", s.newPasswordPage)
+	mux.HandleFunc("POST /reset/{token}", s.newPassword)
 	mux.HandleFunc("GET /setup", s.loggedIn(s.setupPage))
 	mux.HandleFunc("POST /setup", s.loggedIn(s.setup))
 	mux.HandleFunc("GET /dashboard", s.ownerOf(s.dashboard))
+	mux.HandleFunc("GET /dashboard/bell", s.ownerOf(s.bell))
+	mux.HandleFunc("GET /dashboard/news", s.ownerOf(s.newsPage))
+	mux.HandleFunc("POST /dashboard/news", s.ownerOf(s.readNews))
+	mux.HandleFunc("GET /bookings", s.ownerOf(s.weekPage))
+	mux.HandleFunc("GET /bookings/new", s.ownerOf(s.addBookingPage))
+	mux.HandleFunc("POST /bookings/new", s.ownerOf(s.addBooking))
+	mux.HandleFunc("GET /bookings/export.csv", s.ownerOf(s.exportBookings))
+	mux.HandleFunc("GET /bookings/reminders", s.ownerOf(s.remindersPage))
+	mux.HandleFunc("GET /bookings/calls", s.ownerOf(s.callsPage))
+	mux.HandleFunc("POST /bookings/check-in", s.ownerOf(s.checkIn))
+	mux.HandleFunc("GET /bookings/cancel-day", s.ownerOf(s.cancelDayPage))
+	mux.HandleFunc("POST /bookings/cancel-day", s.ownerOf(s.cancelDay))
+	mux.HandleFunc("GET /bookings/session/{slot}/cancel", s.ownerOf(s.cancelSessionPage))
+	mux.HandleFunc("POST /bookings/session/{slot}/cancel", s.ownerOf(s.cancelSession))
+	mux.HandleFunc("GET /bookings/{booking}", s.ownerOf(s.bookingPage))
+	mux.HandleFunc("GET /bookings/{booking}/move", s.ownerOf(s.moveBookingPage))
+	mux.HandleFunc("POST /bookings/{booking}/move", s.ownerOf(s.moveBooking))
+	mux.HandleFunc("POST /bookings/{booking}/{action}", s.ownerOf(s.bookingAction))
 	mux.HandleFunc("GET /share", s.ownerOf(s.sharePage))
 	mux.HandleFunc("GET /share/poster", s.ownerOf(s.posterPage))
 	mux.HandleFunc("GET /business", s.ownerOf(s.businessDetails))
@@ -106,6 +150,7 @@ func New(d Deps) http.Handler {
 	mux.HandleFunc("POST /b/{token}/cancel", s.cancel)
 	mux.HandleFunc("GET /b/{token}/move", s.movePage)
 	mux.HandleFunc("POST /b/{token}/move", s.move)
+	mux.HandleFunc("POST /b/{token}/push", s.customerFollows)
 
 	// Business pages. A separate mux, because ServeMux refuses /{slug}/find
 	// next to /static/ (neither is more specific). Fixed paths above win.

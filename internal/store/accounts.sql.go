@@ -10,20 +10,69 @@ import (
 	"time"
 )
 
+const confirmAccount = `-- name: ConfirmAccount :exec
+UPDATE accounts SET confirmed_at = coalesce(confirmed_at, $1::timestamptz), updated_at = now() WHERE id = $2
+`
+
+type ConfirmAccountParams struct {
+	At time.Time
+	ID int64
+}
+
+func (q *Queries) ConfirmAccount(ctx context.Context, arg ConfirmAccountParams) error {
+	_, err := q.db.Exec(ctx, confirmAccount, arg.At, arg.ID)
+	return err
+}
+
+const countEmails = `-- name: CountEmails :one
+SELECT count(*) FILTER (WHERE created_at > $1::timestamptz) AS today, count(*) AS month
+FROM email_log WHERE status IN ('sending', 'sent') AND created_at > $2::timestamptz
+`
+
+type CountEmailsParams struct {
+	DayStart   time.Time
+	MonthStart time.Time
+}
+
+type CountEmailsRow struct {
+	Today int64
+	Month int64
+}
+
+// Emails that used the quota. One being sent now counts too.
+func (q *Queries) CountEmails(ctx context.Context, arg CountEmailsParams) (CountEmailsRow, error) {
+	row := q.db.QueryRow(ctx, countEmails, arg.DayStart, arg.MonthStart)
+	var i CountEmailsRow
+	err := row.Scan(&i.Today, &i.Month)
+	return i, err
+}
+
+const countSkippedEmails = `-- name: CountSkippedEmails :one
+SELECT count(*) FROM email_log WHERE status = 'skipped_budget' AND created_at > $1
+`
+
+func (q *Queries) CountSkippedEmails(ctx context.Context, since time.Time) (int64, error) {
+	row := q.db.QueryRow(ctx, countSkippedEmails, since)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const createAccount = `-- name: CreateAccount :one
 
-INSERT INTO accounts (email, password_hash) VALUES ($1, $2) RETURNING id, email, password_hash, provider_id, created_at, updated_at
+INSERT INTO accounts (email, password_hash, confirmed_at) VALUES ($1, $2, $3) RETURNING id, email, password_hash, provider_id, created_at, updated_at, confirmed_at, disabled_at
 `
 
 type CreateAccountParams struct {
 	Email        string
 	PasswordHash string
+	ConfirmedAt  *time.Time
 }
 
 // Business owners' accounts and sessions. Used only by internal/auth (and
 // internal/business to attach the business).
 func (q *Queries) CreateAccount(ctx context.Context, arg CreateAccountParams) (Account, error) {
-	row := q.db.QueryRow(ctx, createAccount, arg.Email, arg.PasswordHash)
+	row := q.db.QueryRow(ctx, createAccount, arg.Email, arg.PasswordHash, arg.ConfirmedAt)
 	var i Account
 	err := row.Scan(
 		&i.ID,
@@ -32,8 +81,36 @@ func (q *Queries) CreateAccount(ctx context.Context, arg CreateAccountParams) (A
 		&i.ProviderID,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ConfirmedAt,
+		&i.DisabledAt,
 	)
 	return i, err
+}
+
+const createAccountToken = `-- name: CreateAccountToken :exec
+INSERT INTO account_tokens (token_hash, account_id, kind, email, expires_at, created_at)
+VALUES ($1, $2, $3, $4, $5, $6)
+`
+
+type CreateAccountTokenParams struct {
+	TokenHash []byte
+	AccountID int64
+	Kind      string
+	Email     string
+	ExpiresAt time.Time
+	CreatedAt time.Time
+}
+
+func (q *Queries) CreateAccountToken(ctx context.Context, arg CreateAccountTokenParams) error {
+	_, err := q.db.Exec(ctx, createAccountToken,
+		arg.TokenHash,
+		arg.AccountID,
+		arg.Kind,
+		arg.Email,
+		arg.ExpiresAt,
+		arg.CreatedAt,
+	)
+	return err
 }
 
 const createSession = `-- name: CreateSession :exec
@@ -57,6 +134,24 @@ DELETE FROM sessions WHERE expires_at <= $1
 
 func (q *Queries) DeleteExpiredSessions(ctx context.Context, now time.Time) error {
 	_, err := q.db.Exec(ctx, deleteExpiredSessions, now)
+	return err
+}
+
+const deleteOldAccountTokens = `-- name: DeleteOldAccountTokens :exec
+DELETE FROM account_tokens WHERE created_at < $1 AND expires_at < $1
+`
+
+func (q *Queries) DeleteOldAccountTokens(ctx context.Context, before time.Time) error {
+	_, err := q.db.Exec(ctx, deleteOldAccountTokens, before)
+	return err
+}
+
+const deleteOldEmailLog = `-- name: DeleteOldEmailLog :exec
+DELETE FROM email_log WHERE created_at < $1
+`
+
+func (q *Queries) DeleteOldEmailLog(ctx context.Context, before time.Time) error {
+	_, err := q.db.Exec(ctx, deleteOldEmailLog, before)
 	return err
 }
 
@@ -100,7 +195,7 @@ func (q *Queries) ExtendSession(ctx context.Context, arg ExtendSessionParams) er
 }
 
 const getAccount = `-- name: GetAccount :one
-SELECT id, email, password_hash, provider_id, created_at, updated_at FROM accounts WHERE id = $1
+SELECT id, email, password_hash, provider_id, created_at, updated_at, confirmed_at, disabled_at FROM accounts WHERE id = $1
 `
 
 func (q *Queries) GetAccount(ctx context.Context, id int64) (Account, error) {
@@ -113,12 +208,14 @@ func (q *Queries) GetAccount(ctx context.Context, id int64) (Account, error) {
 		&i.ProviderID,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ConfirmedAt,
+		&i.DisabledAt,
 	)
 	return i, err
 }
 
 const getAccountByEmail = `-- name: GetAccountByEmail :one
-SELECT id, email, password_hash, provider_id, created_at, updated_at FROM accounts WHERE email = $1
+SELECT id, email, password_hash, provider_id, created_at, updated_at, confirmed_at, disabled_at FROM accounts WHERE email = $1
 `
 
 func (q *Queries) GetAccountByEmail(ctx context.Context, email string) (Account, error) {
@@ -131,12 +228,59 @@ func (q *Queries) GetAccountByEmail(ctx context.Context, email string) (Account,
 		&i.ProviderID,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ConfirmedAt,
+		&i.DisabledAt,
+	)
+	return i, err
+}
+
+const getAccountByProvider = `-- name: GetAccountByProvider :one
+SELECT id, email, password_hash, provider_id, created_at, updated_at, confirmed_at, disabled_at FROM accounts WHERE provider_id = $1::bigint
+`
+
+func (q *Queries) GetAccountByProvider(ctx context.Context, providerID int64) (Account, error) {
+	row := q.db.QueryRow(ctx, getAccountByProvider, providerID)
+	var i Account
+	err := row.Scan(
+		&i.ID,
+		&i.Email,
+		&i.PasswordHash,
+		&i.ProviderID,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.ConfirmedAt,
+		&i.DisabledAt,
+	)
+	return i, err
+}
+
+const getAccountToken = `-- name: GetAccountToken :one
+SELECT token_hash, account_id, kind, email, expires_at, used_at, created_at FROM account_tokens WHERE token_hash = $1 AND kind = $2 AND used_at IS NULL AND expires_at > $3
+`
+
+type GetAccountTokenParams struct {
+	TokenHash []byte
+	Kind      string
+	Now       time.Time
+}
+
+func (q *Queries) GetAccountToken(ctx context.Context, arg GetAccountTokenParams) (AccountToken, error) {
+	row := q.db.QueryRow(ctx, getAccountToken, arg.TokenHash, arg.Kind, arg.Now)
+	var i AccountToken
+	err := row.Scan(
+		&i.TokenHash,
+		&i.AccountID,
+		&i.Kind,
+		&i.Email,
+		&i.ExpiresAt,
+		&i.UsedAt,
+		&i.CreatedAt,
 	)
 	return i, err
 }
 
 const getSessionAccount = `-- name: GetSessionAccount :one
-SELECT accounts.id, accounts.email, accounts.password_hash, accounts.provider_id, accounts.created_at, accounts.updated_at, sessions.expires_at
+SELECT accounts.id, accounts.email, accounts.password_hash, accounts.provider_id, accounts.created_at, accounts.updated_at, accounts.confirmed_at, accounts.disabled_at, sessions.expires_at
 FROM sessions JOIN accounts ON accounts.id = sessions.account_id
 WHERE sessions.token_hash = $1 AND sessions.expires_at > $2
 `
@@ -161,13 +305,115 @@ func (q *Queries) GetSessionAccount(ctx context.Context, arg GetSessionAccountPa
 		&i.Account.ProviderID,
 		&i.Account.CreatedAt,
 		&i.Account.UpdatedAt,
+		&i.Account.ConfirmedAt,
+		&i.Account.DisabledAt,
 		&i.ExpiresAt,
 	)
 	return i, err
 }
 
+const insertEmailLog = `-- name: InsertEmailLog :one
+INSERT INTO email_log (to_hash, kind, priority, status, created_at) VALUES ($1, $2, $3, $4, $5) RETURNING id
+`
+
+type InsertEmailLogParams struct {
+	ToHash    []byte
+	Kind      string
+	Priority  int16
+	Status    string
+	CreatedAt time.Time
+}
+
+func (q *Queries) InsertEmailLog(ctx context.Context, arg InsertEmailLogParams) (int64, error) {
+	row := q.db.QueryRow(ctx, insertEmailLog,
+		arg.ToHash,
+		arg.Kind,
+		arg.Priority,
+		arg.Status,
+		arg.CreatedAt,
+	)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
+}
+
+const listAccountTokenTimes = `-- name: ListAccountTokenTimes :many
+SELECT created_at FROM account_tokens WHERE account_id = $1 AND kind = $2 AND created_at > $3 ORDER BY created_at DESC
+`
+
+type ListAccountTokenTimesParams struct {
+	AccountID int64
+	Kind      string
+	Since     time.Time
+}
+
+func (q *Queries) ListAccountTokenTimes(ctx context.Context, arg ListAccountTokenTimesParams) ([]time.Time, error) {
+	rows, err := q.db.Query(ctx, listAccountTokenTimes, arg.AccountID, arg.Kind, arg.Since)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []time.Time{}
+	for rows.Next() {
+		var created_at time.Time
+		if err := rows.Scan(&created_at); err != nil {
+			return nil, err
+		}
+		items = append(items, created_at)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listAccountsForAdmin = `-- name: ListAccountsForAdmin :many
+SELECT a.email, a.created_at, a.confirmed_at, a.disabled_at, coalesce(p.name, '')::text AS business, coalesce(p.slug, '')::text AS slug,
+       (SELECT count(*) FROM bookings b WHERE b.provider_id = p.id) AS bookings
+FROM accounts a LEFT JOIN providers p ON p.id = a.provider_id ORDER BY a.id
+`
+
+type ListAccountsForAdminRow struct {
+	Email       string
+	CreatedAt   time.Time
+	ConfirmedAt *time.Time
+	DisabledAt  *time.Time
+	Business    string
+	Slug        string
+	Bookings    int64
+}
+
+// For the operator's command line.
+func (q *Queries) ListAccountsForAdmin(ctx context.Context) ([]ListAccountsForAdminRow, error) {
+	rows, err := q.db.Query(ctx, listAccountsForAdmin)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListAccountsForAdminRow{}
+	for rows.Next() {
+		var i ListAccountsForAdminRow
+		if err := rows.Scan(
+			&i.Email,
+			&i.CreatedAt,
+			&i.ConfirmedAt,
+			&i.DisabledAt,
+			&i.Business,
+			&i.Slug,
+			&i.Bookings,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockAccount = `-- name: LockAccount :one
-SELECT id, email, password_hash, provider_id, created_at, updated_at FROM accounts WHERE id = $1 FOR UPDATE
+SELECT id, email, password_hash, provider_id, created_at, updated_at, confirmed_at, disabled_at FROM accounts WHERE id = $1 FOR UPDATE
 `
 
 func (q *Queries) LockAccount(ctx context.Context, id int64) (Account, error) {
@@ -180,8 +426,33 @@ func (q *Queries) LockAccount(ctx context.Context, id int64) (Account, error) {
 		&i.ProviderID,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ConfirmedAt,
+		&i.DisabledAt,
 	)
 	return i, err
+}
+
+const lockEmailBudget = `-- name: LockEmailBudget :exec
+SELECT pg_advisory_xact_lock(727002)
+`
+
+func (q *Queries) LockEmailBudget(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, lockEmailBudget)
+	return err
+}
+
+const setAccountDisabled = `-- name: SetAccountDisabled :exec
+UPDATE accounts SET disabled_at = $1::timestamptz, updated_at = now() WHERE id = $2
+`
+
+type SetAccountDisabledParams struct {
+	DisabledAt *time.Time
+	ID         int64
+}
+
+func (q *Queries) SetAccountDisabled(ctx context.Context, arg SetAccountDisabledParams) error {
+	_, err := q.db.Exec(ctx, setAccountDisabled, arg.DisabledAt, arg.ID)
+	return err
 }
 
 const setAccountEmail = `-- name: SetAccountEmail :exec
@@ -223,5 +494,49 @@ type SetAccountProviderParams struct {
 
 func (q *Queries) SetAccountProvider(ctx context.Context, arg SetAccountProviderParams) error {
 	_, err := q.db.Exec(ctx, setAccountProvider, arg.ProviderID, arg.ID)
+	return err
+}
+
+const setEmailStatus = `-- name: SetEmailStatus :exec
+UPDATE email_log SET status = $1 WHERE id = $2
+`
+
+type SetEmailStatusParams struct {
+	Status string
+	ID     int64
+}
+
+func (q *Queries) SetEmailStatus(ctx context.Context, arg SetEmailStatusParams) error {
+	_, err := q.db.Exec(ctx, setEmailStatus, arg.Status, arg.ID)
+	return err
+}
+
+const setProviderArchived = `-- name: SetProviderArchived :exec
+UPDATE providers SET archived_at = $1::timestamptz, updated_at = now() WHERE id = $2
+`
+
+type SetProviderArchivedParams struct {
+	ArchivedAt *time.Time
+	ID         int64
+}
+
+func (q *Queries) SetProviderArchived(ctx context.Context, arg SetProviderArchivedParams) error {
+	_, err := q.db.Exec(ctx, setProviderArchived, arg.ArchivedAt, arg.ID)
+	return err
+}
+
+const useAccountTokens = `-- name: UseAccountTokens :exec
+UPDATE account_tokens SET used_at = $1::timestamptz WHERE account_id = $2 AND kind = $3 AND used_at IS NULL
+`
+
+type UseAccountTokensParams struct {
+	Now       time.Time
+	AccountID int64
+	Kind      string
+}
+
+// A used link, and every older link of its kind, stops working.
+func (q *Queries) UseAccountTokens(ctx context.Context, arg UseAccountTokensParams) error {
+	_, err := q.db.Exec(ctx, useAccountTokens, arg.Now, arg.AccountID, arg.Kind)
 	return err
 }

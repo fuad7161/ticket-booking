@@ -1,0 +1,486 @@
+package owner
+
+import "strconv"
+
+templ dayHeader(d Day) {
+	<div class="flex items-center justify-between gap-3">
+		<div class="min-w-0">
+			<h1 class="page-title">{ d.Title }</h1>
+			<p class="mt-1 text-ink-600">{ d.Full }</p>
+		</div>
+		<div class="flex flex-none gap-2">
+			<a href={ templ.SafeURL(d.Prev) } class="day-step" aria-label="Day before">‹</a>
+			<a href={ templ.SafeURL(d.Next) } class="day-step" aria-label="Next day">›</a>
+		</div>
+	</div>
+	if !d.IsToday {
+		<p class="mt-1"><a href="/dashboard" class="text-link inline-flex min-h-11 items-center text-sm">Go to today</a></p>
+	}
+}
+
+templ dayGroups(d Day) {
+	<section class="mt-6" aria-label="Bookings">
+		if len(d.Groups) == 0 {
+			<p class="card text-ink-600">No bookings yet.</p>
+		} else {
+			<p class="text-sm text-ink-600">{ d.Summary }</p>
+			for _, g := range d.Groups {
+				if g.People != "" {
+					<div class="mt-5 flex items-end justify-between gap-3">
+						<div class="min-w-0">
+							<h2 class="section-heading break-words">{ g.Time } { g.Service }</h2>
+							<p class="text-sm text-ink-600">
+								{ g.People }
+								if g.With != "" {
+									· { g.With }
+								}
+							</p>
+						</div>
+						if g.CancelURL != "" {
+							<a href={ templ.SafeURL(g.CancelURL) } class="text-link inline-flex min-h-11 flex-none items-center text-sm">Cancel all</a>
+						}
+					</div>
+				}
+				<ul class="mt-3 grid gap-3">
+					for _, b := range g.Rows {
+						@bookingRow(b, d.Date)
+					}
+				</ul>
+			}
+		}
+	</section>
+}
+
+templ pill(b BookingRow) {
+	<span class={ "status-pill flex-none", templ.KV("status-done", b.StatusKind == "confirmed" || b.StatusKind == "attended"), templ.KV("status-off", b.StatusKind == "cancelled"), templ.KV("status-booked", b.StatusKind == "no_show") }>{ b.Status }</span>
+}
+
+templ rowDetails(b BookingRow) {
+	<p class="mt-0.5 text-sm break-words text-ink-600">
+		{ b.Service }
+		if b.With != "" {
+			· { b.With }
+		}
+		if b.Quantity != "" {
+			· { b.Quantity }
+		}
+		if b.Phone != "" {
+			· <span class="whitespace-nowrap">{ b.Phone }</span>
+		}
+	</p>
+}
+
+// bookingRow is a booking on a day. day is where its buttons lead back to.
+templ bookingRow(b BookingRow, day string) {
+	<li id={ "b-" + b.ID } class={ "card", templ.KV("is-past", b.StatusKind == "cancelled") }>
+		<div class="flex items-start justify-between gap-3">
+			<p class="min-w-0 font-semibold break-words text-ink-950">
+				{ b.Time }
+				<a href={ templ.SafeURL(b.URL) } class="row-link">{ b.Name }</a>
+			</p>
+			@pill(b)
+		</div>
+		@rowDetails(b)
+		@attendance(b, day)
+		if b.StatusKind == "confirmed" {
+			@contactButtons(b)
+		}
+	</li>
+}
+
+// attendance has the buttons that are possible now.
+templ attendance(b BookingRow, day string) {
+	if b.CanAttend || b.CanMiss {
+		<div class="mt-3 grid grid-cols-2 gap-2">
+			if b.CanAttend {
+				@postButton(b.URL+"/attended", day, "Check in", "btn-primary btn-sm w-full")
+			}
+			if b.CanMiss {
+				@postButton(b.URL+"/no-show", day, "No-show", "btn-secondary btn-sm w-full")
+			}
+		</div>
+	}
+}
+
+templ postButton(url, day, text, class string) {
+	<form method="post" action={ templ.SafeURL(url) } data-once>
+		if day != "" {
+			<input type="hidden" name="day" value={ day }/>
+		}
+		<button type="submit" class={ class }>{ text }</button>
+	</form>
+}
+
+templ contactButtons(b BookingRow) {
+	if b.Phone != "" {
+		<div class="mt-2 grid grid-cols-3 gap-2">
+			<a href={ templ.SafeURL(b.Tel) } class="btn-secondary btn-sm">Call</a>
+			<a href={ templ.SafeURL(b.WhatsApp) } target="_blank" rel="noopener noreferrer" class="btn-secondary btn-sm">WhatsApp</a>
+			if b.Remind != "" {
+				@RemindButton(b)
+			}
+		</div>
+	}
+}
+
+// RemindButton opens WhatsApp with the reminder written. The script also
+// tells the server, which answers with this button again, now ticked.
+templ RemindButton(b BookingRow) {
+	<a href={ templ.SafeURL(b.Remind) } target="_blank" rel="noopener noreferrer" class="btn-secondary btn-sm" data-remind={ b.URL + "/remind" }>
+		if b.Reminded != "" {
+			{ b.Reminded } <span aria-hidden="true">✓</span>
+		} else {
+			Remind
+		}
+	</a>
+}
+
+// WeekPage is the week at a glance, and search.
+templ WeekPage(w Week) {
+	@shell("Week: "+w.Nav.Business, w.Nav) {
+		<form method="get" action="/bookings" role="search" class="flex gap-2">
+			<label for="q" class="sr-only">Find a booking</label>
+			<input id="q" name="q" type="search" maxlength="100" placeholder="Name, phone or code" class="input min-w-0 flex-1" value={ w.Query }/>
+			<button type="submit" class="btn-secondary flex-none px-4">Find</button>
+		</form>
+		if w.Query != "" {
+			<h1 class="page-title mt-6 break-words">“{ w.Query }”</h1>
+			<p class="mt-1"><a href="/bookings" class="text-link inline-flex min-h-11 items-center text-sm">Back to the week</a></p>
+			if len(w.Results) == 0 {
+				<p class="card mt-3 text-ink-600">Nothing found. Try part of the name, or the last digits of the phone number.</p>
+			} else {
+				<ul class="mt-3 grid gap-3">
+					for _, b := range w.Results {
+						@shortRow(b, b.When)
+					}
+				</ul>
+			}
+		} else {
+			<div class="mt-6 flex items-center justify-between gap-3">
+				<h1 class="page-title">{ w.Title }</h1>
+				<div class="flex flex-none gap-2">
+					<a href={ templ.SafeURL(w.Prev) } class="day-step" aria-label="Week before">‹</a>
+					<a href={ templ.SafeURL(w.Next) } class="day-step" aria-label="Next week">›</a>
+				</div>
+			</div>
+			for _, d := range w.Days {
+				<section class="mt-6">
+					<h2 class="section-heading flex items-baseline justify-between gap-3">
+						<a href={ templ.SafeURL("/dashboard?date=" + d.Date) } class="row-link">{ d.Title }</a>
+						<span class="text-sm font-normal text-ink-600">{ d.Summary }</span>
+					</h2>
+					if len(d.Groups) > 0 {
+						<ul class="mt-2 grid gap-2">
+							for _, g := range d.Groups {
+								for _, b := range g.Rows {
+									@shortRow(b, b.Time)
+								}
+							}
+						</ul>
+					}
+				</section>
+			}
+			<p class="mt-8 text-center"><a href="/bookings/export.csv" class="text-link inline-flex min-h-11 items-center text-sm" download>Download all bookings (for Excel)</a></p>
+		}
+	}
+}
+
+templ shortRow(b BookingRow, time string) {
+	<li>
+		<a href={ templ.SafeURL(b.URL) } class={ "card card-link", templ.KV("is-past", b.StatusKind == "cancelled") }>
+			<span class="min-w-0 flex-1">
+				<span class="block font-semibold break-words text-ink-950">{ time } · { b.Name }</span>
+				<span class="mt-0.5 block text-sm break-words text-ink-600">
+					{ b.Service }
+					if b.With != "" {
+						· { b.With }
+					}
+					if b.Quantity != "" {
+						· { b.Quantity }
+					}
+				</span>
+			</span>
+			@pill(b)
+		</a>
+	</li>
+}
+
+// OneBookingPage has everything about one booking.
+templ OneBookingPage(p BookingPage) {
+	@shell(p.Row.Name+": "+p.Nav.Business, p.Nav) {
+		@back(p.Back, "Back to the day")
+		<div class="flex items-start justify-between gap-3">
+			<h1 class="page-title min-w-0">{ p.Row.Name }</h1>
+			@pill(p.Row)
+		</div>
+		@alert(p.Alert)
+		@saved(p.Done != "", p.Done)
+		<section class="card mt-5" aria-label="Booking details">
+			<p class="font-semibold text-ink-950">{ p.Row.When }</p>
+			@rowDetails(p.Row)
+			if p.Row.Note != "" {
+				<p class="mt-2 text-sm break-words text-ink-700">“{ p.Row.Note }”</p>
+			}
+			<dl class="details">
+				<div><dt>Booking code</dt><dd>{ p.Code }</dd></div>
+				<div><dt>Price</dt><dd>{ p.Price }</dd></div>
+				<div><dt>Booked</dt><dd>{ p.Made }</dd></div>
+			</dl>
+			@attendance(p.Row, "")
+			if p.Row.StatusKind == "confirmed" {
+				@contactButtons(p.Row)
+			}
+		</section>
+		if p.Tell != "" {
+			<section class="card mt-5" aria-label="Tell the customer">
+				<p class="text-ink-700">We don't send messages for you. Let { p.Row.Name } know:</p>
+				<div class="mt-3 grid grid-cols-2 gap-3">
+					<a href={ templ.SafeURL(p.Row.Tel) } class="btn-secondary">Call</a>
+					<a href={ templ.SafeURL(p.Tell) } target="_blank" rel="noopener noreferrer" class="btn-primary">WhatsApp</a>
+				</div>
+			</section>
+		}
+		if p.CanMove || p.CanCancel {
+			<section class="mt-7" aria-labelledby="change-title">
+				<h2 id="change-title" class="section-heading">Change</h2>
+				<div class="mt-3 grid gap-3">
+					if p.CanMove {
+						<a href={ templ.SafeURL(p.Row.URL + "/move") } class="btn-secondary">Move to another time</a>
+					}
+					if p.CanCancel {
+						<details class="cancel">
+							<summary class="btn-secondary">Cancel booking</summary>
+							<form method="post" action={ templ.SafeURL(p.Row.URL + "/cancel") } class="card mt-3 grid gap-4" data-once>
+								@reasonField()
+								<button type="submit" class="btn-danger w-full">Yes, cancel it</button>
+							</form>
+						</details>
+					}
+				</div>
+			</section>
+		}
+		if p.CanMessage {
+			<form method="post" action={ templ.SafeURL(p.Row.URL + "/message") } class="card mt-7 grid gap-3" data-once>
+				<div>
+					<label for="message" class="label">Write on their booking page</label>
+					<textarea id="message" name="message" rows="2" maxlength="500" required class="input input-area" aria-describedby="message-help"></textarea>
+					<p id="message-help" class="field-help">They see it when they open their booking. For something urgent, call.</p>
+				</div>
+				<button type="submit" class="btn-secondary w-full">Send</button>
+			</form>
+		}
+		if p.Row.Phone != "" {
+			<details class="more mt-7">
+				<summary>More about this customer</summary>
+				<div class="mt-2 grid gap-5">
+					<a href={ templ.SafeURL("/bookings?q=" + p.Row.Phone) } class="btn-secondary">All their bookings</a>
+					<div>
+						if p.Blocked {
+							@postButton(p.Row.URL+"/unblock", "", "Let them book online again", "btn-secondary w-full")
+							<p class="field-help">This phone number can't book online now.</p>
+						} else {
+							@postButton(p.Row.URL+"/block", "", "Stop online bookings from this number", "btn-secondary w-full")
+							<p class="field-help">For fake or abusive bookings. You can undo it, and still add bookings yourself.</p>
+						}
+					</div>
+					if p.CanForgo {
+						<details class="cancel">
+							<summary class="btn-secondary">Delete this customer's data</summary>
+							<form method="post" action={ templ.SafeURL(p.Row.URL + "/forget") } class="card mt-3" data-once>
+								<p class="text-ink-700">Removes their name and phone number from all their bookings. You can't undo this.</p>
+								<button type="submit" class="btn-danger mt-4 w-full">Yes, delete it</button>
+							</form>
+						</details>
+					}
+				</div>
+			</details>
+		}
+	}
+}
+
+templ reasonField() {
+	<div>
+		<label for="reason" class="label">Reason (optional)</label>
+		<input id="reason" name="reason" type="text" autocomplete="off" maxlength="500" placeholder="Sorry, I'm sick today" class="input" aria-describedby="reason-help"/>
+		<p id="reason-help" class="field-help">Customers see this on their booking page.</p>
+	</div>
+}
+
+// BookFormPage adds or moves a booking: choose the day, then a free time.
+templ BookFormPage(f BookForm) {
+	@shell(bookTitle(f), f.Nav) {
+		@back(f.Back, "Back")
+		<h1 class="page-title">{ bookTitle(f) }</h1>
+		if f.Move != nil {
+			<p class="mt-1.5 text-ink-600">{ f.Move.Name }: { f.Move.Service }, now on { f.Move.When }</p>
+		}
+		@alert(f.Alert)
+		<form method="get" action={ templ.SafeURL(f.Page) } class="card mt-5 grid gap-4" hx-get={ f.Page } hx-trigger="change" hx-target="#times" hx-select="#times" hx-swap="outerHTML">
+			if len(f.Services) > 1 {
+				@selectField("service", f.Nav.Words.One, "", f.Services, nil)
+			} else if f.Move == nil {
+				<input type="hidden" name="service" value={ f.Service }/>
+			}
+			if len(f.People) > 0 {
+				@selectField("with", "Who or where", "", f.People, nil)
+			}
+			<div>
+				<label for="date" class="label">Day</label>
+				<input id="date" name="date" type="date" required class="input" value={ f.Date }/>
+			</div>
+			<noscript><button type="submit" class="btn-secondary w-full">Show times</button></noscript>
+		</form>
+		<form method="post" action={ templ.SafeURL(f.Page) } class="card mt-4 grid gap-4" data-once novalidate>
+			<input type="hidden" name="key" value={ f.Key }/>
+			<div id="times" class="grid gap-4">
+				<input type="hidden" name="service" value={ f.Service }/>
+				<input type="hidden" name="with" value={ f.With }/>
+				<input type="hidden" name="date" value={ f.Date }/>
+				<fieldset { describe("time", f.Errors, "")... }>
+					<legend class="font-semibold text-ink-950">{ f.DateText }</legend>
+					if len(f.Times) == 0 {
+						<p class="mt-2 text-ink-600">No free times on this day.</p>
+					} else {
+						<ul class="time-grid">
+							for _, t := range f.Times {
+								<li>
+									<label class="time">
+										<input type="radio" name="time" value={ t.ID } required checked?={ t.On } class="sr-only"/>
+										{ t.Text }
+										if t.Spots != "" {
+											<small>{ t.Spots }</small>
+										}
+									</label>
+								</li>
+							}
+						</ul>
+					}
+					@fieldError("time", f.Errors)
+				</fieldset>
+				if f.Move == nil && f.MaxQuantity > 1 {
+					@numberField("quantity", "How many people?", "", f.Quantity, f.Errors)
+				}
+			</div>
+			if f.Move == nil {
+				<div>
+					<label for="name" class="label">Customer's name</label>
+					<input id="name" name="name" type="text" autocomplete="off" required maxlength="100" class="input" value={ f.Name } { describe("name", f.Errors, "")... }/>
+					@fieldError("name", f.Errors)
+				</div>
+				<div>
+					<label for="phone" class="label">Phone number</label>
+					<input id="phone" name="phone" type="tel" autocomplete="off" inputmode="tel" required maxlength="40" class="input" value={ f.Phone } { describe("phone", f.Errors, "")... }/>
+					@fieldError("phone", f.Errors)
+				</div>
+				<button type="submit" class="btn-primary w-full">Add booking</button>
+			} else {
+				<button type="submit" class="btn-primary w-full">Move booking</button>
+			}
+		</form>
+	}
+}
+
+func bookTitle(f BookForm) string {
+	if f.Move != nil {
+		return "Move booking"
+	}
+	return "Add booking"
+}
+
+// CancelPage asks before cancelling a day or a session.
+templ CancelPage(f CancelForm) {
+	@shell(f.Title, f.Nav) {
+		@back(f.Back, "Back")
+		<h1 class="page-title">{ f.Title }</h1>
+		<p class="mt-2 text-ink-600">{ f.Text }</p>
+		<form method="post" action={ templ.SafeURL(f.Action) } class="card mt-5 grid gap-4" data-once>
+			if f.Date != "" {
+				<input type="hidden" name="date" value={ f.Date }/>
+			}
+			if len(f.People) > 0 {
+				@selectField("person", "Who can't work?", "", f.People, nil)
+			}
+			@reasonField()
+			<button type="submit" class="btn-danger w-full">{ f.Button }</button>
+		</form>
+		if len(f.Rows) > 0 {
+			<h2 class="section-heading mt-7">Booked now ({ strconv.Itoa(len(f.Rows)) })</h2>
+			<ul class="mt-3 grid gap-2">
+				for _, b := range f.Rows {
+					@shortRow(b, b.Time)
+				}
+			</ul>
+		}
+	}
+}
+
+// ContactPage is a list of customers to call or write to, one by one.
+templ ContactPage(l ContactList) {
+	@shell(l.Title, l.Nav) {
+		@back(l.Back, "Back")
+		<h1 class="page-title">{ l.Title }</h1>
+		if len(l.Rows) == 0 {
+			<p class="card mt-5 text-ink-600">{ l.Empty }</p>
+		} else {
+			<p class="mt-2 text-ink-600">{ l.Text }</p>
+			<ul class="mt-5 grid gap-3">
+				for _, b := range l.Rows {
+					<li class="card">
+						<p class="font-semibold break-words text-ink-950">{ b.Time } <a href={ templ.SafeURL(b.URL) } class="row-link">{ b.Name }</a></p>
+						@rowDetails(b)
+						if b.Phone != "" {
+							<div class="mt-3 grid grid-cols-3 gap-2">
+								<a href={ templ.SafeURL(b.Tel) } class="btn-secondary btn-sm">Call</a>
+								if l.Reminders {
+									<a href={ templ.SafeURL(b.RemindSMS) } class="btn-secondary btn-sm" data-remind={ b.URL + "/remind" } data-remind-other>SMS</a>
+									@RemindButton(b)
+								} else {
+									<a href={ templ.SafeURL(b.WhatsApp) } target="_blank" rel="noopener noreferrer" class="btn-primary btn-sm col-span-2">WhatsApp</a>
+								}
+							</div>
+						}
+					</li>
+				}
+			</ul>
+		}
+	}
+}
+
+// NewsListPage is what the bell opens.
+templ NewsListPage(p NewsPage) {
+	@shell("News", p.Nav) {
+		<h1 class="page-title">News</h1>
+		<div class="mt-4" data-push-section hidden>
+			@pushButton(p.Push, "Get these on this phone")
+		</div>
+		if len(p.List) == 0 {
+			<p class="card mt-5 text-ink-600">Nothing yet. New bookings and changes by customers show up here.</p>
+		} else {
+			if p.Unread {
+				<form method="post" action="/dashboard/news" class="mt-4" data-once>
+					<input type="hidden" name="newest" value={ p.Newest }/>
+					<button type="submit" class="btn-secondary w-full">Mark all as read</button>
+				</form>
+			}
+			<ul class="mt-5 grid gap-2">
+				for _, n := range p.List {
+					<li>
+						<a href={ templ.SafeURL(n.URL) } class={ "card card-link", templ.KV("is-new", n.New) }>
+							<span class="min-w-0 flex-1">
+								<span class="block font-semibold break-words text-ink-950">
+									{ n.Text }
+									if n.New {
+										<span class="sr-only">(new)</span>
+									}
+								</span>
+								<span class="mt-0.5 block text-sm break-words text-ink-600">{ n.Details }</span>
+								<span class="mt-0.5 block text-sm text-ink-600">{ n.At }</span>
+							</span>
+							<span class="text-ink-600" aria-hidden="true">›</span>
+						</a>
+					</li>
+				}
+			</ul>
+		}
+	}
+}

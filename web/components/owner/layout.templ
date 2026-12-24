@@ -1,15 +1,18 @@
 package owner
 
 import (
+	"strconv"
+
 	"bookingapp/web/components"
 	"bookingapp/web/components/landing"
 )
 
 templ document(title string) {
 	@components.Document(components.DocOptions{
+		Manifest:  "/static/app.webmanifest",
 		Title:     title,
 		BodyClass: "min-h-screen bg-paper text-ink-900 antialiased",
-		Scripts:   []string{"/static/js/owner.js"},
+		Scripts:   []string{"/static/js/owner.js", "/static/js/push.js"},
 	}) {
 		<a href="#main" class="skip-link">Skip to content</a>
 		{ children... }
@@ -33,10 +36,16 @@ templ plain(title string) {
 templ shell(title string, n Nav) {
 	@document(title) {
 		<div class="mx-auto max-w-2xl px-4 pt-3 pb-12">
-			<header class="mb-7 flex flex-wrap items-center justify-between gap-x-4 border-b border-ink-200 pb-2">
-				<a href="/dashboard" class="inline-flex min-h-11 min-w-0 items-center font-semibold break-words text-ink-950">{ n.Business }</a>
-				<nav aria-label="Main" class="-mx-3 flex flex-wrap items-center">
-					@navLink("/dashboard", "Home", n.Current == "home")
+			<header class="mb-6 border-b border-ink-200 pb-2">
+				<div class="flex items-center justify-between gap-3">
+					<a href="/dashboard" class="inline-flex min-h-11 min-w-0 items-center font-semibold break-words text-ink-950">{ n.Business }</a>
+					<div hx-get="/dashboard/bell" hx-trigger="load, every 30s" hx-swap="innerHTML">
+						@Bell(0)
+					</div>
+				</div>
+				<nav aria-label="Main" class="owner-navbar">
+					@navLink("/dashboard", "Today", n.Current == "today")
+					@navLink("/bookings", "Week", n.Current == "week")
 					@navLink("/services", n.Words.Many, n.Current == "services")
 					@navLink("/time-off", "Time off", n.Current == "timeoff")
 					@navLink("/account", "Account", n.Current == "account")
@@ -45,6 +54,36 @@ templ shell(title string, n Nav) {
 			<main id="main">
 				{ children... }
 			</main>
+		</div>
+	}
+}
+
+// Bell shows how much news there is. It refreshes itself (see shell).
+templ Bell(unread int) {
+	<a href="/dashboard/news" class="bell">
+		<svg class="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.94 1.94 0 0 0 3.4 0"></path></svg>
+		if unread > 0 {
+			<span class="bell-count" aria-hidden="true">
+				if unread > 9 {
+					9+
+				} else {
+					{ strconv.Itoa(unread) }
+				}
+			</span>
+			<span class="sr-only">{ strconv.Itoa(unread) } new</span>
+		} else {
+			<span class="sr-only">News</span>
+		}
+	</a>
+}
+
+// pushButton turns notifications on and off for this browser. Its script
+// shows it where the browser can do it.
+templ pushButton(p Push, text string) {
+	if p.Key != "" {
+		<div data-push data-key={ p.Key } data-url={ p.URL } hidden>
+			<button type="button" class="btn-secondary w-full" data-push-button data-on="Turn off notifications" data-off={ text }>{ text }</button>
+			<p class="field-help" data-push-note aria-live="polite"></p>
 		</div>
 	}
 }

@@ -4,12 +4,16 @@
 //	app serve      start the web server
 //	app migrate    run database migrations: up (default), down, status, version
 //	app reset-password EMAIL  give an owner a new random password
+//	app accounts   list owners and their businesses
+//	app disable EMAIL | enable EMAIL  turn an owner's account and page off or on
+//	app email-usage  emails sent, compared to the limits
+//	app check      check that all bookings are consistent (also after a restore)
+//	app vapid-keys  make a key pair for web push
 //	app seed       add demo providers (a barber and a yoga studio); dev only
 package main
 
 import (
 	"context"
-	"crypto/sha256"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -17,22 +21,13 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
-	"time"
-
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/riverqueue/river"
-	"github.com/riverqueue/river/riverdriver/riverpgxv5"
 
 	"bookingapp/internal/auth"
-	"bookingapp/internal/booking"
-	"bookingapp/internal/business"
+	"bookingapp/internal/platform/alert"
 	"bookingapp/internal/platform/clock"
 	"bookingapp/internal/platform/config"
 	"bookingapp/internal/platform/db"
-	"bookingapp/internal/schedule"
 	"bookingapp/internal/server"
-	"bookingapp/internal/store"
 )
 
 func main() {
@@ -43,11 +38,15 @@ func main() {
 }
 
 func run(args []string) error {
+	if len(args) > 0 && args[0] == "vapid-keys" {
+		return vapidKeys()
+	}
 	cfg, err := config.Load()
 	if err != nil {
 		return err
 	}
-	logger := newLogger(cfg)
+	logger, flush := newLogger(cfg)
+	defer flush()
 	slog.SetDefault(logger)
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -67,17 +66,25 @@ func run(args []string) error {
 		return resetPassword(ctx, cfg, args)
 	case "seed":
 		return seed(ctx, cfg, logger)
+	case "accounts", "disable", "enable", "email-usage", "check":
+		return admin(ctx, cfg, logger, cmd, args)
 	default:
-		return fmt.Errorf("unknown command %q (use serve, migrate, reset-password or seed)", cmd)
+		return fmt.Errorf("unknown command %q (use serve, migrate, seed, reset-password, accounts, disable, enable, email-usage, check or vapid-keys)", cmd)
 	}
 }
 
-func newLogger(cfg config.Config) *slog.Logger {
+// newLogger returns the logger and what to call before exiting.
+func newLogger(cfg config.Config) (*slog.Logger, func()) {
 	opts := &slog.HandlerOptions{Level: cfg.LogLevel}
+	var h slog.Handler = slog.NewTextHandler(os.Stdout, opts)
 	if cfg.IsProd() {
-		return slog.New(slog.NewJSONHandler(os.Stdout, opts))
+		h = slog.NewJSONHandler(os.Stdout, opts)
 	}
-	return slog.New(slog.NewTextHandler(os.Stdout, opts))
+	if cfg.AlertWebhookURL == "" {
+		return slog.New(h), func() {}
+	}
+	withAlerts, flush := alert.New(h, cfg.AlertWebhookURL, cfg.BaseURL.Host)
+	return slog.New(withAlerts), flush
 }
 
 func migrate(ctx context.Context, cfg config.Config, args []string) error {
@@ -117,46 +124,28 @@ func resetPassword(ctx context.Context, cfg config.Config, args []string) error 
 }
 
 func serve(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
-	pool, err := db.Open(ctx, cfg.DatabaseURL, cfg.DBMaxConns)
+	if cfg.MigrateOnStart {
+		if err := migrate(ctx, cfg, nil); err != nil {
+			return fmt.Errorf("migrate on start: %w", err)
+		}
+	}
+	pool, err := db.OpenServing(ctx, cfg.DatabaseURL, cfg.DBMaxConns)
 	if err != nil {
 		return err
 	}
 	defer pool.Close()
 
-	if cfg.MigrateOnStart {
-		if err := db.Migrate(ctx, pool, "up"); err != nil {
-			return fmt.Errorf("migrate on start: %w", err)
-		}
-	}
-
-	// Hashed so the key has a fixed length and differs from other uses of
-	// the secret.
-	tokenKey := sha256.Sum256([]byte("booking-manage-links\x00" + cfg.SessionSecret))
-	engine, err := booking.New(booking.Config{DB: pool, Clock: clock.Real{}, TokenKey: tokenKey[:]})
+	a, err := build(cfg, logger, pool, clock.Real{})
 	if err != nil {
 		return err
 	}
-
-	jobs, err := startJobs(ctx, pool, logger)
-	if err != nil {
-		return err
+	jobs := a.jobs
+	// Not ctx: a cancelled start context makes river stop abruptly. Shutdown
+	// stops it gracefully with Stop instead.
+	if err := jobs.Start(context.WithoutCancel(ctx)); err != nil {
+		return fmt.Errorf("start job queue: %w", err)
 	}
-
-	accounts, err := auth.New(pool, clock.Real{}, 0)
-	if err != nil {
-		return err
-	}
-
-	handler := server.New(server.Deps{
-		Config:   cfg,
-		Logger:   logger,
-		Clock:    clock.Real{},
-		DB:       pool,
-		Queries:  store.New(pool),
-		Bookings: engine,
-		Auth:     accounts,
-		Business: business.New(pool, clock.Real{}, schedule.NewGenerator(pool, clock.Real{})),
-	})
+	handler := server.New(a.deps)
 	srv := server.NewHTTPServer(cfg.Addr, handler)
 
 	errCh := make(chan error, 1)
@@ -183,37 +172,14 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 	logger.Info("shutting down", "timeout", cfg.ShutdownTimeout)
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), cfg.ShutdownTimeout)
 	defer cancel()
-	if err := srv.Shutdown(shutdownCtx); err != nil {
-		return fmt.Errorf("shutdown: %w", err)
-	}
+	shutdownErr := srv.Shutdown(shutdownCtx)
 	// Then let running jobs finish (they stop taking new ones first).
 	if err := jobs.Stop(shutdownCtx); err != nil {
 		logger.Warn("background jobs did not stop cleanly", "err", err)
 	}
+	if shutdownErr != nil {
+		return fmt.Errorf("shutdown: %w", shutdownErr)
+	}
 	logger.Info("stopped")
 	return nil
-}
-
-// startJobs starts the river job queue: the daily slot roll-forward now,
-// notification jobs in M5.
-func startJobs(ctx context.Context, pool *pgxpool.Pool, logger *slog.Logger) (*river.Client[pgx.Tx], error) {
-	gen := schedule.NewGenerator(pool, clock.Real{})
-	workers := river.NewWorkers()
-	river.AddWorker(workers, schedule.NewRollForwardWorker(gen, logger))
-	client, err := river.NewClient(riverpgxv5.New(pool), &river.Config{
-		Logger:       logger,
-		Queues:       map[string]river.QueueConfig{river.QueueDefault: {MaxWorkers: 4}},
-		Workers:      workers,
-		PeriodicJobs: schedule.PeriodicJobs(),
-		JobTimeout:   time.Minute,
-	})
-	if err != nil {
-		return nil, fmt.Errorf("job queue: %w", err)
-	}
-	// Not ctx: a cancelled start context makes river stop abruptly. Shutdown
-	// stops it gracefully with Stop instead.
-	if err := client.Start(context.WithoutCancel(ctx)); err != nil {
-		return nil, fmt.Errorf("start job queue: %w", err)
-	}
-	return client, nil
 }

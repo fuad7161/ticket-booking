@@ -4,9 +4,10 @@ import "bookingapp/web/components"
 
 templ shell(title string, b *Business) {
 	@components.Document(components.DocOptions{
+		Manifest:  "/static/booking.webmanifest",
 		Title:     title,
 		BodyClass: "min-h-screen bg-paper text-ink-900 antialiased",
-		Scripts:   []string{"/static/js/booking.js"},
+		Scripts:   []string{"/static/js/booking.js", "/static/js/push.js"},
 	}) {
 		<a href="#main" class="skip-link">Skip to content</a>
 		<div class="mx-auto flex min-h-screen max-w-xl flex-col px-4 pt-5 pb-8">
@@ -39,6 +40,7 @@ templ contact(b Business) {
 				WhatsApp
 			</a>
 		</div>
+		<p class="mt-5 text-center text-sm"><a href="/privacy" class="text-ink-600 underline underline-offset-3 hover:text-ink-950">Privacy</a></p>
 	</footer>
 }
 

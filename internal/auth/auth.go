@@ -17,6 +17,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"golang.org/x/crypto/bcrypt"
 
+	"bookingapp/internal/notify"
 	"bookingapp/internal/platform/clock"
 	"bookingapp/internal/store"
 )
@@ -43,7 +44,8 @@ type Service struct {
 	db    *pgxpool.Pool
 	clock clock.Clock
 	cost  int
-	dummy []byte // compared for unknown emails, so they take as long as known ones
+	dummy []byte         // compared for unknown emails, so they take as long as known ones
+	mail  *notify.Outbox // nil: email is off
 }
 
 // New returns a Service. cost is the bcrypt cost; 0 means the default.
@@ -96,12 +98,30 @@ func (s *Service) SignUp(ctx context.Context, email, password string) (token str
 	}
 	err = pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 		q := store.New(tx)
-		a, err := q.CreateAccount(ctx, store.CreateAccountParams{Email: email, PasswordHash: string(hash)})
+		p := store.CreateAccountParams{Email: email, PasswordHash: string(hash)}
+		if s.mail == nil { // nobody can confirm, so nobody has to
+			now := s.clock.Now()
+			p.ConfirmedAt = &now
+		}
+		a, err := q.CreateAccount(ctx, p)
 		if isUnique(err) {
 			return ErrEmailTaken
 		}
 		if err != nil {
 			return err
+		}
+		if s.mail != nil {
+			// Over the email limit the account still works; the dashboard
+			// offers to send the link later.
+			switch err := s.mail.Check(ctx, notify.MailVerify); {
+			case errors.Is(err, ErrMailBudget):
+			case err != nil:
+				return err
+			default:
+				if err := s.sendLink(ctx, tx, a.ID, notify.MailVerify, a.Email, verifyLife); err != nil {
+					return err
+				}
+			}
 		}
 		token, err = s.startSession(ctx, q, a.ID)
 		return err
@@ -121,6 +141,9 @@ func (s *Service) LogIn(ctx context.Context, email, password string) (token stri
 		}
 		if err == nil {
 			hash, id = []byte(a.PasswordHash), a.ID
+			if a.DisabledAt != nil {
+				id = 0
+			}
 		}
 	}
 	if err := bcrypt.CompareHashAndPassword(hash, []byte(password)); err != nil || id == 0 {
@@ -147,6 +170,9 @@ func (s *Service) Account(ctx context.Context, token string) (a store.Account, r
 	}
 	if err != nil {
 		return a, false, err
+	}
+	if row.Account.DisabledAt != nil {
+		return a, false, ErrNoSession
 	}
 	if row.ExpiresAt.Sub(now) < SessionLength-24*time.Hour {
 		if err := q.ExtendSession(ctx, store.ExtendSessionParams{TokenHash: hash, ExpiresAt: now.Add(SessionLength)}); err != nil {
@@ -186,13 +212,7 @@ func (s *Service) ChangePassword(ctx context.Context, accountID int64, token, cu
 // ResetPassword gives an account a new random password and logs out every
 // device. For the operator's command line only.
 func (s *Service) ResetPassword(ctx context.Context, email string) (password string, err error) {
-	if email, err = NormalizeEmail(email); err != nil {
-		return "", err
-	}
-	a, err := store.New(s.db).GetAccountByEmail(ctx, email)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return "", fmt.Errorf("no account with the email %s", email)
-	}
+	a, err := s.find(ctx, email)
 	if err != nil {
 		return "", err
 	}
@@ -208,13 +228,49 @@ func (s *Service) setPassword(ctx context.Context, accountID int64, keep []byte,
 	if err != nil {
 		return err
 	}
-	return pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
-		q := store.New(tx)
-		if err := q.SetAccountPassword(ctx, store.SetAccountPasswordParams{ID: accountID, PasswordHash: string(hash)}); err != nil {
+	return s.withAccount(ctx, accountID, func(tx pgx.Tx, a store.Account) error {
+		return s.storePassword(ctx, tx, a, hash, keep)
+	})
+}
+
+// storePassword also logs out the other devices, stops everything a person
+// with the old password may have left behind, and tells the owner.
+func (s *Service) storePassword(ctx context.Context, tx pgx.Tx, a store.Account, hash, keep []byte) error {
+	q := store.New(tx)
+	if err := q.SetAccountPassword(ctx, store.SetAccountPasswordParams{ID: a.ID, PasswordHash: string(hash)}); err != nil {
+		return err
+	}
+	if err := q.DeleteOtherSessions(ctx, store.DeleteOtherSessionsParams{AccountID: a.ID, KeepHash: keep}); err != nil {
+		return err
+	}
+	for _, kind := range []string{notify.MailChangeEmail, notify.MailReset} {
+		if err := q.UseAccountTokens(ctx, store.UseAccountTokensParams{Now: s.clock.Now(), AccountID: a.ID, Kind: kind}); err != nil {
 			return err
 		}
-		return q.DeleteOtherSessions(ctx, store.DeleteOtherSessionsParams{AccountID: accountID, KeepHash: keep})
-	})
+	}
+	if a.ProviderID != nil { // the owner's own browser signs up again by itself
+		if err := q.DeleteProviderPush(ctx, *a.ProviderID); err != nil {
+			return err
+		}
+	}
+	if s.mail != nil {
+		if _, err := s.mail.Add(ctx, tx, notify.MailPasswordChanged, a.Email); err != nil {
+			return err
+		}
+	}
+	return s.audit(ctx, q, a, "account.password")
+}
+
+func (s *Service) find(ctx context.Context, email string) (store.Account, error) {
+	email, err := NormalizeEmail(email)
+	if err != nil {
+		return store.Account{}, err
+	}
+	a, err := store.New(s.db).GetAccountByEmail(ctx, email)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return a, fmt.Errorf("no account with the email %s", email)
+	}
+	return a, err
 }
 
 func (s *Service) startSession(ctx context.Context, q *store.Queries, accountID int64) (string, error) {

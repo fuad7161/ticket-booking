@@ -122,6 +122,10 @@ test-race: ## Run tests with the race detector
 test-stress: ## Engine + generator 50x with -race (run before closing a milestone)
 	go test -race -count=50 -timeout=60m ./internal/booking/... ./internal/schedule/...
 
+.PHONY: e2e
+e2e: ## Golden paths in a phone-size browser (E2E_BASE_URL, default localhost:8082; never production)
+	cd e2e && npm ci --no-audit --no-fund && npx playwright install chromium-headless-shell && npx playwright test
+
 .PHONY: lint
 lint: $(STATICCHECK) ## go vet + staticcheck
 	go vet ./...

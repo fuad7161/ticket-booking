@@ -46,10 +46,13 @@ func (s *Server) findManaged(w http.ResponseWriter, r *http.Request) (managed, b
 	m := managed{token: r.PathValue("token")}
 	var err error
 	if m.Booking, err = s.Bookings.FindByManageToken(r.Context(), m.token); err != nil {
-		if errors.Is(err, booking.ErrNotFound) {
-			s.notFound(w, r)
-		} else {
+		switch {
+		case !errors.Is(err, booking.ErrNotFound):
 			s.fail(w, r, err)
+		case !s.badLinkByIP.take(s.clientIP(r)):
+			s.message(w, r, http.StatusTooManyRequests, "Please wait", tooManyTries)
+		default:
+			s.notFound(w, r)
 		}
 		return m, false
 	}
@@ -126,6 +129,9 @@ func (s *Server) managePage(w http.ResponseWriter, r *http.Request) {
 		v.CalendarURL = managePath(m.token) + "/calendar.ics"
 		v.GoogleURL = googleCalendarURL(m.Booking, m.biz.view, link)
 		v.WhatsAppSelf = public.WhatsApp("", eventTitle(m.Booking, m.biz.view)+"\n"+v.When+" ("+m.biz.view.Zone+")\nBooking code: "+v.Code+"\n"+link)
+		if s.Push != nil {
+			v.PushKey, v.PushURL = s.Config.VAPIDPublicKey, managePath(m.token)+"/push"
+		}
 		if m.svc.Preset == "ticket" {
 			if v.QR, v.QRSize, err = qrPath(m.Code); err != nil {
 				s.fail(w, r, err)
@@ -211,6 +217,10 @@ func (s *Server) cancel(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if !s.changeByIP.take(s.clientIP(r)) {
+		s.message(w, r, http.StatusTooManyRequests, "Please wait", tooManyTries)
+		return
+	}
 	_, err := s.Bookings.Cancel(r.Context(), booking.CancelInput{
 		ProviderID: m.ProviderID, BookingID: m.ID, Actor: booking.Customer,
 	})
@@ -287,6 +297,10 @@ func (s *Server) renderMove(w http.ResponseWriter, r *http.Request, m managed, a
 func (s *Server) move(w http.ResponseWriter, r *http.Request) {
 	m, ok := s.findManaged(w, r)
 	if !ok || !s.parseForm(w, r) {
+		return
+	}
+	if !s.changeByIP.take(s.clientIP(r)) {
+		s.message(w, r, http.StatusTooManyRequests, "Please wait", tooManyTries)
 		return
 	}
 	id := parseID(r.PostFormValue("time"))

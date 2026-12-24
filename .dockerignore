@@ -8,3 +8,6 @@ docs
 *.md
 docker-compose.yml
 tmp
+e2e
+backups
+*.dump

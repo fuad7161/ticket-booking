@@ -74,17 +74,20 @@ func accessLog(next http.Handler) http.Handler {
 	})
 }
 
-// logPath hides the secret part of manage links: whoever has it can change
-// the booking, so it must not end up in the logs.
+// logPath hides the secret part of links: whoever has it can change the
+// booking or the account, so it must not end up in the logs.
 func logPath(p string) string {
-	rest, ok := strings.CutPrefix(p, "/b/")
-	if !ok {
-		return p
+	for _, prefix := range []string{"/b/", "/reset/", "/verify/"} {
+		rest, ok := strings.CutPrefix(p, prefix)
+		if !ok {
+			continue
+		}
+		if _, after, found := strings.Cut(rest, "/"); found {
+			return prefix + "***/" + after
+		}
+		return prefix + "***"
 	}
-	if _, after, found := strings.Cut(rest, "/"); found {
-		return "/b/***/" + after
-	}
-	return "/b/***"
+	return p
 }
 
 // recoverPanic turns a panic into a 500 response and logs the stack trace,

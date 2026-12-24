@@ -4,8 +4,10 @@ import (
 	"context"
 	"io/fs"
 	"net/http"
+	"strings"
 	"time"
 
+	"bookingapp/web"
 	"bookingapp/web/components/landing"
 )
 
@@ -39,6 +41,13 @@ func (s *Server) home(w http.ResponseWriter, r *http.Request) {
 	s.render(w, r, http.StatusOK, landing.Page())
 }
 
+// serviceWorker is served from the top, because a service worker only covers
+// pages below its own address. It must never be cached for long.
+func (s *Server) serviceWorker(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-cache")
+	http.ServeFileFS(w, r, web.Static, "static/js/sw.js")
+}
+
 func staticHandler(fsys fs.FS, prod bool) http.Handler {
 	files := http.FileServerFS(fsys)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -46,6 +55,9 @@ func staticHandler(fsys fs.FS, prod bool) http.Handler {
 			w.Header().Set("Cache-Control", "public, max-age=3600")
 		} else {
 			w.Header().Set("Cache-Control", "no-cache")
+		}
+		if strings.HasSuffix(r.URL.Path, ".webmanifest") {
+			w.Header().Set("Content-Type", "application/manifest+json") // not in every system's list
 		}
 		files.ServeHTTP(w, r)
 	})

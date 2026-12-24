@@ -59,8 +59,23 @@ func (s *Server) people(r *http.Request, o owned) ([]store.Resource, error) {
 
 // ---------- Dashboard ----------
 
+// dashboard: GET /dashboard?date=2026-01-02, today by default.
 func (s *Server) dashboard(w http.ResponseWriter, r *http.Request, o owned) {
+	s.showHome(w, r, o, http.StatusOK, s.dayFrom(o, r.URL.Query().Get("date")), "", "")
+}
+
+// showHome shows a day. code and codeError are a check-in that failed.
+func (s *Server) showHome(w http.ResponseWriter, r *http.Request, o owned, status int, date time.Time, code, codeError string) {
 	ctx := r.Context()
+	day, err := s.loadDay(ctx, o, date)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if !day.IsToday {
+		s.render(w, r, status, owner.HomePage(owner.Home{Nav: o.nav("today"), Day: day}))
+		return
+	}
 	services, err := s.Queries.ListActiveServices(ctx, o.ID)
 	if err != nil {
 		s.fail(w, r, err)
@@ -81,7 +96,10 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request, o owned) {
 		s.fail(w, r, err)
 		return
 	}
-	h := owner.Home{Nav: o.nav("home"), Path: o.view.URL, Conflicts: s.bookingLines(o, bookings)}
+	h := owner.Home{Nav: o.nav("today"), Path: o.view.URL, Conflicts: s.bookingLines(o, bookings), Day: day, Code: code, CodeError: codeError}
+	if s.Auth.MailOn() && o.login.ConfirmedAt == nil {
+		h.Confirm, h.Sent = o.login.Email, r.URL.Query().Has("sent")
+	}
 	h.Link, h.LinkText = s.publicLink(o)
 	if len(services) == 0 || len(withTimes) == 0 {
 		hours := "/services"
@@ -95,7 +113,7 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request, o owned) {
 			{Text: "Share your link", URL: "/share"},
 		}
 	}
-	s.render(w, r, http.StatusOK, owner.HomePage(h))
+	s.render(w, r, status, owner.HomePage(h))
 }
 
 func (s *Server) publicLink(o owned) (link, text string) {
@@ -106,7 +124,7 @@ func (s *Server) publicLink(o owned) (link, text string) {
 
 func (s *Server) bookingLines(o owned, list []booking.Booking) []owner.BookingLine {
 	out := make([]owner.BookingLine, 0, len(list))
-	for _, b := range list {
+	for _, b := range list { // confirmed ones, so the phone number is there
 		when := public.DateTime(b.Start.In(o.loc))
 		out = append(out, owner.BookingLine{
 			When: when, Service: b.ServiceName, With: b.ResourceName, Name: b.CustomerName,
@@ -137,7 +155,7 @@ func (s *Server) posterPage(w http.ResponseWriter, r *http.Request, o owned) {
 
 func (s *Server) businessDetails(w http.ResponseWriter, r *http.Request, o owned) {
 	s.render(w, r, http.StatusOK, owner.BusinessPage(owner.BusinessForm{
-		Nav: o.nav("home"), Name: o.Name, Phone: o.view.Phone, Types: typeOptions(o.BusinessType), Saved: r.URL.Query().Has("saved"),
+		Nav: o.nav("home"), Name: o.Name, Phone: o.view.Phone, Types: typeOptions(o.BusinessType), Upcoming: strconv.Itoa(int(o.MaxUpcoming)), Saved: r.URL.Query().Has("saved"),
 	}))
 }
 
@@ -149,11 +167,18 @@ func (s *Server) saveBusiness(w http.ResponseWriter, r *http.Request, o owned) {
 	if kind == "" {
 		kind = o.BusinessType
 	}
-	err := s.Business.Update(r.Context(), o.ID, name, tel, kind)
+	upcoming := 0 // not on the form: stays as it is
+	if r.PostForm.Has("upcoming") {
+		upcoming = number(r, "upcoming")
+		if upcoming == 0 {
+			upcoming = -1
+		}
+	}
+	err := s.Business.Update(r.Context(), o.ID, name, tel, kind, upcoming)
 	var invalid businesses.Invalid
 	switch {
 	case errors.As(err, &invalid):
-		s.render(w, r, http.StatusUnprocessableEntity, owner.BusinessPage(owner.BusinessForm{Nav: o.nav("home"), Name: name, Phone: tel, Types: typeOptions(kind), Errors: invalid}))
+		s.render(w, r, http.StatusUnprocessableEntity, owner.BusinessPage(owner.BusinessForm{Nav: o.nav("home"), Name: name, Phone: tel, Types: typeOptions(kind), Upcoming: r.PostForm.Get("upcoming"), Errors: invalid}))
 	case err != nil:
 		s.ownerError(w, r, err)
 	default:
@@ -824,7 +849,7 @@ func (s *Server) removeSession(w http.ResponseWriter, r *http.Request, o owned) 
 		s.fail(w, r, err)
 		return
 	}
-	_, err = s.Bookings.CancelSlot(r.Context(), booking.CancelSlotInput{ProviderID: o.ID, SlotID: slotID, Actor: booking.Provider, OnlyIfEmpty: true})
+	_, err = s.Bookings.CancelSlot(r.Context(), booking.CancelSlotInput{ProviderID: o.ID, SlotID: slotID, Actor: o.actor(), OnlyIfEmpty: true})
 	switch {
 	case errors.Is(err, booking.ErrHasBookings):
 		f, err := s.hoursForm(r, o, svc, 0, false)
@@ -1022,7 +1047,7 @@ func (s *Server) addTimeOff(w http.ResponseWriter, r *http.Request, o owned) {
 		s.fail(w, r, err)
 		return
 	}
-	in := booking.TimeOffInput{ProviderID: o.ID, Start: start, End: end, Note: p.Note, Actor: booking.Provider}
+	in := booking.TimeOffInput{ProviderID: o.ID, Start: start, End: end, Note: p.Note, Actor: o.actor()}
 	for _, x := range people {
 		if person == "" || person == fmt.Sprint(x.ID) {
 			in.ResourceIDs = append(in.ResourceIDs, x.ID)
@@ -1091,7 +1116,7 @@ func timeOffSpan(p owner.TimeOff, loc *time.Location) (start, end time.Time, pro
 }
 
 func (s *Server) removeTimeOff(w http.ResponseWriter, r *http.Request, o owned) {
-	err := s.Bookings.RemoveTimeOff(r.Context(), o.ID, pathID(r, "id"), booking.Provider)
+	err := s.Bookings.RemoveTimeOff(r.Context(), o.ID, pathID(r, "id"), o.actor())
 	if err != nil && !errors.Is(err, booking.ErrNotFound) { // a double tap is fine
 		s.fail(w, r, err)
 		return

@@ -78,6 +78,64 @@
     print.addEventListener("click", function () { window.print(); });
   }
 
+  // "Remind" opens WhatsApp or SMS; this also ticks it off here.
+  document.addEventListener("click", function (e) {
+    var link = e.target.closest("[data-remind]");
+    if (!link || !window.htmx) return;
+    var tick = link;
+    if ("remindOther" in link.dataset) {
+      tick = link.parentElement.querySelector("[data-remind]:not([data-remind-other])");
+    }
+    // After the link has opened: the answer replaces the button.
+    setTimeout(function () { htmx.ajax("POST", link.dataset.remind, { target: tick, swap: "outerHTML" }); }, 0);
+  });
+
+  // Check in by scanning the customer's QR code, where the browser can.
+  var scan = document.querySelector("[data-scan]");
+  if (scan && "BarcodeDetector" in window && navigator.mediaDevices) {
+    BarcodeDetector.getSupportedFormats().then(function (formats) {
+      if (formats.indexOf("qr_code") < 0) return;
+      var view = document.querySelector("[data-scan-view]");
+      var video = view.querySelector("video");
+      var code = document.getElementById("code");
+      var stream = null;
+      var stop = function () {
+        if (stream) stream.getTracks().forEach(function (t) { t.stop(); });
+        stream = null;
+        view.hidden = true;
+        scan.textContent = "Scan";
+      };
+      scan.hidden = false;
+      scan.addEventListener("click", function () {
+        if (stream) { stop(); return; }
+        navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } }).then(function (s) {
+          stream = s;
+          video.srcObject = s;
+          view.hidden = false;
+          scan.textContent = "Stop";
+          return video.play();
+        }).then(function () {
+          var detector = new BarcodeDetector({ formats: ["qr_code"] });
+          var look = function () {
+            if (!stream) return;
+            detector.detect(video).then(function (found) {
+              if (!stream) return;
+              // Only our own codes: 8 letters and numbers.
+              if (found.length && /^[2-9A-HJ-NP-Z]{8}$/.test(found[0].rawValue)) {
+                code.value = found[0].rawValue;
+                stop();
+                code.form.requestSubmit();
+                return;
+              }
+              setTimeout(look, 200);
+            }, function () { setTimeout(look, 500); });
+          };
+          look();
+        }).catch(stop);
+      });
+    });
+  }
+
   // One tap, one request.
   document.addEventListener("submit", function (e) {
     if (!e.target.matches("form[data-once]")) return;

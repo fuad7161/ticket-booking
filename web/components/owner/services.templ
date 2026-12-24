@@ -124,7 +124,7 @@ templ ServicePage(f ServiceForm) {
 						</fieldset>
 					}
 					if f.Ask == AskMore {
-						@countField(f, "Add more " + strings.ToLower(f.Words.People) + "? How many?")
+						@countField(f, "Add more "+strings.ToLower(f.Words.People)+"? How many?")
 					}
 			}
 			<div>

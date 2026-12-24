@@ -209,3 +209,16 @@ ORDER BY start_time, id;
 -- Services that have at least one future time customers could see.
 SELECT DISTINCT service_id FROM slots
 WHERE provider_id = @provider_id AND status = 'open' AND start_time > @now;
+
+-- name: ListBookedSlotsStarting :many
+-- Slots with bookings that start in [from, to), for cancelling a day.
+SELECT id FROM slots
+WHERE provider_id = @provider_id AND resource_id = ANY(@resource_ids::bigint[]) AND booked_count > 0
+  AND start_time >= @from_time AND start_time < @to_time
+ORDER BY id;
+
+-- name: ListBlocksIn :many
+SELECT lower(during)::timestamptz AS start_time, upper(during)::timestamptz AS end_time FROM busy_blocks
+WHERE provider_id = @provider_id AND resource_id = @resource_id
+  AND during && tstzrange(@start_time::timestamptz, @end_time::timestamptz, '[)')
+ORDER BY lower(during);

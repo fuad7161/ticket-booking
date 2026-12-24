@@ -15,3 +15,11 @@
 .idea/
 .vscode/
 .DS_Store
+
+# Backups hold customers' data
+/backups/
+*.dump
+
+# End-to-end tests
+/e2e/node_modules/
+/e2e/test-results/

@@ -20,6 +20,8 @@ var (
 	ErrTooEarly         = errors.New("booking: online booking not open yet")         // beyond max_advance
 	ErrDifferentService = errors.New("booking: can only move to a time of the same service")
 	ErrSameSlot         = errors.New("booking: already booked at this time")
+	ErrTooManyUpcoming  = errors.New("booking: this phone number has too many upcoming bookings")
+	ErrPhoneBlocked     = errors.New("booking: online booking is off for this phone number")
 
 	// Cancel / attendance.
 	ErrCancelClosed      = errors.New("booking: online cancellation closed") // customer, after the cut-off

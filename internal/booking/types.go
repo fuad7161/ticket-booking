@@ -70,6 +70,7 @@ type Booking struct {
 	CancelReason  string
 	CancelledAt   *time.Time
 	CreatedAt     time.Time
+	RemindedAt    *time.Time // when the provider last sent a reminder
 }
 
 func bookingFromRow(r store.GetBookingDetailRow) Booking {
@@ -94,6 +95,7 @@ func bookingFromRow(r store.GetBookingDetailRow) Booking {
 		CancelReason: r.CancelReason,
 		CancelledAt:  r.CancelledAt,
 		CreatedAt:    r.CreatedAt,
+		RemindedAt:   r.RemindedAt,
 	}
 	if r.CustomerPhone != nil {
 		b.CustomerPhone = *r.CustomerPhone

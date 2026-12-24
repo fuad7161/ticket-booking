@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/mail"
 	"net/url"
 	"os"
 	"strconv"
@@ -33,8 +34,32 @@ type Config struct {
 
 	SessionSecret string
 
+	Mail Mail
+	// Web push keys (`app vapid-keys` makes a pair). Empty: push is off.
+	VAPIDPublicKey, VAPIDPrivateKey string
+
+	ContactEmail    string // shown to people who need help; may be empty
+	AlertWebhookURL string // errors are posted here (Slack, Discord); may be empty
+	RetentionMonths int    // customers without a visit for this long are anonymized; 0: never
+
 	RequestTimeout  time.Duration
 	ShutdownTimeout time.Duration
+}
+
+// Mail drivers.
+const (
+	MailOff     = "off"     // no emails: accounts work without them
+	MailConsole = "console" // printed to the log, development only
+	MailSMTP    = "smtp"    // really sent
+)
+
+// Mail is how account emails are sent.
+type Mail struct {
+	Driver                 string
+	Host, Port, User, Pass string
+	From                   *mail.Address
+	DailyLimit             int
+	MonthlyLimit           int // 0: none
 }
 
 // IsProd reports whether the app runs in production.
@@ -80,10 +105,59 @@ func LoadFrom(getenv func(string) string) (Config, error) {
 		}
 	}
 
+	cfg.Mail = r.mail(cfg.IsProd())
+	cfg.VAPIDPublicKey, cfg.VAPIDPrivateKey = r.str("VAPID_PUBLIC_KEY", ""), r.str("VAPID_PRIVATE_KEY", "")
+	if (cfg.VAPIDPublicKey == "") != (cfg.VAPIDPrivateKey == "") {
+		r.fail("set both VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY, or neither")
+	}
+	cfg.ContactEmail = r.str("CONTACT_EMAIL", "")
+	if v := r.str("ALERT_WEBHOOK_URL", ""); v != "" {
+		if u := r.url("ALERT_WEBHOOK_URL", ""); u != nil {
+			cfg.AlertWebhookURL = u.String()
+		}
+	}
+	if cfg.RetentionMonths = r.int("RETENTION_MONTHS", 24); cfg.RetentionMonths != 0 && cfg.RetentionMonths < 3 {
+		r.fail("RETENTION_MONTHS must be 0 (never) or at least 3")
+	}
+
 	if len(r.errs) > 0 {
 		return Config{}, fmt.Errorf("invalid config:\n  %w", errors.Join(r.errs...))
 	}
 	return cfg, nil
+}
+
+func (r *reader) mail(prod bool) Mail {
+	def := MailConsole
+	if prod {
+		def = MailOff
+	}
+	m := Mail{
+		Driver: r.str("MAIL_DRIVER", def), Host: r.str("SMTP_HOST", "smtp-relay.brevo.com"), Port: r.str("SMTP_PORT", "587"),
+		User: r.str("SMTP_USER", ""), Pass: r.str("SMTP_PASS", ""),
+		DailyLimit: r.int("EMAIL_DAILY_LIMIT", 280), MonthlyLimit: r.int("EMAIL_MONTHLY_LIMIT", 0),
+	}
+	switch m.Driver {
+	case MailOff:
+	case MailConsole:
+		if prod {
+			r.fail("MAIL_DRIVER=console would write secret links to the logs in prod: use smtp or off")
+		}
+	case MailSMTP:
+		if m.User == "" || m.Pass == "" {
+			r.fail("SMTP_USER and SMTP_PASS are required with MAIL_DRIVER=smtp")
+		}
+		from, err := mail.ParseAddress(r.str("EMAIL_FROM", ""))
+		if err != nil {
+			r.fail("EMAIL_FROM must be an address like \"Name <no-reply@example.com>\" with MAIL_DRIVER=smtp")
+		}
+		m.From = from
+		if m.DailyLimit < 1 || m.MonthlyLimit < 0 {
+			r.fail("EMAIL_DAILY_LIMIT must be at least 1 and EMAIL_MONTHLY_LIMIT at least 0")
+		}
+	default:
+		r.fail("MAIL_DRIVER must be smtp, console or off, got %q", m.Driver)
+	}
+	return m
 }
 
 // listenAddr picks the listen address: ADDR if set, else the PORT that hosts

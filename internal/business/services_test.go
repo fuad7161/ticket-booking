@@ -212,10 +212,10 @@ func TestPeople(t *testing.T) {
 	if err := e.svc.ArchivePerson(e.ctx, other.ID, first, true); !errors.Is(err, ErrNotFound) {
 		t.Errorf("archived another business's person: %v", err)
 	}
-	if err := e.svc.Update(e.ctx, p.ID, "New name", "01711-000002", "turf"); err != nil {
+	if err := e.svc.Update(e.ctx, p.ID, "New name", "01711-000002", "turf", 0); err != nil {
 		t.Error(err)
 	}
-	wantInvalid(t, e.svc.Update(e.ctx, p.ID, "", "1", ""), "phone")
+	wantInvalid(t, e.svc.Update(e.ctx, p.ID, "", "1", "", 0), "phone")
 }
 
 func (e *env) names(p store.Provider, svc store.Service) string {
@@ -314,7 +314,7 @@ func TestAddPlacesToOldService(t *testing.T) {
 	e := newEnv(t)
 	p := e.business("a@example.com", "Goal Box")
 	svc := e.save(p, 0, func(in *ServiceInput) { in.Name = "Football" }, false)
-	if err := e.svc.Update(e.ctx, p.ID, p.Name, "01711-000001", "turf"); err != nil {
+	if err := e.svc.Update(e.ctx, p.ID, p.Name, "01711-000001", "turf", 0); err != nil {
 		t.Fatal(err)
 	}
 	e.save(p, svc.ID, func(in *ServiceInput) { in.Name, in.NewPlaces = "Football", 1 }, false)
@@ -325,7 +325,7 @@ func TestAddPlacesToOldService(t *testing.T) {
 	// The same when the next thing added is another game.
 	p = e.business("b@example.com", "Play Zone")
 	svc = e.save(p, 0, func(in *ServiceInput) { in.Name = "Football" }, false)
-	if err := e.svc.Update(e.ctx, p.ID, p.Name, "01711-000001", "turf"); err != nil {
+	if err := e.svc.Update(e.ctx, p.ID, p.Name, "01711-000001", "turf", 0); err != nil {
 		t.Fatal(err)
 	}
 	courts := e.save(p, 0, func(in *ServiceInput) { in.Name, in.NewPlaces = "Badminton", 2 }, false)

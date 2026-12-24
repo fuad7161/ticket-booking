@@ -655,7 +655,7 @@ func siteFooter() templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 58, ". All rights reserved.</p><p>Made for barbers, tutors, studios and everyone who runs on appointments.</p></div></div></footer>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 58, ". All rights reserved.</p><p><a class=\"footer-link\" href=\"/privacy\">Privacy</a> · <a class=\"footer-link\" href=\"/terms\">Terms</a></p><p>Made for barbers, tutors, studios and everyone who runs on appointments.</p></div></div></footer>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}

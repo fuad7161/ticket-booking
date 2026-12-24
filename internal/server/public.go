@@ -73,6 +73,19 @@ func (s *Server) findBusiness(w http.ResponseWriter, r *http.Request) (business,
 		s.fail(w, r, err)
 		return business{}, false
 	}
+	// With email on, a page opens once its owner confirmed their address.
+	if s.Auth != nil && s.Auth.MailOn() {
+		a, err := s.Queries.GetAccountByProvider(r.Context(), p.ID)
+		if err != nil && !isNoRows(err) { // demo businesses have no account
+			s.fail(w, r, err)
+			return business{}, false
+		}
+		if err == nil && a.ConfirmedAt == nil {
+			s.message(w, r, http.StatusNotFound, "This page isn't open yet",
+				"The owner still has to confirm their email address. If this is your business, tap the link we emailed you.")
+			return business{}, false
+		}
+	}
 	return b, true
 }
 
@@ -452,12 +465,13 @@ func (s *Server) book(w http.ResponseWriter, r *http.Request) {
 		s.formError(w, r, public.BookCard(f), public.BookPage(f))
 	}
 
-	var nameErr, phoneErr string
-	switch {
-	case in.name == "":
+	if r.PostFormValue("website") != "" || !s.bookByIP.take(s.clientIP(r)) {
+		invalid(func(f *public.BookForm) { f.Alert = tooManyTries })
+		return
+	}
+	nameErr, phoneErr := nameProblem(in.name), ""
+	if in.name == "" {
 		nameErr = "Enter your name."
-	case utf8.RuneCountInString(in.name) > 100 || !utf8.ValidString(in.name) || strings.ContainsRune(in.name, 0):
-		nameErr = "Enter a shorter name (up to 100 letters)."
 	}
 	e164, err := phone.Parse(in.phone, phone.Region(b.Phone))
 	if err != nil {
@@ -470,6 +484,11 @@ func (s *Server) book(w http.ResponseWriter, r *http.Request) {
 	if in.qty < 1 {
 		in.qty = 1
 		invalid(func(f *public.BookForm) { f.Alert = "Choose how many you need." })
+		return
+	}
+
+	if !s.bookByPhone.take(fmt.Sprintf("%d %s", b.ID, e164)) {
+		invalid(func(f *public.BookForm) { f.Alert = tooManyTries })
 		return
 	}
 
@@ -516,6 +535,14 @@ func (s *Server) book(w http.ResponseWriter, r *http.Request) {
 				f.Alert = fmt.Sprintf("You can book up to %d at a time.", svc.MaxPerBooking)
 			}
 		})
+	case errors.Is(err, booking.ErrTooManyUpcoming):
+		invalid(func(f *public.BookForm) {
+			f.Alert = "This phone number already has the most upcoming bookings " + b.Name + " allows. Cancel one first, or contact them below."
+		})
+	case errors.Is(err, booking.ErrPhoneBlocked):
+		invalid(func(f *public.BookForm) {
+			f.Alert = "This phone number can't book online. Please contact " + b.Name + " below."
+		})
 	default:
 		msg := timeProblem(err, svc)
 		if msg == "" {
@@ -531,6 +558,17 @@ func (s *Server) book(w http.ResponseWriter, r *http.Request) {
 			f.Alert = "That didn't go through. Please try again."
 		})
 	}
+}
+
+// nameProblem checks a customer's name.
+func nameProblem(name string) string {
+	switch {
+	case name == "":
+		return "Enter a name."
+	case utf8.RuneCountInString(name) > 100 || !utf8.ValidString(name) || strings.ContainsRune(name, 0):
+		return "Enter a shorter name (up to 100 letters)."
+	}
+	return ""
 }
 
 // timeProblem says why a time can't be taken, or "" for other errors.

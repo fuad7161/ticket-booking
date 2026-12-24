@@ -28,3 +28,5 @@ services:
       # BASE_URL defaults to RENDER_EXTERNAL_URL. Set it only for a custom domain:
       # - key: BASE_URL
       #   value: https://book.example.com
+      # Email, push and alerts are off until you add their settings in the
+      # Render dashboard: see docs/OPERATIONS.md.

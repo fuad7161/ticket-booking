@@ -124,3 +124,17 @@
     @apply pointer-events-none opacity-60;
   }
 }
+@layer components {
+  .legal {
+    @apply mt-2 text-ink-700;
+  }
+  .legal h2 {
+    @apply mt-7 text-lg font-semibold tracking-tight text-ink-950;
+  }
+  .legal p {
+    @apply mt-2;
+  }
+  .legal a {
+    @apply font-medium break-all text-brand-700 underline underline-offset-3;
+  }
+}

@@ -40,7 +40,10 @@ func New(t testing.TB) *pgxpool.Pool {
 	}
 	defer admin.Close()
 	// Extensions are database-wide and live in public, so create them once here.
-	if _, err := admin.Exec(ctx, "CREATE EXTENSION IF NOT EXISTS btree_gist"); err != nil {
+	// The lock is for a brand-new database: IF NOT EXISTS alone fails when
+	// two test packages create the extension at the same moment. Both
+	// statements run in one implicit transaction, which releases it.
+	if _, err := admin.Exec(ctx, "SELECT pg_advisory_xact_lock(727001); CREATE EXTENSION IF NOT EXISTS btree_gist"); err != nil {
 		t.Fatalf("dbtest: create extension: %v", err)
 	}
 	if _, err := admin.Exec(ctx, "CREATE SCHEMA "+schema); err != nil {

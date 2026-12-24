@@ -142,10 +142,11 @@ func (s *Service) ArchivePerson(ctx context.Context, providerID, id int64, archi
 	return s.sync(ctx, providerID, services...)
 }
 
-// Update changes the business's name, phone number and type (the words on
-// the owner's pages). The link and the
+// Update changes the business's name, phone number, type (the words on the
+// owner's pages) and how many upcoming bookings one customer may have. 0
+// keeps that limit as it is. The link and the
 // timezone stay: customers have the link, and bookings have their times.
-func (s *Service) Update(ctx context.Context, providerID int64, name, number, kind string) error {
+func (s *Service) Update(ctx context.Context, providerID int64, name, number, kind string, maxUpcoming int) error {
 	return s.change(ctx, providerID, func(q *store.Queries, p store.Provider) error {
 		v := Invalid{}
 		name, problem := cleanName(name)
@@ -157,14 +158,24 @@ func (s *Service) Update(ctx context.Context, providerID int64, name, number, ki
 		if err != nil {
 			v["phone"] = "Enter a phone number customers can call, like " + phone.Example(region) + "."
 		}
+		if maxUpcoming == 0 {
+			maxUpcoming = int(p.MaxUpcoming)
+		}
+		if maxUpcoming < 1 || maxUpcoming > 100 {
+			v["upcoming"] = "Choose from 1 to 100."
+		}
 		if err := v.orNil(); err != nil {
 			return err
 		}
-		if _, err := q.UpdateProvider(ctx, store.UpdateProviderParams{ID: p.ID, Name: name, Phone: number, Timezone: p.Timezone, Currency: p.Currency, BusinessType: FindType(kind).ID}); err != nil {
+		if _, err := q.UpdateProvider(ctx, store.UpdateProviderParams{
+			ID: p.ID, Name: name, Phone: number, Timezone: p.Timezone, Currency: p.Currency,
+			BusinessType: FindType(kind).ID, MaxUpcoming: int32(maxUpcoming),
+		}); err != nil {
 			return err
 		}
 		return booking.AuditTx(ctx, q, p.ID, booking.Provider, "provider.update", "provider", p.ID,
-			map[string]any{"name": p.Name, "phone": p.Phone, "type": p.BusinessType}, map[string]any{"name": name, "phone": number, "type": FindType(kind).ID})
+			map[string]any{"name": p.Name, "phone": p.Phone, "type": p.BusinessType, "max_upcoming": p.MaxUpcoming},
+			map[string]any{"name": name, "phone": number, "type": FindType(kind).ID, "max_upcoming": maxUpcoming})
 	})
 }
 

@@ -10,6 +10,39 @@ import (
 	"time"
 )
 
+const anonymizeCustomer = `-- name: AnonymizeCustomer :exec
+UPDATE customers SET name = 'Deleted customer', phone = NULL, email = NULL, anonymized_at = $1::timestamptz, updated_at = now()
+WHERE id = $2 AND provider_id = $3
+`
+
+type AnonymizeCustomerParams struct {
+	At         time.Time
+	ID         int64
+	ProviderID int64
+}
+
+func (q *Queries) AnonymizeCustomer(ctx context.Context, arg AnonymizeCustomerParams) error {
+	_, err := q.db.Exec(ctx, anonymizeCustomer, arg.At, arg.ID, arg.ProviderID)
+	return err
+}
+
+const blockPhone = `-- name: BlockPhone :execrows
+INSERT INTO blocked_phones (provider_id, phone) VALUES ($1, $2) ON CONFLICT DO NOTHING
+`
+
+type BlockPhoneParams struct {
+	ProviderID int64
+	Phone      string
+}
+
+func (q *Queries) BlockPhone(ctx context.Context, arg BlockPhoneParams) (int64, error) {
+	result, err := q.db.Exec(ctx, blockPhone, arg.ProviderID, arg.Phone)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const cancelBooking = `-- name: CancelBooking :execrows
 UPDATE bookings
 SET status = 'cancelled', cancelled_by = $1::text, cancel_reason = $2,
@@ -39,11 +72,103 @@ func (q *Queries) CancelBooking(ctx context.Context, arg CancelBookingParams) (i
 	return result.RowsAffected(), nil
 }
 
+const clearCustomerAudit = `-- name: ClearCustomerAudit :exec
+UPDATE audit_log a SET before = a.before - 'reason', after = a.after - 'reason' FROM bookings b
+WHERE a.entity = 'booking' AND a.entity_id = b.id AND a.provider_id = b.provider_id
+  AND b.provider_id = $1 AND b.customer_id = $2 AND (a.before ? 'reason' OR a.after ? 'reason')
+`
+
+type ClearCustomerAuditParams struct {
+	ProviderID int64
+	CustomerID int64
+}
+
+func (q *Queries) ClearCustomerAudit(ctx context.Context, arg ClearCustomerAuditParams) error {
+	_, err := q.db.Exec(ctx, clearCustomerAudit, arg.ProviderID, arg.CustomerID)
+	return err
+}
+
+const clearCustomerMessages = `-- name: ClearCustomerMessages :exec
+UPDATE notifications n SET message = '' FROM bookings b
+WHERE b.id = n.booking_id AND b.provider_id = n.provider_id
+  AND n.provider_id = $1 AND b.customer_id = $2 AND n.message <> ''
+`
+
+type ClearCustomerMessagesParams struct {
+	ProviderID int64
+	CustomerID int64
+}
+
+// What was written to or about this customer may name them.
+func (q *Queries) ClearCustomerMessages(ctx context.Context, arg ClearCustomerMessagesParams) error {
+	_, err := q.db.Exec(ctx, clearCustomerMessages, arg.ProviderID, arg.CustomerID)
+	return err
+}
+
+const clearCustomerReasons = `-- name: ClearCustomerReasons :exec
+UPDATE bookings SET cancel_reason = '', updated_at = now()
+WHERE provider_id = $1 AND customer_id = $2 AND cancel_reason <> ''
+`
+
+type ClearCustomerReasonsParams struct {
+	ProviderID int64
+	CustomerID int64
+}
+
+func (q *Queries) ClearCustomerReasons(ctx context.Context, arg ClearCustomerReasonsParams) error {
+	_, err := q.db.Exec(ctx, clearCustomerReasons, arg.ProviderID, arg.CustomerID)
+	return err
+}
+
+const countCustomerUpcoming = `-- name: CountCustomerUpcoming :one
+SELECT count(*) FROM bookings b JOIN slots s ON s.id = b.slot_id AND s.provider_id = b.provider_id
+WHERE b.provider_id = $1 AND b.customer_id = $2 AND b.status = 'confirmed' AND s.end_time > $3
+`
+
+type CountCustomerUpcomingParams struct {
+	ProviderID int64
+	CustomerID int64
+	Now        time.Time
+}
+
+func (q *Queries) CountCustomerUpcoming(ctx context.Context, arg CountCustomerUpcomingParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countCustomerUpcoming, arg.ProviderID, arg.CustomerID, arg.Now)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const countUnreadNews = `-- name: CountUnreadNews :one
+SELECT count(*) FROM notifications WHERE provider_id = $1 AND recipient = 'provider' AND read_at IS NULL
+`
+
+func (q *Queries) CountUnreadNews(ctx context.Context, providerID int64) (int64, error) {
+	row := q.db.QueryRow(ctx, countUnreadNews, providerID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const deleteCustomerPush = `-- name: DeleteCustomerPush :exec
+DELETE FROM push_subscriptions p USING bookings b
+WHERE b.id = p.booking_id AND b.provider_id = p.provider_id AND p.provider_id = $1 AND b.customer_id = $2
+`
+
+type DeleteCustomerPushParams struct {
+	ProviderID int64
+	CustomerID int64
+}
+
+func (q *Queries) DeleteCustomerPush(ctx context.Context, arg DeleteCustomerPushParams) error {
+	_, err := q.db.Exec(ctx, deleteCustomerPush, arg.ProviderID, arg.CustomerID)
+	return err
+}
+
 const getBookingDetail = `-- name: GetBookingDetail :one
 SELECT
     b.id, b.provider_id, b.slot_id, b.customer_id, b.quantity, b.status, b.code,
     b.service_name, b.price_minor, b.currency, b.created_via, b.cancelled_by,
-    b.cancel_reason, b.cancelled_at, b.status_changed_at, b.created_at,
+    b.cancel_reason, b.cancelled_at, b.status_changed_at, b.created_at, b.reminded_at,
     s.service_id, s.resource_id, r.name AS resource_name, s.start_time, s.end_time,
     c.name AS customer_name, c.phone AS customer_phone
 FROM bookings b
@@ -75,6 +200,7 @@ type GetBookingDetailRow struct {
 	CancelledAt     *time.Time
 	StatusChangedAt time.Time
 	CreatedAt       time.Time
+	RemindedAt      *time.Time
 	ServiceID       int64
 	ResourceID      int64
 	ResourceName    string
@@ -104,6 +230,7 @@ func (q *Queries) GetBookingDetail(ctx context.Context, arg GetBookingDetailPara
 		&i.CancelledAt,
 		&i.StatusChangedAt,
 		&i.CreatedAt,
+		&i.RemindedAt,
 		&i.ServiceID,
 		&i.ResourceID,
 		&i.ResourceName,
@@ -287,11 +414,216 @@ func (q *Queries) InsertNotification(ctx context.Context, arg InsertNotification
 	return err
 }
 
+const isPhoneBlocked = `-- name: IsPhoneBlocked :one
+SELECT EXISTS (SELECT 1 FROM blocked_phones WHERE provider_id = $1 AND phone = $2)::boolean
+`
+
+type IsPhoneBlockedParams struct {
+	ProviderID int64
+	Phone      string
+}
+
+func (q *Queries) IsPhoneBlocked(ctx context.Context, arg IsPhoneBlockedParams) (bool, error) {
+	row := q.db.QueryRow(ctx, isPhoneBlocked, arg.ProviderID, arg.Phone)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const listBookingsBetween = `-- name: ListBookingsBetween :many
+SELECT
+    b.id, b.provider_id, b.slot_id, b.customer_id, b.quantity, b.status, b.code,
+    b.service_name, b.price_minor, b.currency, b.created_via, b.cancelled_by,
+    b.cancel_reason, b.cancelled_at, b.status_changed_at, b.created_at, b.reminded_at,
+    s.service_id, s.resource_id, r.name AS resource_name, s.start_time, s.end_time,
+    c.name AS customer_name, c.phone AS customer_phone
+FROM bookings b
+JOIN slots s ON s.id = b.slot_id AND s.provider_id = b.provider_id
+JOIN resources r ON r.id = s.resource_id AND r.provider_id = s.provider_id
+JOIN customers c ON c.id = b.customer_id AND c.provider_id = b.provider_id
+WHERE b.provider_id = $1 AND s.start_time >= $2 AND s.start_time < $3
+ORDER BY s.start_time, r.id, b.id
+`
+
+type ListBookingsBetweenParams struct {
+	ProviderID int64
+	FromTime   time.Time
+	ToTime     time.Time
+}
+
+type ListBookingsBetweenRow struct {
+	ID              int64
+	ProviderID      int64
+	SlotID          int64
+	CustomerID      int64
+	Quantity        int32
+	Status          string
+	Code            string
+	ServiceName     string
+	PriceMinor      *int64
+	Currency        string
+	CreatedVia      string
+	CancelledBy     *string
+	CancelReason    string
+	CancelledAt     *time.Time
+	StatusChangedAt time.Time
+	CreatedAt       time.Time
+	RemindedAt      *time.Time
+	ServiceID       int64
+	ResourceID      int64
+	ResourceName    string
+	StartTime       time.Time
+	EndTime         time.Time
+	CustomerName    string
+	CustomerPhone   *string
+}
+
+// The owner's day or week, cancelled ones included. Same columns as GetBookingDetail.
+func (q *Queries) ListBookingsBetween(ctx context.Context, arg ListBookingsBetweenParams) ([]ListBookingsBetweenRow, error) {
+	rows, err := q.db.Query(ctx, listBookingsBetween, arg.ProviderID, arg.FromTime, arg.ToTime)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListBookingsBetweenRow{}
+	for rows.Next() {
+		var i ListBookingsBetweenRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.ProviderID,
+			&i.SlotID,
+			&i.CustomerID,
+			&i.Quantity,
+			&i.Status,
+			&i.Code,
+			&i.ServiceName,
+			&i.PriceMinor,
+			&i.Currency,
+			&i.CreatedVia,
+			&i.CancelledBy,
+			&i.CancelReason,
+			&i.CancelledAt,
+			&i.StatusChangedAt,
+			&i.CreatedAt,
+			&i.RemindedAt,
+			&i.ServiceID,
+			&i.ResourceID,
+			&i.ResourceName,
+			&i.StartTime,
+			&i.EndTime,
+			&i.CustomerName,
+			&i.CustomerPhone,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listBookingsForExport = `-- name: ListBookingsForExport :many
+SELECT
+    b.id, b.provider_id, b.slot_id, b.customer_id, b.quantity, b.status, b.code,
+    b.service_name, b.price_minor, b.currency, b.created_via, b.cancelled_by,
+    b.cancel_reason, b.cancelled_at, b.status_changed_at, b.created_at, b.reminded_at,
+    s.service_id, s.resource_id, r.name AS resource_name, s.start_time, s.end_time,
+    c.name AS customer_name, c.phone AS customer_phone
+FROM bookings b
+JOIN slots s ON s.id = b.slot_id AND s.provider_id = b.provider_id
+JOIN resources r ON r.id = s.resource_id AND r.provider_id = s.provider_id
+JOIN customers c ON c.id = b.customer_id AND c.provider_id = b.provider_id
+WHERE b.provider_id = $1 AND b.id > $2
+ORDER BY b.id
+LIMIT $3
+`
+
+type ListBookingsForExportParams struct {
+	ProviderID int64
+	AfterID    int64
+	PageSize   int32
+}
+
+type ListBookingsForExportRow struct {
+	ID              int64
+	ProviderID      int64
+	SlotID          int64
+	CustomerID      int64
+	Quantity        int32
+	Status          string
+	Code            string
+	ServiceName     string
+	PriceMinor      *int64
+	Currency        string
+	CreatedVia      string
+	CancelledBy     *string
+	CancelReason    string
+	CancelledAt     *time.Time
+	StatusChangedAt time.Time
+	CreatedAt       time.Time
+	RemindedAt      *time.Time
+	ServiceID       int64
+	ResourceID      int64
+	ResourceName    string
+	StartTime       time.Time
+	EndTime         time.Time
+	CustomerName    string
+	CustomerPhone   *string
+}
+
+// One page of the export, oldest first. Same columns as GetBookingDetail.
+func (q *Queries) ListBookingsForExport(ctx context.Context, arg ListBookingsForExportParams) ([]ListBookingsForExportRow, error) {
+	rows, err := q.db.Query(ctx, listBookingsForExport, arg.ProviderID, arg.AfterID, arg.PageSize)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListBookingsForExportRow{}
+	for rows.Next() {
+		var i ListBookingsForExportRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.ProviderID,
+			&i.SlotID,
+			&i.CustomerID,
+			&i.Quantity,
+			&i.Status,
+			&i.Code,
+			&i.ServiceName,
+			&i.PriceMinor,
+			&i.Currency,
+			&i.CreatedVia,
+			&i.CancelledBy,
+			&i.CancelReason,
+			&i.CancelledAt,
+			&i.StatusChangedAt,
+			&i.CreatedAt,
+			&i.RemindedAt,
+			&i.ServiceID,
+			&i.ResourceID,
+			&i.ResourceName,
+			&i.StartTime,
+			&i.EndTime,
+			&i.CustomerName,
+			&i.CustomerPhone,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listConfirmedInSlots = `-- name: ListConfirmedInSlots :many
 SELECT
     b.id, b.provider_id, b.slot_id, b.customer_id, b.quantity, b.status, b.code,
     b.service_name, b.price_minor, b.currency, b.created_via, b.cancelled_by,
-    b.cancel_reason, b.cancelled_at, b.status_changed_at, b.created_at,
+    b.cancel_reason, b.cancelled_at, b.status_changed_at, b.created_at, b.reminded_at,
     s.service_id, s.resource_id, r.name AS resource_name, s.start_time, s.end_time,
     c.name AS customer_name, c.phone AS customer_phone
 FROM bookings b
@@ -324,6 +656,7 @@ type ListConfirmedInSlotsRow struct {
 	CancelledAt     *time.Time
 	StatusChangedAt time.Time
 	CreatedAt       time.Time
+	RemindedAt      *time.Time
 	ServiceID       int64
 	ResourceID      int64
 	ResourceName    string
@@ -360,6 +693,7 @@ func (q *Queries) ListConfirmedInSlots(ctx context.Context, arg ListConfirmedInS
 			&i.CancelledAt,
 			&i.StatusChangedAt,
 			&i.CreatedAt,
+			&i.RemindedAt,
 			&i.ServiceID,
 			&i.ResourceID,
 			&i.ResourceName,
@@ -416,8 +750,91 @@ func (q *Queries) ListCustomerUpdates(ctx context.Context, arg ListCustomerUpdat
 	return items, nil
 }
 
+const listInactiveCustomers = `-- name: ListInactiveCustomers :many
+SELECT c.id, c.provider_id FROM customers c
+WHERE c.anonymized_at IS NULL AND c.updated_at < $1
+  AND NOT EXISTS (SELECT 1 FROM bookings b JOIN slots s ON s.id = b.slot_id WHERE b.customer_id = c.id AND s.end_time >= $1)
+ORDER BY c.id LIMIT 500
+`
+
+type ListInactiveCustomersRow struct {
+	ID         int64
+	ProviderID int64
+}
+
+// System job: customers of any business whose last visit was long ago.
+func (q *Queries) ListInactiveCustomers(ctx context.Context, before time.Time) ([]ListInactiveCustomersRow, error) {
+	rows, err := q.db.Query(ctx, listInactiveCustomers, before)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListInactiveCustomersRow{}
+	for rows.Next() {
+		var i ListInactiveCustomersRow
+		if err := rows.Scan(&i.ID, &i.ProviderID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listProviderNews = `-- name: ListProviderNews :many
+SELECT n.id, n.kind, n.read_at, n.created_at, n.booking_id, b.service_name, c.name AS customer_name, s.start_time
+FROM notifications n
+JOIN bookings b ON b.id = n.booking_id AND b.provider_id = n.provider_id
+JOIN customers c ON c.id = b.customer_id AND c.provider_id = b.provider_id
+JOIN slots s ON s.id = b.slot_id AND s.provider_id = b.provider_id
+WHERE n.provider_id = $1 AND n.recipient = 'provider'
+ORDER BY n.id DESC LIMIT 50
+`
+
+type ListProviderNewsRow struct {
+	ID           int64
+	Kind         string
+	ReadAt       *time.Time
+	CreatedAt    time.Time
+	BookingID    *int64
+	ServiceName  string
+	CustomerName string
+	StartTime    time.Time
+}
+
+func (q *Queries) ListProviderNews(ctx context.Context, providerID int64) ([]ListProviderNewsRow, error) {
+	rows, err := q.db.Query(ctx, listProviderNews, providerID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListProviderNewsRow{}
+	for rows.Next() {
+		var i ListProviderNewsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Kind,
+			&i.ReadAt,
+			&i.CreatedAt,
+			&i.BookingID,
+			&i.ServiceName,
+			&i.CustomerName,
+			&i.StartTime,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockBooking = `-- name: LockBooking :one
-SELECT id, provider_id, slot_id, customer_id, quantity, status, code, manage_token_hash, idempotency_key, service_name, price_minor, currency, created_via, cancelled_by, cancel_reason, cancelled_at, status_changed_at, created_at, updated_at FROM bookings WHERE id = $1 AND provider_id = $2 FOR UPDATE
+SELECT id, provider_id, slot_id, customer_id, quantity, status, code, manage_token_hash, idempotency_key, service_name, price_minor, currency, created_via, cancelled_by, cancel_reason, cancelled_at, status_changed_at, created_at, updated_at, reminded_at FROM bookings WHERE id = $1 AND provider_id = $2 FOR UPDATE
 `
 
 type LockBookingParams struct {
@@ -449,12 +866,38 @@ func (q *Queries) LockBooking(ctx context.Context, arg LockBookingParams) (Booki
 		&i.StatusChangedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.RemindedAt,
+	)
+	return i, err
+}
+
+const lockCustomer = `-- name: LockCustomer :one
+SELECT id, provider_id, name, phone, email, created_at, updated_at, anonymized_at FROM customers WHERE id = $1 AND provider_id = $2 FOR UPDATE
+`
+
+type LockCustomerParams struct {
+	ID         int64
+	ProviderID int64
+}
+
+func (q *Queries) LockCustomer(ctx context.Context, arg LockCustomerParams) (Customer, error) {
+	row := q.db.QueryRow(ctx, lockCustomer, arg.ID, arg.ProviderID)
+	var i Customer
+	err := row.Scan(
+		&i.ID,
+		&i.ProviderID,
+		&i.Name,
+		&i.Phone,
+		&i.Email,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.AnonymizedAt,
 	)
 	return i, err
 }
 
 const lockSlotBookings = `-- name: LockSlotBookings :many
-SELECT id, provider_id, slot_id, customer_id, quantity, status, code, manage_token_hash, idempotency_key, service_name, price_minor, currency, created_via, cancelled_by, cancel_reason, cancelled_at, status_changed_at, created_at, updated_at FROM bookings
+SELECT id, provider_id, slot_id, customer_id, quantity, status, code, manage_token_hash, idempotency_key, service_name, price_minor, currency, created_via, cancelled_by, cancel_reason, cancelled_at, status_changed_at, created_at, updated_at, reminded_at FROM bookings
 WHERE provider_id = $1 AND slot_id = $2 AND status = 'confirmed'
 ORDER BY id
 FOR UPDATE
@@ -494,6 +937,7 @@ func (q *Queries) LockSlotBookings(ctx context.Context, arg LockSlotBookingsPara
 			&i.StatusChangedAt,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.RemindedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -505,9 +949,42 @@ func (q *Queries) LockSlotBookings(ctx context.Context, arg LockSlotBookingsPara
 	return items, nil
 }
 
+const markBookingNewsRead = `-- name: MarkBookingNewsRead :exec
+UPDATE notifications SET read_at = $1::timestamptz
+WHERE provider_id = $2 AND recipient = 'provider' AND read_at IS NULL AND booking_id = $3::bigint
+`
+
+type MarkBookingNewsReadParams struct {
+	Now        time.Time
+	ProviderID int64
+	BookingID  int64
+}
+
+func (q *Queries) MarkBookingNewsRead(ctx context.Context, arg MarkBookingNewsReadParams) error {
+	_, err := q.db.Exec(ctx, markBookingNewsRead, arg.Now, arg.ProviderID, arg.BookingID)
+	return err
+}
+
+const markNewsRead = `-- name: MarkNewsRead :exec
+UPDATE notifications SET read_at = $1::timestamptz
+WHERE provider_id = $2 AND recipient = 'provider' AND read_at IS NULL AND id <= $3
+`
+
+type MarkNewsReadParams struct {
+	Now        time.Time
+	ProviderID int64
+	UpTo       int64
+}
+
+// Up to the newest one the owner saw, so news arriving meanwhile stays new.
+func (q *Queries) MarkNewsRead(ctx context.Context, arg MarkNewsReadParams) error {
+	_, err := q.db.Exec(ctx, markNewsRead, arg.Now, arg.ProviderID, arg.UpTo)
+	return err
+}
+
 const moveBooking = `-- name: MoveBooking :exec
 UPDATE bookings
-SET slot_id = $1, updated_at = now()
+SET slot_id = $1, reminded_at = NULL, updated_at = now() -- a reminder was about the old time
 WHERE id = $2 AND provider_id = $3
 `
 
@@ -519,6 +996,126 @@ type MoveBookingParams struct {
 
 func (q *Queries) MoveBooking(ctx context.Context, arg MoveBookingParams) error {
 	_, err := q.db.Exec(ctx, moveBooking, arg.SlotID, arg.ID, arg.ProviderID)
+	return err
+}
+
+const searchBookings = `-- name: SearchBookings :many
+SELECT
+    b.id, b.provider_id, b.slot_id, b.customer_id, b.quantity, b.status, b.code,
+    b.service_name, b.price_minor, b.currency, b.created_via, b.cancelled_by,
+    b.cancel_reason, b.cancelled_at, b.status_changed_at, b.created_at, b.reminded_at,
+    s.service_id, s.resource_id, r.name AS resource_name, s.start_time, s.end_time,
+    c.name AS customer_name, c.phone AS customer_phone
+FROM bookings b
+JOIN slots s ON s.id = b.slot_id AND s.provider_id = b.provider_id
+JOIN resources r ON r.id = s.resource_id AND r.provider_id = s.provider_id
+JOIN customers c ON c.id = b.customer_id AND c.provider_id = b.provider_id
+WHERE b.provider_id = $1 AND (
+    ($2::text <> '' AND c.name ILIKE $2::text)
+    OR ($3::text <> '' AND c.phone LIKE $3::text)
+    OR b.code = $4::text)
+ORDER BY s.start_time DESC, b.id DESC
+LIMIT 50
+`
+
+type SearchBookingsParams struct {
+	ProviderID int64
+	NameLike   string
+	PhoneLike  string
+	Code       string
+}
+
+type SearchBookingsRow struct {
+	ID              int64
+	ProviderID      int64
+	SlotID          int64
+	CustomerID      int64
+	Quantity        int32
+	Status          string
+	Code            string
+	ServiceName     string
+	PriceMinor      *int64
+	Currency        string
+	CreatedVia      string
+	CancelledBy     *string
+	CancelReason    string
+	CancelledAt     *time.Time
+	StatusChangedAt time.Time
+	CreatedAt       time.Time
+	RemindedAt      *time.Time
+	ServiceID       int64
+	ResourceID      int64
+	ResourceName    string
+	StartTime       time.Time
+	EndTime         time.Time
+	CustomerName    string
+	CustomerPhone   *string
+}
+
+// By name, phone digits or code; an empty pattern matches nothing. Same columns as GetBookingDetail.
+func (q *Queries) SearchBookings(ctx context.Context, arg SearchBookingsParams) ([]SearchBookingsRow, error) {
+	rows, err := q.db.Query(ctx, searchBookings,
+		arg.ProviderID,
+		arg.NameLike,
+		arg.PhoneLike,
+		arg.Code,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []SearchBookingsRow{}
+	for rows.Next() {
+		var i SearchBookingsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.ProviderID,
+			&i.SlotID,
+			&i.CustomerID,
+			&i.Quantity,
+			&i.Status,
+			&i.Code,
+			&i.ServiceName,
+			&i.PriceMinor,
+			&i.Currency,
+			&i.CreatedVia,
+			&i.CancelledBy,
+			&i.CancelReason,
+			&i.CancelledAt,
+			&i.StatusChangedAt,
+			&i.CreatedAt,
+			&i.RemindedAt,
+			&i.ServiceID,
+			&i.ResourceID,
+			&i.ResourceName,
+			&i.StartTime,
+			&i.EndTime,
+			&i.CustomerName,
+			&i.CustomerPhone,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const setBookingReminded = `-- name: SetBookingReminded :exec
+UPDATE bookings SET reminded_at = $1::timestamptz, updated_at = now()
+WHERE id = $2 AND provider_id = $3
+`
+
+type SetBookingRemindedParams struct {
+	RemindedAt time.Time
+	ID         int64
+	ProviderID int64
+}
+
+func (q *Queries) SetBookingReminded(ctx context.Context, arg SetBookingRemindedParams) error {
+	_, err := q.db.Exec(ctx, setBookingReminded, arg.RemindedAt, arg.ID, arg.ProviderID)
 	return err
 }
 
@@ -560,6 +1157,23 @@ type SetManageTokenHashParams struct {
 func (q *Queries) SetManageTokenHash(ctx context.Context, arg SetManageTokenHashParams) error {
 	_, err := q.db.Exec(ctx, setManageTokenHash, arg.ManageTokenHash, arg.ID, arg.ProviderID)
 	return err
+}
+
+const unblockPhone = `-- name: UnblockPhone :execrows
+DELETE FROM blocked_phones WHERE provider_id = $1 AND phone = $2
+`
+
+type UnblockPhoneParams struct {
+	ProviderID int64
+	Phone      string
+}
+
+func (q *Queries) UnblockPhone(ctx context.Context, arg UnblockPhoneParams) (int64, error) {
+	result, err := q.db.Exec(ctx, unblockPhone, arg.ProviderID, arg.Phone)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const upsertCustomer = `-- name: UpsertCustomer :one

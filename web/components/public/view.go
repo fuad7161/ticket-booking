@@ -135,6 +135,8 @@ type Manage struct {
 	MoveURL    string // empty when moving isn't possible
 	CancelURL  string
 	ChangeNote string // why it can't be changed online
+	PushKey    string // empty: notifications are off
+	PushURL    string
 	RebookURL  string
 }
 

@@ -251,6 +251,10 @@ templ BookCard(f BookForm) {
 						<p id="phone-help" class="mt-1.5 text-sm text-ink-600">Only used by { f.Business.Name } about this booking.</p>
 					}
 				</div>
+				<div class="sr-only" aria-hidden="true">
+					<label for="website">Leave this empty</label>
+					<input id="website" name="website" type="text" tabindex="-1" autocomplete="off"/>
+				</div>
 				<button type="submit" class="btn-primary w-full">{ f.Service.Button }</button>
 				if f.Service.Price != "Free" {
 					<p class="text-center text-sm text-ink-600">Nothing to pay now. You pay at the visit.</p>

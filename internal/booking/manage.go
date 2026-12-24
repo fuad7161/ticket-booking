@@ -282,32 +282,20 @@ func (e *Engine) CancelSlot(ctx context.Context, in CancelSlotInput) ([]Booking,
 			return ErrAlreadyStarted
 		}
 
-		bookings, err := q.LockSlotBookings(ctx, store.LockSlotBookingsParams{ProviderID: in.ProviderID, SlotID: slot.ID})
-		if err != nil {
-			return err
-		}
-		if in.OnlyIfEmpty && len(bookings) > 0 {
-			return ErrHasBookings
-		}
-		var total int32
-		befores := make([]Booking, 0, len(bookings))
-		for _, bk := range bookings {
-			before, err := getBooking(ctx, q, in.ProviderID, bk.ID)
+		if in.OnlyIfEmpty {
+			bookings, err := q.LockSlotBookings(ctx, store.LockSlotBookingsParams{ProviderID: in.ProviderID, SlotID: slot.ID})
 			if err != nil {
 				return err
 			}
-			befores = append(befores, before)
-			if err := cancelLocked(ctx, q, bk, in.Actor, reason, now); err != nil {
-				return err
-			}
-			total += bk.Quantity
-		}
-		count := slot.BookedCount
-		if total > 0 {
-			if count, err = q.AddBookedCount(ctx, store.AddBookedCountParams{Delta: -total, ID: slot.ID, ProviderID: in.ProviderID}); err != nil {
-				return err
+			if len(bookings) > 0 {
+				return ErrHasBookings
 			}
 		}
+		count, cancelled, err := e.cancelSlotBookings(ctx, tx, q, slot, in.Actor, reason, now)
+		if err != nil {
+			return err
+		}
+		affected = cancelled
 		if err := q.SetSlotStatus(ctx, store.SetSlotStatusParams{
 			Status: "cancelled", CancelReason: &reason, ID: slot.ID, ProviderID: in.ProviderID,
 		}); err != nil {
@@ -318,34 +306,53 @@ func (e *Engine) CancelSlot(ctx context.Context, in CancelSlotInput) ([]Booking,
 		if err := releaseIfUnused(ctx, q, slot, count); err != nil {
 			return err
 		}
-		if err := audit(ctx, q, in.ProviderID, in.Actor, "slot.cancel", "slot", slot.ID,
+		return audit(ctx, q, in.ProviderID, in.Actor, "slot.cancel", "slot", slot.ID,
 			map[string]any{"status": prevStatus},
-			map[string]any{"status": "cancelled", "reason": reason, "bookings_cancelled": len(bookings)}); err != nil {
-			return err
-		}
-
-		for i, bk := range bookings {
-			out, err := getBooking(ctx, q, in.ProviderID, bk.ID)
-			if err != nil {
-				return err
-			}
-			if err := audit(ctx, q, in.ProviderID, in.Actor, "booking.cancel", "booking", bk.ID, auditState(befores[i]), auditState(out)); err != nil {
-				return err
-			}
-			if err := notify(ctx, q, in.ProviderID, recipientCustomer, bk.ID, "cancelled", reason); err != nil {
-				return err
-			}
-			if err := e.runHooks(ctx, tx, Event{Kind: EventCancelled, Booking: out, Actor: in.Actor}); err != nil {
-				return err
-			}
-			affected = append(affected, out)
-		}
-		return nil
+			map[string]any{"status": "cancelled", "reason": reason, "bookings_cancelled": len(cancelled)})
 	})
 	if err != nil {
 		return nil, err
 	}
 	return affected, nil
+}
+
+// cancelSlotBookings cancels every confirmed booking of one slot, tells the
+// customers, and returns how many spots are still taken (visits already
+// checked in). The caller holds the resource and slot locks and releases the
+// slot's time.
+func (e *Engine) cancelSlotBookings(ctx context.Context, tx pgx.Tx, q *store.Queries, slot store.Slot, by Actor, reason string, now time.Time) (int32, []Booking, error) {
+	bookings, err := q.LockSlotBookings(ctx, store.LockSlotBookingsParams{ProviderID: slot.ProviderID, SlotID: slot.ID})
+	if err != nil {
+		return 0, nil, err
+	}
+	count, out := slot.BookedCount, make([]Booking, 0, len(bookings))
+	for _, bk := range bookings {
+		before, err := getBooking(ctx, q, slot.ProviderID, bk.ID)
+		if err != nil {
+			return 0, nil, err
+		}
+		if err := cancelLocked(ctx, q, bk, by, reason, now); err != nil {
+			return 0, nil, err
+		}
+		if count, err = q.AddBookedCount(ctx, store.AddBookedCountParams{Delta: -bk.Quantity, ID: slot.ID, ProviderID: slot.ProviderID}); err != nil {
+			return 0, nil, err
+		}
+		after, err := getBooking(ctx, q, slot.ProviderID, bk.ID)
+		if err != nil {
+			return 0, nil, err
+		}
+		if err := audit(ctx, q, slot.ProviderID, by, "booking.cancel", "booking", bk.ID, auditState(before), auditState(after)); err != nil {
+			return 0, nil, err
+		}
+		if err := notify(ctx, q, slot.ProviderID, recipientCustomer, bk.ID, "cancelled", reason); err != nil {
+			return 0, nil, err
+		}
+		if err := e.runHooks(ctx, tx, Event{Kind: EventCancelled, Booking: after, Actor: by}); err != nil {
+			return 0, nil, err
+		}
+		out = append(out, after)
+	}
+	return count, out, nil
 }
 
 // Get returns one of the provider's bookings.
@@ -400,6 +407,21 @@ func (e *Engine) ManageToken(ctx context.Context, providerID, bookingID int64) (
 	})
 	if err != nil {
 		return "", err
+	}
+	return token, nil
+}
+
+// CurrentToken returns the manage-link token if it can be derived, or ""
+// (after TokenKey changed). Unlike ManageToken it never replaces the link the
+// customer has saved.
+func (e *Engine) CurrentToken(ctx context.Context, providerID, bookingID int64) (string, error) {
+	ref, err := store.New(e.db).GetBookingLinkRef(ctx, store.GetBookingLinkRefParams{ID: bookingID, ProviderID: providerID})
+	if err != nil {
+		return "", notFound(err)
+	}
+	token := e.manageToken(providerID, ref.IdempotencyKey)
+	if !bytes.Equal(hashToken(token), ref.ManageTokenHash) {
+		return "", nil
 	}
 	return token, nil
 }

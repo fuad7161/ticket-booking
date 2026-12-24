@@ -62,6 +62,34 @@
   .poster {
     @apply rounded-2xl bg-white p-8 text-center ring-1 ring-ink-950/10;
   }
+  .owner-navbar {
+    @apply -mx-4 flex overflow-x-auto px-1;
+    scrollbar-width: none;
+  }
+  .owner-navbar .owner-nav {
+    @apply flex-none;
+  }
+  .bell {
+    @apply relative grid size-11 flex-none place-items-center rounded-full text-ink-700 hover:bg-ink-100 hover:text-ink-950;
+  }
+  .bell-count {
+    @apply absolute top-0.5 right-0 min-w-5 rounded-full bg-[#a23b3b] px-1 text-center text-xs leading-5 font-semibold text-white;
+  }
+  .day-step {
+    @apply grid size-11 place-items-center rounded-full bg-white text-xl text-ink-900 ring-1 ring-ink-950/12 hover:ring-ink-950/30;
+  }
+  .row-link {
+    @apply underline decoration-ink-300 underline-offset-3 hover:decoration-ink-900;
+  }
+  .is-past {
+    @apply bg-ink-50 shadow-none;
+  }
+  .is-new {
+    @apply ring-2 ring-brand-400;
+  }
+  .scan video {
+    @apply mt-3 aspect-square w-full rounded-2xl bg-ink-950 object-cover;
+  }
 }
 
 @media print {

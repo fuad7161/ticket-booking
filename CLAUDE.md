@@ -10,6 +10,8 @@ Go + HTMX booking system for small businesses. **PLAN.md is the source of truth*
 - `make test-stress`: engine + generator with `-race -count=50` (~35 min; required before closing a milestone)
 - `make seed`: demo data (Karim's Barber, Sunrise Yoga Studio, Two Chairs Salon, Goal Box Turf) + slots; safe to re-run
 - `go run ./cmd/app reset-password EMAIL`: new random password for an owner
+- `go run ./cmd/app accounts | disable EMAIL | enable EMAIL | email-usage | check | vapid-keys`: operator commands (`docs/OPERATIONS.md`)
+- `make e2e`: Playwright golden paths at 360px against `E2E_BASE_URL` (creates data: local or staging only)
 - `make migration name=add_x`, then `make migrate`
 - DB tests need `TEST_DATABASE_URL` (in `.env`); `make` loads `.env` automatically
 
@@ -20,8 +22,9 @@ Toolchain: Go 1.25 (system). Dev tools are pinned in `tools/go.mod` and built in
 - `internal/booking`: **the engine**. The only code that writes bookings, `slots.booked_count` and `busy_blocks` (the generator uses its exported `LockResourceTx` / `ReserveSlotTx` / `ReleaseSlotTx`)
 - `internal/schedule`: rules → slots (wall-clock, DST-safe, idempotent)
 - `internal/auth`: accounts and sessions. `internal/business`: owner settings (services, hours, people); reserved link names live here. Business types: `types.go` here + their words in `web/components/owner/words.go`
-- `internal/notify`: in-site inbox, web push, budgeted email (M5)
-- `internal/server`: HTTP handlers + middleware (thin: parse → call domain → render)
+- `internal/notify`: web push, reminders, budgeted email. Jobs go in the caller's transaction, on a queue per `APP_ENV`. The in-site news itself is written by the engine
+- `internal/maintenance`: nightly check, clean-up and anonymizing. `internal/platform/alert`: errors to a webhook
+- `internal/server`: HTTP handlers + middleware (thin: parse → call domain → render). `day.go`: the owner's bookings; `account.go`: email links, push, legal
 - `internal/store`: sqlc output; queries in `internal/store/queries/*.sql`
 - `internal/platform/{config,clock,phone,db}`: plumbing; `db/dbtest` gives tests an isolated migrated schema
 - `web/components/public`: customer pages (view structs in `view.go`, formatting in `format.go`); `web/components/owner`: owner pages; `web/components/landing`: homepage
@@ -37,7 +40,7 @@ Toolchain: Go 1.25 (system). Dev tools are pinned in `tools/go.mod` and built in
 4. Use `clock.Clock` for "now", never `time.Now()` in domain code. Store UTC; convert to the provider timezone only for display.
 5. Never hard-delete services, slots or bookings (archive). Customer PII is anonymized, not deleted.
 6. Every state change writes an audit log entry.
-7. **Email = Brevo free plan only (300/day, SMTP; no Mailpit).** `MAIL_DRIVER=console` (dev default) prints emails to the log; `smtp` sends for real and uses the quota, so tests must never use `smtp`. **No email per booking or per customer.** v1 email is only provider account mail (verify, reset, security notice) through the `EmailBudget` guard. Customer updates use the in-site inbox, web push and Call/WhatsApp links.
+7. **Email = Brevo free plan only (300/day, SMTP; no Mailpit).** `MAIL_DRIVER=console` (dev default) prints emails to the log; `off` is the prod default; `smtp` sends for real and uses the quota, so tests must never use `smtp`. **No email per booking or per customer.** v1 email is only provider account mail (verify, reset, security notice) through the `EmailBudget` guard. Customer updates use the in-site inbox, web push and Call/WhatsApp links.
 8. Users never see internal words (mode, slot, capacity, idempotency). Use the plain labels in PLAN.md §2.
 9. Error messages are short, human and actionable.
 

@@ -75,6 +75,47 @@ func (e *Engine) openTimes(ctx context.Context, svc store.Service, ignoreSlot *i
 	return out, nil
 }
 
+// ProviderTimes lists the times the provider can book for a customer (phone
+// call, walk-in) that start in [from, to): the booking window doesn't apply,
+// and a time already under way counts until it ends. With moving set, these
+// are the times that booking can move to.
+func (e *Engine) ProviderTimes(ctx context.Context, svc store.Service, from, to time.Time, moving *Booking) ([]OpenTime, error) {
+	if svc.ArchivedAt != nil {
+		return nil, nil
+	}
+	q := store.New(e.db)
+	var ignore *int64
+	if moving != nil {
+		cur, err := q.GetSlot(ctx, store.GetSlotParams{ID: moving.SlotID, ProviderID: moving.ProviderID})
+		if err != nil {
+			return nil, notFound(err)
+		}
+		if !cur.ReservesTime && int(cur.BookedCount) == moving.Quantity {
+			ignore = &cur.ID
+		}
+	}
+	rows, err := q.ListOpenSlots(ctx, store.ListOpenSlotsParams{
+		ProviderID: svc.ProviderID, ServiceID: svc.ID, IgnoreSlotID: ignore,
+		After: from.Add(-time.Microsecond), Until: to.Add(-time.Microsecond), // (after, until] in the query
+	})
+	if err != nil {
+		return nil, err
+	}
+	now := e.clock.Now()
+	out := make([]OpenTime, 0, len(rows))
+	for _, r := range rows {
+		t := OpenTime{
+			SlotID: r.ID, ResourceID: r.ResourceID, Start: r.StartTime.UTC(), End: r.EndTime.UTC(),
+			Capacity: int(r.Capacity), Left: int(r.Capacity - r.BookedCount),
+		}
+		if !now.Before(t.End) || (moving != nil && (t.SlotID == moving.SlotID || t.Left < moving.Quantity)) {
+			continue
+		}
+		out = append(out, t)
+	}
+	return out, nil
+}
+
 // With keeps the times of one person or place.
 func With(times []OpenTime, resourceID int64) []OpenTime {
 	return slices.DeleteFunc(slices.Clone(times), func(t OpenTime) bool { return t.ResourceID != resourceID })

@@ -67,6 +67,18 @@ type Account struct {
 	ProviderID   *int64
 	CreatedAt    time.Time
 	UpdatedAt    time.Time
+	ConfirmedAt  *time.Time
+	DisabledAt   *time.Time
+}
+
+type AccountToken struct {
+	TokenHash []byte
+	AccountID int64
+	Kind      string
+	Email     string
+	ExpiresAt time.Time
+	UsedAt    *time.Time
+	CreatedAt time.Time
 }
 
 type AuditLog struct {
@@ -96,6 +108,12 @@ type AvailabilityRule struct {
 	ResourceID      *int64
 }
 
+type BlockedPhone struct {
+	ProviderID int64
+	Phone      string
+	CreatedAt  time.Time
+}
+
 type Booking struct {
 	ID              int64
 	ProviderID      int64
@@ -116,6 +134,7 @@ type Booking struct {
 	StatusChangedAt time.Time
 	CreatedAt       time.Time
 	UpdatedAt       time.Time
+	RemindedAt      *time.Time
 }
 
 type BusyBlock struct {
@@ -140,6 +159,15 @@ type Customer struct {
 	AnonymizedAt *time.Time
 }
 
+type EmailLog struct {
+	ID        int64
+	ToHash    []byte
+	Kind      string
+	Priority  int16
+	Status    string
+	CreatedAt time.Time
+}
+
 type Notification struct {
 	ID         int64
 	ProviderID int64
@@ -162,6 +190,7 @@ type Provider struct {
 	UpdatedAt    time.Time
 	ArchivedAt   *time.Time
 	BusinessType string
+	MaxUpcoming  int32
 }
 
 type PushSubscription struct {

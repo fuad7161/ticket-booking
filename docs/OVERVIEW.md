@@ -1,6 +1,6 @@
 # Booking App: Project Overview & Feature List
 
-> Snapshot: **2026-12-23** · Status: **M1 Foundation ✅ · M2 Schema + Engine ✅ · M3 Walking skeleton ✅ · Several people or places ✅ · M4 Provider self-serve ✅ (email postponed) · next: M5 Running the day**
+> Snapshot: **2026-12-24** · Status: **M1 to M5 ✅ · M6 code ✅ · open: accounts and servers ([OPERATIONS.md](OPERATIONS.md)), then the pilot**
 > Source of truth for rules and decisions: [`PLAN.md`](../PLAN.md). This file is a quick overview and checklist.
 
 **Legend:** ✅ done · ⬜ to do · 🔒 enforced by the database
@@ -98,7 +98,7 @@ Provider ── Resource (one or more: a person or a place)
 | `push_subscriptions` | web push endpoints | ✅ (table) |
 | river tables | job queue | ✅ |
 | `accounts`, `sessions` | business owners; only password and token hashes | ✅ |
-| `email_log` | daily/monthly send count | ⬜ M4 |
+| `email_log` | daily/monthly send count | ✅ |
 
 ### Booking status
 ```
@@ -136,7 +136,7 @@ Reschedule is not a status: it moves the booking to another slot of the same ser
 - ✅ v1 scope: one or more people or places per provider
 - ⬜ Create Brevo account + SMTP key; optional dev account
 - ⬜ Authenticate sending domain (SPF/DKIM/DMARC)
-- ⬜ Max active bookings per phone per provider (suggested: 3)
+- ✅ Max upcoming bookings per phone per provider: 3, the owner can change it
 - ⬜ Payments: none, pay at venue
 - ⬜ Confirm presets: Appointment (cap 1, max 1) / Ticket (cap 20, max 5)
 - ⬜ Defaults: min notice 2h, max advance 60 days, cancel cut-off 24h, buffer 0
@@ -201,10 +201,10 @@ Reschedule is not a status: it moves the booking to another slot of the same ser
 
 ### M4: Provider self-serve ✅ (email postponed)
 - ✅ Sign up / log in / log out (bcrypt, sessions, rate limits)
-- ⬜ `Mailer` (smtp + console), `EmailBudget` with P1 reserve, `email_log`
-- ⬜ Email verification (page goes live after verify, resend with cooldown)
-- ⬜ Password reset (single-use hashed token, 1h, neutral wording)
-- ✅ Change password · ⬜ change email + security notice
+- ✅ `Mailer` (smtp + console), `EmailBudget` with P1 reserve, `email_log`
+- ✅ Email verification (page goes live after verify, resend with cooldown)
+- ✅ Password reset (single-use hashed token, 1h, neutral wording)
+- ✅ Change password · ✅ change email + security notice
 - ✅ Admin-assisted reset fallback
 - ✅ Onboarding wizard: business → "What do you offer?" → first service → hours → "You're live!"
 - ✅ Share tools: copy link, WhatsApp share, QR poster
@@ -218,35 +218,35 @@ Reschedule is not a status: it moves the booking to another slot of the same ser
 - ✅ "Future times only" warning + conflict list
 - ✅ "View as customer"
 
-### M5: Running the day ⬜
-- ⬜ Today view with status chips · Week view
-- ⬜ Check in (tap / code / scan), no-show, corrections
-- ⬜ + Add booking (phone/walk-in)
-- ⬜ Provider cancel (booking / slot / day) + call list with Call/WhatsApp
-- ⬜ Search bookings by name or phone
-- ⬜ Call / WhatsApp on every booking row
-- ⬜ "Remind" button (pre-filled WhatsApp/SMS) + "Reminded ✓"
-- ⬜ "Tomorrow's reminders" list
-- ⬜ `Notifier` interface (InApp + WebPush)
-- ⬜ Bell icon with unread count, list, mark as read
-- ⬜ Events: new / cancelled / rescheduled booking
-- ⬜ Customer booking timeline
-- ⬜ Web push for providers and customers, service worker
-- ⬜ PWA manifest (needed for iPhone push)
+### M5: Running the day ✅
+- ✅ Today view with status chips · Week view
+- ✅ Check in (tap / code / scan), no-show, corrections
+- ✅ + Add booking (phone/walk-in)
+- ✅ Provider cancel (booking / slot / day) + call list with Call/WhatsApp
+- ✅ Search bookings by name or phone
+- ✅ Call / WhatsApp on every booking row
+- ✅ "Remind" button (pre-filled WhatsApp/SMS) + "Reminded ✓"
+- ✅ "Tomorrow's reminders" list
+- ✅ `Notifier` interface (InApp + WebPush)
+- ✅ Bell icon with unread count, list, mark as read
+- ✅ Events: new / cancelled / rescheduled booking
+- ✅ Customer booking timeline
+- ✅ Web push for providers and customers, service worker
+- ✅ PWA manifest (needed for iPhone push)
 
-### M6: Production-ready ⬜
-- ⬜ Rate limits (booking, login, reset, manage, find-my-booking)
-- ⬜ Honeypot on forms, per-phone booking limit, block a phone number
-- ⬜ Email abuse protection (cooldowns, per-IP limits)
-- ⬜ Cross-provider authorization tests
-- ⬜ Input validation with HTMX error partials
-- ⬜ Privacy policy + terms, PII anonymization, CSV export
-- ⬜ Nightly invariant check with alert
-- ⬜ Admin tools (list providers, disable account, reset password, email usage)
-- ⬜ Backups + tested restore
-- ⬜ Error monitoring, log collection, uptime check
-- ⬜ Multi-stage non-root Dockerfile, secrets, HTTPS + domain
-- ⬜ Staging environment + Playwright golden paths
+### M6: Production-ready ✅ code · ⬜ accounts and servers
+- ✅ Rate limits (booking, login, reset, manage, find-my-booking)
+- ✅ Honeypot on forms, per-phone booking limit, block a phone number
+- ✅ Email abuse protection (cooldowns, per-IP limits)
+- ✅ Cross-provider authorization tests
+- ✅ Input validation with HTMX error partials
+- ✅ Privacy policy + terms, PII anonymization, CSV export
+- ✅ Nightly invariant check with alert
+- ✅ Admin tools (list providers, disable account, reset password, email usage)
+- ✅ Backup and restore scripts, tested · ⬜ schedule them
+- ✅ Errors to a webhook, logs on Render · ⬜ uptime check
+- ✅ Multi-stage non-root Dockerfile, secrets in Render · ⬜ HTTPS + domain
+- ✅ Playwright golden paths (`make e2e`) · ⬜ staging environment
 
 ### M7: Pilot ⬜
 - ⬜ Onboard 5–10 real providers (mix of appointments and classes)

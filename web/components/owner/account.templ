@@ -17,6 +17,7 @@ templ SignupPage(f LoginForm) {
 			</div>
 			@honeypot()
 			<button type="submit" class="btn-primary w-full">Create account</button>
+			<p class="text-center text-sm text-ink-600">By signing up you agree to the <a href="/terms" class="text-link">terms</a> and <a href="/privacy" class="text-link">privacy policy</a>.</p>
 		</form>
 		<p class="mt-6 text-center text-sm text-ink-600">Already have an account? <a href="/login" class="text-link">Log in</a></p>
 	}
@@ -34,7 +35,8 @@ templ LoginPage(f LoginForm) {
 			</div>
 			<button type="submit" class="btn-primary w-full">Log in</button>
 		</form>
-		<p class="mt-6 text-center text-sm text-ink-600">New here? <a href="/signup" class="text-link">Create your booking page</a></p>
+		<p class="mt-6 text-center text-sm"><a href="/reset" class="text-link">Forgot your password?</a></p>
+		<p class="mt-3 text-center text-sm text-ink-600">New here? <a href="/signup" class="text-link">Create your booking page</a></p>
 	}
 }
 
@@ -69,8 +71,13 @@ templ AccountPage(n Nav, f PasswordForm) {
 templ accountBody(f PasswordForm) {
 	<h1 class="page-title">Account</h1>
 	<p class="mt-2 break-words text-ink-600">Logged in as { f.Email }</p>
-	if f.Done {
-		<p class="alert" role="status">Password changed. Other devices were logged out.</p>
+	@saved(f.Done != "", f.Done)
+	if f.Push.Key != "" {
+		<section class="card mt-6" data-push-section hidden>
+			<h2 class="section-heading">New bookings on this phone</h2>
+			<p class="mt-1 mb-4 text-sm text-ink-600">Get a notification when someone books, moves or cancels.</p>
+			@pushButton(f.Push, "Turn on notifications")
+		</section>
 	}
 	<form method="post" action="/account/password" class="card mt-6 grid gap-4" data-once novalidate>
 		<h2 class="section-heading">Change password</h2>
@@ -87,7 +94,85 @@ templ accountBody(f PasswordForm) {
 		</div>
 		<button type="submit" class="btn-primary w-full">Change password</button>
 	</form>
+	if f.MailOn {
+		<form method="post" action="/account/email" class="card mt-6 grid gap-4" data-once novalidate>
+			<h2 class="section-heading">Change email</h2>
+			<div>
+				<label for="email" class="label">New email</label>
+				<input id="email" name="email" type="email" autocomplete="off" inputmode="email" autocapitalize="none" spellcheck="false" required maxlength="254" class="input" value={ f.NewEmail } { describe("email", f.Errors, "email-help")... }/>
+				if f.Errors["email"] == "" {
+					<p id="email-help" class="field-help">We send a link there. Your email changes once you tap it.</p>
+				}
+				@fieldError("email", f.Errors)
+			</div>
+			<div>
+				<label for="email_password" class="label">Your password</label>
+				<input id="email_password" name="email_password" type="password" autocomplete="current-password" required class="input" { describe("email_password", f.Errors, "")... }/>
+				@fieldError("email_password", f.Errors)
+			</div>
+			<button type="submit" class="btn-primary w-full">Send the link</button>
+		</form>
+	}
 	<form method="post" action="/logout" class="mt-6">
 		<button type="submit" class="btn-secondary w-full">Log out</button>
 	</form>
+}
+
+// ResetRequestPage asks for the email address.
+templ ResetRequestPage(p LinkPage) {
+	@plain("Forgot your password?") {
+		@back("/login", "Log in")
+		<h1 class="page-title">Forgot your password?</h1>
+		if p.Action == "" {
+			<p class="card mt-6 text-ink-700">
+				if p.Contact != "" {
+					Write to <a href={ templ.SafeURL("mailto:" + p.Contact) } class="text-link break-all">{ p.Contact }</a> and we'll help you get back in.
+				} else {
+					Contact the person who runs this site. They can give you a new password.
+				}
+			</p>
+		} else {
+			<p class="mt-2 text-ink-600">We'll email you a link to choose a new one.</p>
+			@alert(p.Alert)
+			<form method="post" action={ templ.SafeURL(p.Action) } class="card mt-6 grid gap-4" data-once novalidate>
+				@email(LoginForm{Email: p.Email, Errors: p.Errors})
+				@honeypot()
+				<button type="submit" class="btn-primary w-full">Email me a link</button>
+			</form>
+		}
+	}
+}
+
+// NewPasswordPage is opened from the reset email.
+templ NewPasswordPage(p LinkPage) {
+	@plain("Choose a new password") {
+		<h1 class="page-title">Choose a new password</h1>
+		<form method="post" action={ templ.SafeURL(p.Action) } class="card mt-6 grid gap-4" data-once novalidate>
+			<div>
+				<label for="password" class="label">New password</label>
+				<input id="password" name="password" type="password" autocomplete="new-password" required class="input" { describe("password", p.Errors, "password-help")... }/>
+				if p.Errors["password"] == "" {
+					<p id="password-help" class="field-help">At least 8 characters.</p>
+				}
+				@fieldError("password", p.Errors)
+			</div>
+			<button type="submit" class="btn-primary w-full">Save password</button>
+		</form>
+	}
+}
+
+// ButtonPage confirms something with one tap, or only says something. Links
+// in emails open it instead of acting, because mail programs open links too.
+templ ButtonPage(p LinkPage) {
+	@plain(p.Title) {
+		<h1 class="page-title">{ p.Title }</h1>
+		<p class="mt-2 text-ink-600">{ p.Text }</p>
+		if p.Action != "" {
+			<form method="post" action={ templ.SafeURL(p.Action) } class="mt-6" data-once>
+				<button type="submit" class="btn-primary w-full">{ p.Button }</button>
+			</form>
+		} else {
+			<a href="/dashboard" class="btn-primary mt-6 w-full">Continue</a>
+		}
+	}
 }

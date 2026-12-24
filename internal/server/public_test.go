@@ -41,6 +41,8 @@ type site struct {
 	eng  *booking.Engine
 	p    bookingtest.Provider
 	logs *bytes.Buffer
+	auth *auth.Service
+	deps Deps
 }
 
 func newSite(t *testing.T) *site {
@@ -58,12 +60,13 @@ func newSite(t *testing.T) *site {
 		t.Fatal(err)
 	}
 	logs := &bytes.Buffer{}
-	s := &site{t: t, db: db, clk: clk, eng: eng, p: bookingtest.NewProvider(t, db), logs: logs}
-	s.h = New(Deps{
+	s := &site{t: t, db: db, clk: clk, eng: eng, p: bookingtest.NewProvider(t, db), logs: logs, auth: accounts}
+	s.deps = Deps{
 		Config: config.Config{Env: config.EnvDev, BaseURL: base, RequestTimeout: 10 * time.Second},
 		Logger: slog.New(slog.NewTextHandler(logs, nil)), Clock: clk, DB: db, Queries: store.New(db), Bookings: eng,
 		Auth: accounts, Business: businesses.New(db, clk, schedule.NewGenerator(db, clk)),
-	})
+	}
+	s.h = New(s.deps)
 	t.Cleanup(func() { bookingtest.AssertInvariants(t, db) })
 	return s
 }

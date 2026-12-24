@@ -1,6 +1,6 @@
 # Booking App: Plan, Workflow and TODOs
 
-**Stack:** Go + HTMX + PostgreSQL · **Status:** M4 done except email (M3 and several people or places before it) · next: M5 (running the day) · **Last review:** 2026-12-23
+**Stack:** Go + HTMX + PostgreSQL · **Status:** M1 to M5 done, M6 code done · next: accounts and servers (docs/OPERATIONS.md), then M7 (pilot) · **Last review:** 2026-12-24
 
 ---
 
@@ -262,7 +262,7 @@ stateDiagram-v2
     | Email | Priority | When | Expected volume |
     |---|---|---|---|
     | Password reset | **P1, critical** | User asks for it | Rare |
-    | Verify email | **P1, critical** | Once at sign-up (+ resend) | 1 per new provider |
+    | Verify email | P2 *(anyone can cause these, so they may not use what resets need)* | Once at sign-up (+ resend) | 1 per new provider |
     | Account/security notice (email or password changed) | P2 | On change | Rare |
 
     Customer booking emails, provider booking alerts and reminders are **not** emailed; they use the in-site bell and push instead.
@@ -411,11 +411,11 @@ Recommended answers are filled in. Change any you disagree with, then tick it.
 - [x] Customer accounts: **no**, guest booking. **Phone number required**, email not asked
 - [x] Notifications: **no SMS, no booking emails in v1.** In-site bell + optional free web push + Call/WhatsApp links. *(decided 2026-12-15)*
 - [x] Email: **free-tier service, provider account emails only** (verify + password reset), protected by the email budget guard (§6). *(decided 2026-12-15)*
-- [x] Email service: **Brevo free plan**, **300 emails/day** for the whole account (resets daily, no rollover). Budget guard set to **280/day** (P2 stops at 224, the rest is reserved for critical emails). No separate monthly cap (`EMAIL_MONTHLY_LIMIT=0`). *(decided 2026-12-15)*
+- [x] Email service: **Brevo free plan**, **300 emails/day** for the whole account (resets daily, no rollover). Budget guard set to **280/day** (P2 stops at 224, the rest is reserved for password resets). No separate monthly cap (`EMAIL_MONTHLY_LIMIT=0`). *(decided 2026-12-15)*
 - [ ] Create the Brevo account, generate an **SMTP key** (Settings → SMTP & API), and note the SMTP login shown there
 - [ ] Optional: a **second Brevo account for development**, so testing real delivery can never use production's 300/day
 - [ ] Authenticate the sending domain in Brevo (SPF/DKIM records + DMARC) and use an address on it as `EMAIL_FROM`; it must not be the SMTP login
-- [ ] Limit active bookings per phone number per provider (recommended: 3 upcoming)
+- [x] Limit active bookings per phone number per provider: **3 upcoming**, the owner can change it
 - [ ] Payments: **no**, pay at the venue. Price shown for information only
 - [ ] Appointment preset: capacity 1, max 1, start every *duration*, reserves time when booked
 - [ ] Ticket preset: capacity 20, max 5, fixed session times, reserves time on creation
@@ -506,16 +506,16 @@ Uses seeded providers; there's no provider UI yet.
 
 ---
 
-## M4: Provider self-serve *(everything except email done 2026-12-23)*
-**Email is postponed** (owner's decision): verification, reset by email and email change wait. Until then a page is live as soon as it is set up, and a lost password is reset with `app reset-password EMAIL`.
+## M4: Provider self-serve ✅ *(done 2026-12-24)*
+**Email is built but off in production** until `MAIL_DRIVER=smtp` is set (docs/OPERATIONS.md). While it is off, a page is live as soon as it is set up, and a lost password is reset with `app reset-password EMAIL`.
 
 - [x] **People and places:** add, rename, archive; tick who does each service; own hours and time off for each. Customers and forms show no choice until there is more than one
 - [x] Sign up, log in, log out (bcrypt, sessions, rate-limited)
-- [ ] `Mailer` with two drivers: `smtp` (free tier) and `console` (dev/tests, prints the email). `EmailBudget` counts every real send, including from dev, `EmailBudget` guard with P1 reserve, `email_log`, tests for the limits
-- [ ] Email verification (public page goes live after verifying; "Resend" button with cooldown)
-- [ ] Password reset by email (single-use token, expires in 1h, stored hashed; neutral wording)
+- [x] `Mailer` with two drivers: `smtp` (free tier) and `console` (dev/tests, prints the email). `EmailBudget` counts every real send, including from dev, `EmailBudget` guard with P1 reserve, `email_log`, tests for the limits
+- [x] Email verification (public page goes live after verifying; "Resend" button with cooldown)
+- [x] Password reset by email (single-use token, expires in 1h, stored hashed; neutral wording)
 - [x] Change password (logs out other devices)
-- [ ] Change email (+ security notice email, P2)
+- [x] Change email (+ security notice email, P2)
 - [x] Admin-assisted reset as a last resort (if the quota is used up or email bounces): `app reset-password EMAIL`
 - [x] Onboarding wizard (journey A): business → "What do you offer?" cards → first service → hours → "You're live!"
 - [x] Share tools: copy link, WhatsApp share, printable QR poster
@@ -546,60 +546,67 @@ Uses seeded providers; there's no provider UI yet.
 - The generator writes in bulk: the database can be a long round trip away.
 - Time off is all or nothing, never cancels bookings, and lists the ones in the way. Empty classes give way and come back when it is removed.
 - A new class starts with one person ticked, and new people don't join classes: two would double the sessions.
-- Cancelling a customer's booking as the owner arrives in M5.
+- Links in emails open a page with a button: mail programs open links by themselves. Only hashes of the secrets are stored, and logs hide them.
 
-## M5: Running the day
-- [ ] **Today** view (default dashboard screen): bookings by time, with status chips
-- [ ] Week view
-- [ ] Check in (tap or enter/scan code) → attended. Mark no-show. Corrections
-- [ ] + Add booking (phone/walk-in) through the same engine
-- [ ] Provider cancel with reason (single booking, whole slot, whole day) → status shown on each customer's booking page + a **call list** with Call / WhatsApp buttons (pre-filled message + rebook link)
-- [ ] Search bookings by name or phone
-- [ ] Call / WhatsApp buttons on every booking row
-- [ ] **"Remind" button**: opens WhatsApp / SMS app with a pre-filled reminder (sent from the provider's own phone); "Reminded ✓" mark so they know who's done
-- [ ] "Tomorrow's reminders" list: everyone booked for tomorrow, one tap each
+## M5: Running the day ✅ *(done 2026-12-24)*
+- [x] **Today** view (default dashboard screen): bookings by time, with status chips
+- [x] Week view
+- [x] Check in (tap or enter/scan code) → attended. Mark no-show. Corrections
+- [x] + Add booking (phone/walk-in) through the same engine
+- [x] Provider cancel with reason (single booking, whole slot, whole day) → status shown on each customer's booking page + a **call list** with Call / WhatsApp buttons (pre-filled message + rebook link)
+- [x] Search bookings by name or phone
+- [x] Call / WhatsApp buttons on every booking row
+- [x] **"Remind" button**: opens WhatsApp / SMS app with a pre-filled reminder (sent from the provider's own phone); "Reminded ✓" mark so they know who's done
+- [x] "Tomorrow's reminders" list: everyone booked for tomorrow, one tap each
 
 In-site notifications:
-- [ ] `Notifier` interface: `InApp` + `WebPush` now, paid channels plug in later
-- [ ] Provider **bell icon** with unread count (HTMX polling), notification list, mark as read
-- [ ] Events: new booking, cancelled by customer, rescheduled by customer
-- [ ] Customer booking page shows a timeline of updates from the provider (cancelled, moved, message)
-- [ ] Optional **web push** for providers (new bookings) and customers (changes + reminder 2h before): service worker, subscribe/unsubscribe, remove dead subscriptions
-- [ ] Make the site installable (PWA manifest) so push also works on iPhone (iOS needs "Add to Home Screen")
+- [x] `booking.Hooks`: the engine writes the in-site news, `notify.Hooks` adds web push; paid channels plug in there later
+- [x] Provider **bell icon** with unread count (HTMX polling), notification list, mark as read
+- [x] Events: new booking, cancelled by customer, rescheduled by customer
+- [x] Customer booking page shows a timeline of updates from the provider (cancelled, moved, message)
+- [x] Optional **web push** for providers (new bookings) and customers (changes + reminder 2h before): service worker, subscribe/unsubscribe, remove dead subscriptions
+- [x] Make the site installable (PWA manifest) so push also works on iPhone (iOS needs "Add to Home Screen")
 
 **Exit check:** run a full simulated day for both seeded providers, including a sick-day cancellation where every affected customer is reached by call list or push.
 
-## M6: Production-ready
+**Implementation notes (M5):**
+- "Cancel day" is one transaction: it cancels, then blocks what is left as time off called "Day cancelled". A session where someone already checked in is only closed.
+- A day's time can be cancelled per person or for everyone. The call list is worked out from the bookings, so it can be opened again.
+- Push says what happened, never what a message says: it shows on a locked screen.
+- The bell asks every 30 seconds. Opening a booking marks its news as read.
+- Not tried on real phones yet: push delivery through Google/Apple, and scanning with the camera (typing the code always works).
+
+## M6: Production-ready *(code done 2026-12-24; accounts and servers open)*
 Security & abuse:
-- [ ] Rate limiting: public booking, login, reset, manage-link pages
-- [ ] Honeypot on the booking form (captcha such as Turnstile only if bots appear)
-- [ ] Limits: max upcoming bookings per phone number per provider (configurable)
-- [ ] Provider can **block a phone number** (fake or abusive bookings)
+- [x] Rate limiting: public booking, login, reset, manage-link pages
+- [x] Honeypot on the booking form (captcha such as Turnstile only if bots appear)
+- [x] Limits: max upcoming bookings per phone number per provider (configurable)
+- [x] Provider can **block a phone number** (fake or abusive bookings)
 - [x] Rate-limit "Find my booking" (phone + code) against guessing *(done in M3: 10 failed tries per phone number, 30 per visitor, each 15 min)*
-- [ ] Email abuse protection: per-account cooldowns, per-IP limits, honeypot on sign-up and reset forms (§6 rule 18)
-- [ ] Authorization tests: provider A can never read or change provider B's data
-- [ ] Input validation everywhere, with HTMX error partials
+- [x] Email abuse protection: per-account cooldowns, per-IP limits, honeypot on sign-up and reset forms (§6 rule 18)
+- [x] Authorization tests: provider A can never read or change provider B's data
+- [x] Input validation everywhere, with HTMX error partials
 
 Privacy & legal:
-- [ ] Privacy policy + terms pages
-- [ ] Data retention: anonymize customer personal data on request and after N months of inactivity
-- [ ] Provider can export bookings (CSV)
+- [x] Privacy policy + terms pages
+- [x] Data retention: anonymize customer personal data on request and after N months of inactivity
+- [x] Provider can export bookings (CSV)
 
 Operations:
-- [ ] Graceful shutdown, DB pool limits, timeouts on everything
-- [ ] Nightly invariant check job (`booked_count`, overlaps) with an alert on failure
-- [ ] Minimal admin tools (CLI or protected page): list providers, disable an abusive account, reset a provider's password
-- [ ] Automated Postgres backups + **a tested restore** (documented and practised)
-- [ ] Error monitoring (Sentry or similar) and log collection
-- [ ] Uptime check on `/healthz`
-- [ ] Email usage on the admin page (today / this month vs. limit) + an alert at 80% and when emails are skipped
+- [x] Graceful shutdown, DB pool limits, timeouts on everything
+- [x] Nightly invariant check job (`booked_count`, overlaps) with an alert on failure
+- [x] Minimal admin tools (CLI or protected page): list providers, disable an abusive account, reset a provider's password
+- [ ] Automated Postgres backups + **a tested restore**: `scripts/backup.sh` and `restore.sh` work and were tested on a throwaway database. **Open:** schedule the backup, practise on the real one
+- [x] Error monitoring: errors go to a Slack/Discord webhook (`ALERT_WEBHOOK_URL`); logs are collected by Render
+- [ ] Uptime check on `/healthz` *(needs an account at an uptime service)*
+- [x] Email usage on the admin page (today / this month vs. limit) + an alert at 80% and when emails are skipped
 
 Deploy:
 - [x] Multi-stage Dockerfile (small, non-root image) *(distroless, `render.yaml` Blueprint for Render)*
-- [ ] Production config and secrets management
+- [x] Production config and secrets management
 - [ ] HTTPS + domain (also required for web push and service workers)
 - [ ] Staging environment matching production. Migrations run on staging first
-- [ ] Playwright golden paths run against staging before each release
+- [ ] Playwright golden paths run against staging before each release: `make e2e` passes locally. **Open:** needs the staging site
 
 **Exit check:** restore yesterday's backup into staging and everything works. A release can go out with zero downtime.
 

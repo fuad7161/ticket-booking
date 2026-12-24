@@ -25,6 +25,7 @@ const (
 	EventCancelled   EventKind = "cancelled"
 	EventRescheduled EventKind = "rescheduled"
 	EventAttendance  EventKind = "attendance" // attended / no_show (and corrections)
+	EventMessage     EventKind = "message"    // the provider wrote to the customer
 )
 
 // Event describes one booking change, inside its transaction.
@@ -35,8 +36,8 @@ type Event struct {
 }
 
 // Hooks runs extra work inside the booking transaction, so it commits or
-// rolls back together with the booking. M5 uses it to enqueue web push and
-// reminder jobs with river's InsertTx. The in-site notification rows are
+// rolls back together with the booking. internal/notify uses it to enqueue web
+// push and reminder jobs with river's InsertTx. The in-site notification rows are
 // written by the engine itself.
 type Hooks interface {
 	BookingChanged(ctx context.Context, tx pgx.Tx, ev Event) error
@@ -182,6 +183,11 @@ func (e *Engine) createOnce(ctx context.Context, in CreateInput, token string) (
 		})
 		if err != nil {
 			return err
+		}
+		if in.Actor.Kind == ActorCustomer {
+			if err := e.checkCustomerLimits(ctx, q, provider, customerID, in.Customer.Phone); err != nil {
+				return err
+			}
 		}
 		id, err = insertBooking(ctx, tx, store.InsertBookingParams{
 			ProviderID:      in.ProviderID,
@@ -332,6 +338,27 @@ func (e *Engine) checkBookable(slot store.Slot, svc store.Service, by ActorKind)
 	}
 	if !now.Before(slot.EndTime) {
 		return ErrSlotUnavailable
+	}
+	return nil
+}
+
+// checkCustomerLimits applies the business's limits on online bookings. The
+// upsert before it locked the customer's row, so two bookings at once for
+// one phone number are counted one after the other.
+func (e *Engine) checkCustomerLimits(ctx context.Context, q *store.Queries, p store.Provider, customerID int64, phone string) error {
+	blocked, err := q.IsPhoneBlocked(ctx, store.IsPhoneBlockedParams{ProviderID: p.ID, Phone: phone})
+	if err != nil {
+		return err
+	}
+	if blocked {
+		return ErrPhoneBlocked
+	}
+	n, err := q.CountCustomerUpcoming(ctx, store.CountCustomerUpcomingParams{ProviderID: p.ID, CustomerID: customerID, Now: e.clock.Now()})
+	if err != nil {
+		return err
+	}
+	if n >= int64(p.MaxUpcoming) {
+		return ErrTooManyUpcoming
 	}
 	return nil
 }

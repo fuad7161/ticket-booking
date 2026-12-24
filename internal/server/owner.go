@@ -212,7 +212,14 @@ func (s *Server) ownerNav(r *http.Request, l login, current string) (owner.Nav, 
 }
 
 func (s *Server) accountPage(w http.ResponseWriter, r *http.Request, l login) {
-	s.showAccount(w, r, l, http.StatusOK, owner.PasswordForm{Done: r.URL.Query().Has("changed")})
+	f := owner.PasswordForm{}
+	switch q := r.URL.Query(); {
+	case q.Has("changed"):
+		f.Done = "Password changed. Other devices were logged out."
+	case q.Has("sent"):
+		f.Done = "We sent a link to your new email address. Tap it to finish."
+	}
+	s.showAccount(w, r, l, http.StatusOK, f)
 }
 
 func (s *Server) showAccount(w http.ResponseWriter, r *http.Request, l login, status int, f owner.PasswordForm) {
@@ -221,7 +228,10 @@ func (s *Server) showAccount(w http.ResponseWriter, r *http.Request, l login, st
 		s.fail(w, r, err)
 		return
 	}
-	f.Email = l.Email
+	f.Email, f.MailOn = l.Email, s.Auth.MailOn()
+	if l.ProviderID != nil {
+		f.Push = s.ownerPush()
+	}
 	s.render(w, r, status, owner.AccountPage(n, f))
 }
 

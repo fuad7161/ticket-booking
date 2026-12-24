@@ -87,56 +87,116 @@ templ SetupPage(f SetupForm) {
 	}
 }
 
+// HomePage is one day of bookings, today first, with what needs attention.
 templ HomePage(h Home) {
-	@shell(h.Nav.Business, h.Nav) {
-		<h1 class="page-title">Home</h1>
-		if len(h.Conflicts) > 0 {
-			<section class="mt-6" aria-labelledby="conflicts-title">
-				<h2 id="conflicts-title" class="section-heading">Bookings outside your open hours</h2>
-				<p class="mt-1 text-sm text-ink-600">These are still booked. Keep them, or contact the customer to change the time.</p>
-				@bookingLines(h.Conflicts)
-			</section>
-		}
-		if len(h.Steps) > 0 {
-			<section class="card mt-6" aria-labelledby="steps-title">
-				<h2 id="steps-title" class="section-heading">Get ready for bookings</h2>
-				<ol class="mt-2 grid">
-					for _, st := range h.Steps {
-						<li>
-							<a href={ templ.SafeURL(st.URL) } class={ "step", templ.KV("is-done", st.Done) }>
-								<span class="step-mark" aria-hidden="true">
-									if st.Done {
-										✓
-									}
-								</span>
-								{ st.Text }
-								if st.Done {
-									<span class="sr-only">(done)</span>
-								}
-							</a>
-						</li>
-					}
-				</ol>
-			</section>
-		}
-		<section class="card mt-6" aria-labelledby="link-title">
-			<h2 id="link-title" class="section-heading">Your booking page</h2>
-			<p class="mt-1 break-all text-ink-600">{ h.LinkText }</p>
-			<div class="mt-4 grid gap-3 sm:grid-cols-2">
-				<a href="/share" class="btn-primary">Share</a>
-				<a href={ templ.SafeURL(h.Path) } class="btn-secondary">View as customer</a>
+	@shell(h.Day.Title+": "+h.Nav.Business, h.Nav) {
+		if h.Confirm != "" {
+			<div class="alert mb-6">
+				<p class="font-semibold">Confirm your email to open your page</p>
+				if h.Sent {
+					<p class="mt-0.5 text-sm break-words" role="status">We sent a link to { h.Confirm }. Check your spam folder too.</p>
+				} else {
+					<p class="mt-0.5 text-sm break-words">Customers can't see it yet. Tap the link we sent to { h.Confirm }.</p>
+				}
+				<form method="post" action="/account/confirm" class="mt-3" data-once>
+					<button type="submit" class="btn-secondary btn-sm">Send it again</button>
+				</form>
 			</div>
-		</section>
-		<ul class="mt-6 grid gap-3 sm:grid-cols-2">
-			<li><a href="/people" class="card card-link font-medium">{ h.Nav.Words.People }</a></li>
-			<li><a href="/business" class="card card-link font-medium">Business details</a></li>
-		</ul>
+		}
+		@dayHeader(h.Day)
+		<div class="mt-4 grid grid-cols-2 gap-3">
+			<a href={ templ.SafeURL("/bookings/new?date=" + h.Day.Date) } class="btn-primary">+ Add booking</a>
+			<a href="/bookings/reminders" class="btn-secondary">Reminders</a>
+		</div>
+		if h.Day.IsToday {
+			<form method="post" action="/bookings/check-in" class="mt-4" data-once>
+				<label for="code" class="label">Check in with a booking code</label>
+				<div class="flex gap-2">
+					<input
+						id="code"
+						name="code"
+						type="text"
+						autocomplete="off"
+						autocapitalize="characters"
+						spellcheck="false"
+						required
+						maxlength="20"
+						placeholder="K7QX 3MWD"
+						class="input input-code min-w-0 flex-1"
+						value={ h.Code }
+						if h.CodeError != "" {
+							aria-invalid="true"
+							aria-describedby="code-error"
+							autofocus
+						}
+					/>
+					<button type="button" class="btn-secondary flex-none px-4" data-scan hidden>Scan</button>
+					<button type="submit" class="btn-secondary flex-none px-4">Check in</button>
+				</div>
+				if h.CodeError != "" {
+					<p id="code-error" class="field-error">{ h.CodeError }</p>
+				}
+				<div class="scan" data-scan-view hidden><video playsinline muted></video></div>
+			</form>
+		}
+		@dayGroups(h.Day)
+		if h.Day.CanCancel {
+			<p class="mt-5 text-center"><a href={ templ.SafeURL("/bookings/cancel-day?date=" + h.Day.Date) } class="text-link inline-flex min-h-11 items-center text-sm">Can't work? Cancel this day</a></p>
+		}
+		if h.Day.IsToday {
+			@todayMore(h)
+		}
 	}
+}
+
+// todayMore is what needs attention, and the way to everything else.
+templ todayMore(h Home) {
+	if len(h.Conflicts) > 0 {
+		<section class="mt-8" aria-labelledby="conflicts-title">
+			<h2 id="conflicts-title" class="section-heading">Bookings outside your open hours</h2>
+			<p class="mt-1 text-sm text-ink-600">These are still booked. Keep them, or contact the customer to change the time.</p>
+			@bookingLines(h.Conflicts)
+		</section>
+	}
+	if len(h.Steps) > 0 {
+		<section class="card mt-6" aria-labelledby="steps-title">
+			<h2 id="steps-title" class="section-heading">Get ready for bookings</h2>
+			<ol class="mt-2 grid">
+				for _, st := range h.Steps {
+					<li>
+						<a href={ templ.SafeURL(st.URL) } class={ "step", templ.KV("is-done", st.Done) }>
+							<span class="step-mark" aria-hidden="true">
+								if st.Done {
+									✓
+								}
+							</span>
+							{ st.Text }
+							if st.Done {
+								<span class="sr-only">(done)</span>
+							}
+						</a>
+					</li>
+				}
+			</ol>
+		</section>
+	}
+	<section class="card mt-6" aria-labelledby="link-title">
+		<h2 id="link-title" class="section-heading">Your booking page</h2>
+		<p class="mt-1 break-all text-ink-600">{ h.LinkText }</p>
+		<div class="mt-4 grid gap-3 sm:grid-cols-2">
+			<a href="/share" class="btn-primary">Share</a>
+			<a href={ templ.SafeURL(h.Path) } class="btn-secondary">View as customer</a>
+		</div>
+	</section>
+	<ul class="mt-6 grid gap-3 sm:grid-cols-2" aria-label="More">
+		<li><a href="/people" class="card card-link font-medium">{ h.Nav.Words.People }</a></li>
+		<li><a href="/business" class="card card-link font-medium">Business details</a></li>
+	</ul>
 }
 
 templ BusinessPage(f BusinessForm) {
 	@shell("Business details", f.Nav) {
-		@back("/dashboard", "Home")
+		@back("/dashboard", "Today")
 		<h1 class="page-title">Business details</h1>
 		@saved(f.Saved, "Saved.")
 		<form method="post" action="/business" class="card mt-5 grid gap-4" data-once novalidate>
@@ -150,6 +210,7 @@ templ BusinessPage(f BusinessForm) {
 				<input id="phone" name="phone" type="tel" inputmode="tel" required maxlength="40" class="input" value={ f.Phone } { describe("phone", f.Errors, "")... }/>
 				@fieldError("phone", f.Errors)
 			</div>
+			@numberField("upcoming", "Most upcoming bookings for one customer", "Stops one phone number from taking all your times. Bookings you add yourself don't count.", f.Upcoming, f.Errors)
 			@selectField("type", "What do you run?", "Changes the words on your pages, not your bookings.", f.Types, f.Errors)
 			<button type="submit" class="btn-primary w-full">Save</button>
 		</form>
@@ -162,7 +223,7 @@ templ SharePage(p Share) {
 			<h1 class="page-title">You're live!</h1>
 			<p class="mt-2 text-ink-600">Customers can book now. Send them your link.</p>
 		} else {
-			@back("/dashboard", "Home")
+			@back("/dashboard", "Today")
 			<h1 class="page-title">Share your page</h1>
 		}
 		<div class="card mt-6">
