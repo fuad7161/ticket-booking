@@ -11,6 +11,7 @@ import (
 	"rsc.io/qr"
 
 	"bookingapp/internal/booking"
+	"bookingapp/internal/i18n"
 	"bookingapp/internal/platform/phone"
 	"bookingapp/internal/store"
 	"bookingapp/web/components/public"
@@ -58,7 +59,7 @@ func (s *Server) findManaged(w http.ResponseWriter, r *http.Request) (managed, b
 	}
 	p, err := s.Queries.GetProvider(r.Context(), m.ProviderID)
 	if err == nil {
-		m.biz, err = newBusiness(p)
+		m.biz, err = newBusiness(lang(r), p)
 	}
 	if err == nil {
 		m.svc, err = s.Queries.GetService(r.Context(), store.GetServiceParams{ID: m.ServiceID, ProviderID: m.ProviderID})
@@ -78,7 +79,7 @@ func (s *Server) findManaged(w http.ResponseWriter, r *http.Request) (managed, b
 	return m, true
 }
 
-func (m managed) when() string { return public.DateTime(m.Start.In(m.biz.loc)) }
+func (m managed) when() string { return m.biz.lang.DateTime(m.Start.In(m.biz.loc)) }
 
 // managePage: GET /b/{token}
 func (s *Server) managePage(w http.ResponseWriter, r *http.Request) {
@@ -94,14 +95,15 @@ func (s *Server) managePage(w http.ResponseWriter, r *http.Request) {
 	link := s.manageLink(m.token)
 	v := public.Manage{
 		Business: m.biz.view,
-		Service:  m.ServiceName, With: m.ResourceName, When: m.when(), Quantity: m.Quantity, Total: total(m.Booking),
+		Service:  m.ServiceName, With: m.ResourceName, When: m.when(), Quantity: m.Quantity, Total: total(m.biz.lang, m.Booking), Free: public.Free(m.PriceMinor),
+		Date: m.biz.lang.DayMonth(m.Start.In(m.biz.loc)), Time: m.biz.lang.Clock(m.Start.In(m.biz.loc)),
 		Name: m.CustomerName, Code: public.Code(m.Code),
-		StatusKind: string(m.Status), Status: statusText(m.Status),
+		StatusKind: string(m.Status), Status: m.biz.lang.T(statusText(m.Status)),
 		Link: link, Token: m.token, StartUnix: strconv.FormatInt(m.Start.Unix(), 10),
 		CancelURL: managePath(m.token) + "/cancel",
 	}
 	about := m.ServiceName + ", " + v.When
-	v.Business.WhatsApp = public.WhatsApp(m.biz.Phone, "Hi, about my booking "+v.Code+" ("+about+"): ")
+	v.Business.WhatsApp = public.WhatsApp(m.biz.Phone, m.biz.lang.F("Hi, about my booking %s (%s):", v.Code, about)+" ")
 	for _, u := range updates {
 		v.Updates = append(v.Updates, updateView(m.biz, u))
 	}
@@ -119,16 +121,16 @@ func (s *Server) managePage(w http.ResponseWriter, r *http.Request) {
 				v.MoveURL = managePath(m.token) + "/move"
 			}
 		case errors.Is(err, booking.ErrCancelClosed):
-			v.ChangeNote = "Online changes closed " + public.Notice(int(m.svc.CancelCutoffMinutes)) +
-				" before the start. Please contact " + m.biz.Name + " at " + m.biz.view.Phone + "."
+			v.ChangeNote = m.biz.lang.F("Online changes closed %s before the start. Please contact %s at %s.",
+				public.Notice(m.biz.lang, int(m.svc.CancelCutoffMinutes)), m.biz.Name, m.biz.view.Phone)
 		case errors.Is(err, booking.ErrAlreadyStarted):
-			v.ChangeNote = "This booking has already started, so it can't be changed online."
+			v.ChangeNote = m.biz.lang.T("This booking has already started, so it can't be changed online.")
 		}
 	}
 	if v.Upcoming {
 		v.CalendarURL = managePath(m.token) + "/calendar.ics"
-		v.GoogleURL = googleCalendarURL(m.Booking, m.biz.view, link)
-		v.WhatsAppSelf = public.WhatsApp("", eventTitle(m.Booking, m.biz.view)+"\n"+v.When+" ("+m.biz.view.Zone+")\nBooking code: "+v.Code+"\n"+link)
+		v.GoogleURL = googleCalendarURL(m.biz.lang, m.Booking, m.biz.view, link)
+		v.WhatsAppSelf = public.WhatsApp("", eventTitle(m.biz.lang, m.Booking, m.biz.view)+"\n"+v.When+" ("+m.biz.view.Zone+")\n"+m.biz.lang.F("Booking code: %s", v.Code)+"\n"+link)
 		if s.Push != nil {
 			v.PushKey, v.PushURL = s.Config.VAPIDPublicKey, managePath(m.token)+"/push"
 		}
@@ -142,12 +144,12 @@ func (s *Server) managePage(w http.ResponseWriter, r *http.Request) {
 	s.render(w, r, http.StatusOK, public.ManagePage(v))
 }
 
-func total(b booking.Booking) string {
+func total(l i18n.Lang, b booking.Booking) string {
 	if b.PriceMinor == nil || b.Quantity == 1 {
-		return public.Money(b.PriceMinor, b.Currency)
+		return public.Money(l, b.PriceMinor, b.Currency)
 	}
 	sum := *b.PriceMinor * int64(b.Quantity)
-	return public.Money(&sum, b.Currency)
+	return public.Money(l, &sum, b.Currency)
 }
 
 func statusText(st booking.Status) string {
@@ -163,16 +165,16 @@ func statusText(st booking.Status) string {
 }
 
 func updateView(b business, u booking.Update) public.UpdateView {
-	v := public.UpdateView{Message: u.Message, At: public.DateTime(u.At.In(b.loc))}
+	v := public.UpdateView{Message: u.Message, At: b.lang.DateTime(u.At.In(b.loc))}
 	switch u.Kind {
 	case "cancelled":
-		v.Text = b.Name + " cancelled this booking"
+		v.Text = b.lang.F("%s cancelled this booking", b.Name)
 	case "rescheduled":
-		v.Text = b.Name + " moved this booking to a new time"
+		v.Text = b.lang.F("%s moved this booking to a new time", b.Name)
 	case "reminder":
-		v.Text = "Reminder from " + b.Name
+		v.Text = b.lang.F("Reminder from %s", b.Name)
 	default:
-		v.Text = "Message from " + b.Name
+		v.Text = b.lang.F("Message from %s", b.Name)
 	}
 	return v
 }
@@ -208,7 +210,7 @@ func (s *Server) calendar(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "text/calendar; charset=utf-8")
 	w.Header().Set("Content-Disposition", `attachment; filename="booking-`+m.Code+`.ics"`)
-	_, _ = w.Write([]byte(calendarFile(m.Booking, m.biz.view, s.manageLink(m.token), s.Clock.Now())))
+	_, _ = w.Write([]byte(calendarFile(m.biz.lang, m.Booking, m.biz.view, s.manageLink(m.token), s.Clock.Now())))
 }
 
 // cancel: POST /b/{token}/cancel
@@ -305,7 +307,7 @@ func (s *Server) move(w http.ResponseWriter, r *http.Request) {
 	}
 	id := parseID(r.PostFormValue("time"))
 	if id == 0 {
-		s.renderMove(w, r, m, "Pick a new time first.")
+		s.renderMove(w, r, m, m.biz.lang.T("Pick a new time first."))
 		return
 	}
 	who, err := s.whoDoes(r, m.svc, r.PostFormValue("with"))
@@ -320,15 +322,15 @@ func (s *Server) move(w http.ResponseWriter, r *http.Request) {
 		redirect(w, r, managePath(m.token))
 		return
 	}
-	msg := timeProblem(err, m.svc)
+	msg := timeProblem(m.biz.lang, err, m.svc)
 	if errors.Is(err, booking.ErrDifferentService) {
-		msg = "That time is no longer offered."
+		msg = m.biz.lang.T("That time is no longer offered.")
 	}
 	if msg == "" {
 		s.fail(w, r, err)
 		return
 	}
-	s.renderMove(w, r, m, msg+" Your booking hasn't changed. Please pick another time.")
+	s.renderMove(w, r, m, msg+" "+m.biz.lang.T("Your booking hasn't changed. Please pick another time."))
 }
 
 // findPage: GET /{slug}/find
@@ -358,22 +360,22 @@ func (s *Server) find(w http.ResponseWriter, r *http.Request) {
 	}
 	e164, err := phone.Parse(f.Phone, phone.Region(b.Phone))
 	if err != nil || f.Code == "" {
-		show(http.StatusUnprocessableEntity, "Enter the phone number you booked with and your booking code.")
+		show(http.StatusUnprocessableEntity, b.lang.T("Enter the phone number you booked with and your booking code."))
 		return
 	}
 
 	byPhone, byIP := fmt.Sprintf("%d %s", b.ID, e164), s.clientIP(r)
 	if !s.findByIP.take(byIP) {
-		show(http.StatusTooManyRequests, "Too many tries. Please wait 15 minutes, or contact "+b.Name+".")
+		show(http.StatusTooManyRequests, b.lang.F("Too many tries. Please wait 15 minutes, or contact %s.", b.Name))
 		return
 	}
 	if !s.findByPhone.take(byPhone) {
-		show(http.StatusTooManyRequests, "Too many tries. Please wait 15 minutes, or contact "+b.Name+".")
+		show(http.StatusTooManyRequests, b.lang.F("Too many tries. Please wait 15 minutes, or contact %s.", b.Name))
 		return
 	}
 	bk, err := s.Bookings.FindByCode(r.Context(), b.ID, f.Code)
 	if errors.Is(err, booking.ErrNotFound) || (err == nil && bk.CustomerPhone != e164) {
-		show(http.StatusUnprocessableEntity, "We couldn't find a booking with that phone number and code. Check both and try again.")
+		show(http.StatusUnprocessableEntity, b.lang.T("We couldn't find a booking with that phone number and code. Check both and try again."))
 		return
 	}
 	var token string
@@ -410,8 +412,8 @@ func (s *Server) myBookings(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		list = append(list, public.SavedBooking{
-			URL: managePath(token), Service: bk.ServiceName, When: public.DateTime(bk.Start.In(b.loc)),
-			Status: statusText(bk.Status), StatusKind: string(bk.Status),
+			URL: managePath(token), Service: bk.ServiceName, When: b.lang.DateTime(bk.Start.In(b.loc)),
+			Status: b.lang.T(statusText(bk.Status)), StatusKind: string(bk.Status),
 		})
 	}
 	s.render(w, r, http.StatusOK, public.MyBookings(list))

@@ -1,13 +1,13 @@
 package components
 
+import "bookingapp/internal/i18n"
+
 // DocOptions configures the HTML document shell shared by every page.
 type DocOptions struct {
 	Title       string
 	Description string
 	BodyClass   string
 	Manifest    string // makes the page installable
-	// HeadScripts run before first paint (keep them tiny).
-	HeadScripts []string
 	// Scripts are classic deferred scripts; Modules are ES modules. Both
 	// run in document order after parsing, after htmx and app.js.
 	Scripts []string
@@ -20,7 +20,7 @@ type DocOptions struct {
 // (rendered with status 422) replace the form like a normal response.
 templ Document(o DocOptions) {
 	<!DOCTYPE html>
-	<html lang="en">
+	<html lang={ string(i18n.From(ctx)) }>
 		<head>
 			<meta charset="utf-8"/>
 			<meta name="viewport" content="width=device-width, initial-scale=1"/>
@@ -32,18 +32,21 @@ templ Document(o DocOptions) {
 			if o.Description != "" {
 				<meta name="description" content={ o.Description }/>
 			}
-			<meta name="theme-color" content="#fafaf7"/>
+			<meta name="theme-color" content="#e9f0ea"/>
 			<link rel="icon" href="/static/favicon.svg" type="image/svg+xml"/>
 			if o.Manifest != "" {
 				<link rel="manifest" href={ o.Manifest }/>
 				<link rel="apple-touch-icon" href="/static/icon-180.png"/>
 			}
-			<link rel="preload" href="/static/fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin/>
-			<link rel="stylesheet" href="/static/css/app.css"/>
-			for _, src := range o.HeadScripts {
-				<script src={ src }></script>
+			if i18n.From(ctx) == i18n.Bangla {
+				<link rel="preload" href="/static/fonts/anek-bangla-bengali-wght-normal.woff2" as="font" type="font/woff2" crossorigin/>
 			}
+			<link rel="preload" href="/static/fonts/anek-latin-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin/>
+			<link rel="stylesheet" href="/static/css/app.css"/>
 			<script src="/static/js/htmx.min.js" defer></script>
+			if i18n.From(ctx) == i18n.Bangla {
+				<script src="/static/js/bn.js" defer></script>
+			}
 			<script src="/static/js/app.js" defer></script>
 			for _, src := range o.Scripts {
 				<script src={ src } defer></script>
@@ -57,13 +60,4 @@ templ Document(o DocOptions) {
 			<div id="toast" role="status" aria-live="polite" class="toast" hidden></div>
 		</body>
 	</html>
-}
-
-// Layout is the base page for app screens. Every full app page renders inside it.
-templ Layout(title string) {
-	@Document(DocOptions{Title: title, BodyClass: "min-h-screen bg-paper text-ink-900 antialiased"}) {
-		<main class="mx-auto max-w-xl px-4 py-8">
-			{ children... }
-		</main>
-	}
 }

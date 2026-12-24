@@ -1,39 +1,49 @@
 package public
 
+import "bookingapp/web/components"
+
 // BusinessPage is a business's public page: /{slug}.
 templ BusinessPage(b Business, services []ServiceInfo) {
-	@shell(b.Name+": book online", &b) {
-		<h1 class="page-title">{ b.Name }</h1>
-		<p class="mt-2 text-ink-600">Book online in under a minute. No account needed.</p>
-		<section id="my-bookings" class="mt-8" aria-labelledby="my-bookings-title" data-slug={ b.Slug } data-url={ b.URL + "/my-bookings" } hidden>
-			<h2 id="my-bookings-title" class="section-heading">My bookings</h2>
-			<div id="my-bookings-list" class="mt-3"></div>
+	@shell(sayf(ctx, "%s: book online", b.Name), &b) {
+		<div class="rounded-3xl bg-brand-700 px-5 py-7 text-white sm:px-7">
+			<h1 class="text-[2rem] leading-tight font-bold break-words sm:text-4xl">{ b.Name }</h1>
+			<p class="mt-2 text-brand-100">{ say(ctx, "Book online in under a minute. No account needed.") }</p>
+		</div>
+		<section id="my-bookings" class="mt-7" aria-labelledby="my-bookings-title" data-slug={ b.Slug } data-url={ b.URL + "/my-bookings" } hidden>
+			<h2 id="my-bookings-title" class="section-heading">{ say(ctx, "My bookings") }</h2>
+			<div id="my-bookings-list" class="mt-2.5"></div>
 		</section>
-		<section class="mt-8" aria-labelledby="services-title">
-			<h2 id="services-title" class="section-heading">What would you like to book?</h2>
+		<section class="mt-7" aria-labelledby="services-title">
+			<h2 id="services-title" class="section-heading">{ say(ctx, "What would you like to book?") }</h2>
 			if len(services) == 0 {
-				<p class="card mt-3 text-ink-600">Nothing to book here yet. Please contact { b.Name } directly.</p>
+				<p class="card mt-3 text-ink-700">{ sayf(ctx, "Nothing to book here yet. Please contact %s directly.", b.Name) }</p>
 			}
-			<ul class="mt-3 grid gap-3">
+			<ul class="mt-3 grid gap-2.5">
 				for _, s := range services {
 					<li>
-						<a href={ templ.SafeURL(s.URL) } class="card card-link">
-							<span class="min-w-0 flex-1">
-								<span class="block font-semibold text-ink-950">{ s.Name }</span>
+						<a href={ templ.SafeURL(s.URL) } class="slip slip-end min-h-24">
+							<span class="slip-body self-center">
+								<span class="slip-name block">{ s.Name }</span>
 								if s.Description != "" {
-									<span class="mt-0.5 block text-sm text-ink-600">{ s.Description }</span>
+									<span class="mt-0.5 line-clamp-2 text-[0.9375rem] leading-snug text-ink-600">{ s.Description }</span>
 								}
-								<span class="mt-1.5 block text-sm text-ink-600">{ s.Duration } · { s.Price }</span>
+								<span class="mt-1 flex items-center gap-1.5 text-[0.9375rem] text-ink-600">
+									@components.Icon("clock", "size-4 flex-none text-brand-600")
+									{ s.Duration }
+								</span>
 							</span>
-							<span class="btn-primary btn-sm" aria-hidden="true">{ s.ListButton }</span>
+							<span class="slip-stub gap-1.5">
+								<span class="font-bold text-ink-950">{ s.Price }</span>
+								<span class="rounded-lg bg-brand-600 px-2.5 py-1.5 whitespace-nowrap leading-tight font-semibold text-white" aria-hidden="true">{ s.ListButton }</span>
+							</span>
 						</a>
 					</li>
 				}
 			</ul>
 		</section>
-		<p class="mt-6 text-sm text-ink-600">
-			Already booked?
-			<a href={ templ.SafeURL(b.URL + "/find") } class="text-link">Find my booking</a>
+		<p class="mt-6 text-ink-700">
+			{ say(ctx, "Already booked?") }
+			<a href={ templ.SafeURL(b.URL + "/find") } class="text-link">{ say(ctx, "Find my booking") }</a>
 		</p>
 	}
 }
@@ -41,15 +51,15 @@ templ BusinessPage(b Business, services []ServiceInfo) {
 // MyBookings is the list saved on this phone, with current statuses.
 templ MyBookings(list []SavedBooking) {
 	if len(list) == 0 {
-		<p class="text-sm text-ink-600">No saved bookings.</p>
+		<p class="text-ink-600">{ say(ctx, "No saved bookings.") }</p>
 	} else {
-		<ul class="grid gap-2">
+		<ul class="cards">
 			for _, s := range list {
 				<li>
-					<a href={ templ.SafeURL(s.URL) } class="card card-link">
+					<a href={ templ.SafeURL(s.URL) } class="row border-l-4 border-sun-400">
 						<span class="min-w-0 flex-1">
-							<span class="block font-semibold text-ink-950">{ s.Service }</span>
-							<span class="block text-sm text-ink-600">{ s.When }</span>
+							<span class="block font-bold">{ s.Service }</span>
+							<span class="block text-[0.9375rem] text-ink-600">{ s.When }</span>
 						</span>
 						@statusPill(s.StatusKind, s.Status)
 					</a>
@@ -61,23 +71,23 @@ templ MyBookings(list []SavedBooking) {
 
 // FindPage is "Find my booking": phone number + booking code.
 templ FindPage(f FindForm) {
-	@shell("Find my booking: "+f.Business.Name, &f.Business) {
-		@back(f.Business.URL, "Back")
-		<h1 class="page-title">Find my booking</h1>
-		<p class="mt-2 text-ink-600">Enter the phone number you booked with and the code from your booking page.</p>
+	@shell(say(ctx, "Find my booking")+": "+f.Business.Name, &f.Business) {
+		@back(f.Business.URL, say(ctx, "Back"))
+		<h1 class="page-title">{ say(ctx, "Find my booking") }</h1>
+		<p class="lead">{ say(ctx, "Enter the phone number you booked with and the code from your booking page.") }</p>
 		if f.Alert != "" {
 			@alert(f.Alert)
 		}
 		<form method="post" action={ templ.SafeURL(f.Business.URL + "/find") } class="card mt-5 grid gap-4" data-once>
 			<div>
-				<label for="phone" class="label">Phone number</label>
+				<label for="phone" class="label">{ say(ctx, "Phone number") }</label>
 				<input id="phone" name="phone" type="tel" autocomplete="tel" inputmode="tel" required maxlength="40" class="input" value={ f.Phone }/>
 			</div>
 			<div>
-				<label for="code" class="label">Booking code</label>
+				<label for="code" class="label">{ say(ctx, "Booking code") }</label>
 				<input id="code" name="code" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" required maxlength="20" placeholder="K7QX 3MWD" class="input input-code" value={ f.Code }/>
 			</div>
-			<button type="submit" class="btn-primary w-full">Find my booking</button>
+			<button type="submit" class="btn-primary w-full">{ say(ctx, "Find my booking") }</button>
 		</form>
 	}
 }

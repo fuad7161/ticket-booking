@@ -9,6 +9,7 @@ import (
 
 	"bookingapp/internal/auth"
 	businesses "bookingapp/internal/business"
+	"bookingapp/internal/i18n"
 	"bookingapp/internal/store"
 	"bookingapp/web/components/owner"
 )
@@ -88,7 +89,7 @@ func (s *Server) ownerOf(next func(http.ResponseWriter, *http.Request, owned)) h
 			s.fail(w, r, err)
 			return
 		}
-		b, err := newBusiness(p)
+		b, err := newBusiness(lang(r), p)
 		if err != nil {
 			s.fail(w, r, err)
 			return
@@ -123,18 +124,18 @@ func (s *Server) signup(w http.ResponseWriter, r *http.Request) {
 	}
 	f := owner.LoginForm{Email: strings.TrimSpace(r.PostForm.Get("email")), Errors: map[string]string{}}
 	if r.PostForm.Get("website") != "" || !s.signupByIP.take(s.clientIP(r)) {
-		f.Alert = tooManyTries
+		f.Alert = lang(r).T(tooManyTries)
 		s.render(w, r, http.StatusTooManyRequests, owner.SignupPage(f))
 		return
 	}
 	token, err := s.Auth.SignUp(r.Context(), f.Email, r.PostForm.Get("password"))
 	switch {
 	case errors.Is(err, auth.ErrInvalidEmail):
-		f.Errors["email"] = "Enter your email address, like name@example.com."
+		f.Errors["email"] = lang(r).T("Enter your email address, like name@example.com.")
 	case errors.Is(err, auth.ErrEmailTaken):
-		f.Errors["email"] = "This email already has an account. Log in instead."
+		f.Errors["email"] = lang(r).T("This email already has an account. Log in instead.")
 	case err != nil && passwordProblem(err) != "":
-		f.Errors["password"] = passwordProblem(err)
+		f.Errors["password"] = lang(r).T(passwordProblem(err))
 	case err != nil:
 		s.fail(w, r, err)
 		return
@@ -168,13 +169,13 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	// By email too: the visitor's address can be faked.
 	ip, email := s.clientIP(r), strings.ToLower(f.Email)
 	if !s.loginByIP.take(ip) || !s.loginByEmail.take(email) {
-		f.Alert = tooManyTries
+		f.Alert = lang(r).T(tooManyTries)
 		s.render(w, r, http.StatusTooManyRequests, owner.LoginPage(f))
 		return
 	}
 	token, err := s.Auth.LogIn(r.Context(), f.Email, r.PostForm.Get("password"))
 	if errors.Is(err, auth.ErrBadLogin) {
-		f.Alert = "Wrong email or password. Please try again."
+		f.Alert = lang(r).T("Wrong email or password. Please try again.")
 		s.render(w, r, http.StatusUnprocessableEntity, owner.LoginPage(f))
 		return
 	}
@@ -206,7 +207,7 @@ func (s *Server) ownerNav(r *http.Request, l login, current string) (owner.Nav, 
 		if err != nil {
 			return n, err
 		}
-		n.Business, n.Words = p.Name, owner.WordsFor(p.BusinessType)
+		n.Business, n.Path, n.Words = p.Name, "/"+p.Slug, owner.WordsFor(lang(r), p.BusinessType)
 	}
 	return n, nil
 }
@@ -215,9 +216,9 @@ func (s *Server) accountPage(w http.ResponseWriter, r *http.Request, l login) {
 	f := owner.PasswordForm{}
 	switch q := r.URL.Query(); {
 	case q.Has("changed"):
-		f.Done = "Password changed. Other devices were logged out."
+		f.Done = lang(r).T("Password changed. Other devices were logged out.")
 	case q.Has("sent"):
-		f.Done = "We sent a link to your new email address. Tap it to finish."
+		f.Done = lang(r).T("We sent a link to your new email address. Tap it to finish.")
 	}
 	s.showAccount(w, r, l, http.StatusOK, f)
 }
@@ -241,7 +242,7 @@ func (s *Server) changePassword(w http.ResponseWriter, r *http.Request, l login)
 	}
 	f := owner.PasswordForm{Errors: map[string]string{}}
 	if !s.loginByEmail.take(l.Email) {
-		f.Errors["current"] = tooManyTries
+		f.Errors["current"] = lang(r).T(tooManyTries)
 		s.showAccount(w, r, l, http.StatusTooManyRequests, f)
 		return
 	}
@@ -252,10 +253,10 @@ func (s *Server) changePassword(w http.ResponseWriter, r *http.Request, l login)
 		redirect(w, r, "/account?changed")
 		return
 	case errors.Is(err, auth.ErrBadLogin):
-		f.Errors["current"] = "That isn't your current password."
+		f.Errors["current"] = lang(r).T("That isn't your current password.")
 	case passwordProblem(err) != "":
 		s.loginByEmail.refund(l.Email)
-		f.Errors["password"] = passwordProblem(err)
+		f.Errors["password"] = lang(r).T(passwordProblem(err))
 	default:
 		s.fail(w, r, err)
 		return
@@ -263,10 +264,10 @@ func (s *Server) changePassword(w http.ResponseWriter, r *http.Request, l login)
 	s.showAccount(w, r, l, http.StatusUnprocessableEntity, f)
 }
 
-func (s *Server) setupForm(f owner.SetupForm) owner.SetupForm {
+func (s *Server) setupForm(l i18n.Lang, f owner.SetupForm) owner.SetupForm {
 	f.Host = s.Config.BaseURL.Host + "/"
 	for _, p := range businesses.Places {
-		f.Places = append(f.Places, owner.PlaceOption{Zone: p.Zone, Name: p.Name})
+		f.Places = append(f.Places, owner.PlaceOption{Zone: p.Zone, Name: l.T(p.Name)})
 	}
 	return f
 }
@@ -278,10 +279,10 @@ func (s *Server) setupPage(w http.ResponseWriter, r *http.Request, l login) {
 	}
 	kind := r.URL.Query().Get("type")
 	if kind == "" {
-		s.render(w, r, http.StatusOK, owner.TypePage())
+		s.render(w, r, http.StatusOK, owner.TypePage(owner.AllWords(lang(r))))
 		return
 	}
-	s.render(w, r, http.StatusOK, owner.SetupPage(s.setupForm(owner.SetupForm{Words: owner.WordsFor(kind), Fresh: true})))
+	s.render(w, r, http.StatusOK, owner.SetupPage(s.setupForm(lang(r), owner.SetupForm{Words: owner.WordsFor(lang(r), kind), Fresh: true})))
 }
 
 func (s *Server) setup(w http.ResponseWriter, r *http.Request, l login) {
@@ -296,9 +297,9 @@ func (s *Server) setup(w http.ResponseWriter, r *http.Request, l login) {
 	_, err := s.Business.Create(r.Context(), l.ID, in)
 	var invalid businesses.Invalid
 	if errors.As(err, &invalid) {
-		s.render(w, r, http.StatusUnprocessableEntity, owner.SetupPage(s.setupForm(owner.SetupForm{
+		s.render(w, r, http.StatusUnprocessableEntity, owner.SetupPage(s.setupForm(lang(r), owner.SetupForm{
 			Name: in.Name, Phone: in.Phone, Link: in.Link, Zone: in.Zone, People: in.People,
-			Words: owner.WordsFor(in.Type), Errors: invalid,
+			Words: owner.WordsFor(lang(r), in.Type), Errors: invalid.In(lang(r)),
 		})))
 		return
 	}

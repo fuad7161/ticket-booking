@@ -1,0 +1,48 @@
+package components
+
+import (
+	"context"
+
+	"bookingapp/internal/i18n"
+)
+
+// Brand is the product name: change it here and every page follows.
+const Brand = "BookMySerial"
+
+func say(ctx context.Context, text string) string { return i18n.From(ctx).T(text) }
+
+// Mark is the logo: a serial slip with a tick on it.
+templ Mark(class string) {
+	<svg class={ class } viewBox="0 0 32 32" aria-hidden="true" focusable="false">
+		<rect width="32" height="32" rx="9" class="fill-brand-700"></rect>
+		<path d="M9 6.500h14a1.5 1.5 0 0 1 1.5 1.500v9a2.2 2.2 0 0 0 0 4.200v2.800a1.5 1.5 0 0 1-1.5 1.500H9a1.5 1.5 0 0 1-1.5-1.500v-2.800a2.2 2.2 0 0 0 0-4.200V8A1.5 1.5 0 0 1 9 6.500z" class="fill-sun-400"></path>
+		<path d="m12 12.3 2.9 2.9 5.3-5.6" class="stroke-brand-900" fill="none" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"></path>
+		<path d="M11 19.100h10" class="stroke-brand-900" fill="none" stroke-width="1.5" stroke-dasharray="1.5 1.8"></path>
+	</svg>
+}
+
+templ Logo() {
+	<span class="logo">
+		@Mark("size-8 flex-none")
+		<span>{ Brand }</span>
+	</span>
+}
+
+// LanguageSwitch offers the other language, in that language.
+templ LanguageSwitch(class string) {
+	<form method="post" action="/language">
+		<input type="hidden" name="to" value={ i18n.Page(ctx) }/>
+		<input type="hidden" name="lang" value={ string(i18n.From(ctx).Other()) }/>
+		<button type="submit" class={ class } lang={ string(i18n.From(ctx).Other()) }>
+			if i18n.From(ctx) == i18n.Bangla {
+				English
+			} else {
+				বাংলা
+			}
+		</button>
+	</form>
+}
+
+templ SkipLink() {
+	<a href="#main" class="skip-link">{ say(ctx, "Skip to content") }</a>
+}

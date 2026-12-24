@@ -4,27 +4,34 @@ import (
 	"strconv"
 
 	"bookingapp/web/components"
-	"bookingapp/web/components/landing"
 )
 
 templ document(title string) {
 	@components.Document(components.DocOptions{
-		Manifest:  "/static/app.webmanifest",
-		Title:     title,
-		BodyClass: "min-h-screen bg-paper text-ink-900 antialiased",
-		Scripts:   []string{"/static/js/owner.js", "/static/js/push.js"},
+		Manifest: "/static/app.webmanifest",
+		Title:    title,
+		Scripts:  []string{"/static/js/owner.js", "/static/js/push.js"},
 	}) {
-		<a href="#main" class="skip-link">Skip to content</a>
+		@components.SkipLink()
 		{ children... }
 	}
 }
 
-// plain is for pages outside the dashboard: sign up, log in, setup.
+// plain is for pages outside the dashboard: setup, password links.
 templ plain(title string) {
+	@page(title, "max-w-lg") {
+		{ children... }
+	}
+}
+
+templ page(title, width string) {
 	@document(title) {
-		<div class="mx-auto max-w-md px-4 pt-5 pb-12">
-			<header class="mb-8">
-				<a href="/" class="inline-flex min-h-11 items-center font-semibold text-ink-950">{ landing.Brand }</a>
+		<div class={ "mx-auto px-4 pb-14", width }>
+			<header class="topbar mb-4">
+				<a href="/" class="inline-flex rounded-lg">
+					@components.Logo()
+				</a>
+				@components.LanguageSwitch("lang")
 			</header>
 			<main id="main">
 				{ children... }
@@ -33,35 +40,108 @@ templ plain(title string) {
 	}
 }
 
+// shell is every page of a business: a menu at the thumb on a phone, at the
+// side on a computer.
 templ shell(title string, n Nav) {
 	@document(title) {
-		<div class="mx-auto max-w-2xl px-4 pt-3 pb-12">
-			<header class="mb-6 border-b border-ink-200 pb-2">
-				<div class="flex items-center justify-between gap-3">
-					<a href="/dashboard" class="inline-flex min-h-11 min-w-0 items-center font-semibold break-words text-ink-950">{ n.Business }</a>
-					<div hx-get="/dashboard/bell" hx-trigger="load, every 30s" hx-swap="innerHTML">
-						@Bell(0)
+		<div class="lg:grid lg:grid-cols-[16rem_minmax(0,1fr)]">
+			@side(n)
+			<div class="mx-auto w-full max-w-3xl px-4 pb-28 lg:px-8 lg:pb-14">
+				<header class="topbar mb-3">
+					<a href="/dashboard" class="flex min-h-11 min-w-0 items-center gap-2.5 text-lg font-bold text-ink-950">
+						@components.Mark("size-8 flex-none lg:hidden")
+						<span class="truncate">{ n.Business }</span>
+					</a>
+					<div class="flex flex-none items-center gap-1">
+						@components.LanguageSwitch("lang")
+						<div hx-get="/dashboard/bell" hx-trigger="load, every 30s" hx-swap="innerHTML">
+							@Bell(0)
+						</div>
 					</div>
-				</div>
-				<nav aria-label="Main" class="owner-navbar">
-					@navLink("/dashboard", "Today", n.Current == "today")
-					@navLink("/bookings", "Week", n.Current == "week")
-					@navLink("/services", n.Words.Many, n.Current == "services")
-					@navLink("/time-off", "Time off", n.Current == "timeoff")
-					@navLink("/account", "Account", n.Current == "account")
-				</nav>
-			</header>
-			<main id="main">
-				{ children... }
-			</main>
+				</header>
+				<main id="main">
+					{ children... }
+				</main>
+			</div>
+			<nav class="tabs" aria-label={ say(ctx, "Menu") }>
+				@tab("/dashboard", "today", say(ctx, "Today"), n.Current == "today")
+				@tab("/bookings", "calendar", say(ctx, "Week"), n.Current == "week")
+				<a href={ templ.SafeURL(addURL(n)) } class="tab-add">
+					@components.Icon("plus", "size-6")
+					<span class="sr-only">{ say(ctx, "Add booking") }</span>
+				</a>
+				@tab("/services", "list", n.Words.Many, n.Current == "services")
+				@tab("/more", "more", say(ctx, "More"), n.under())
+			</nav>
 		</div>
 	}
+}
+
+// under reports a page that is reached through "More".
+func (n Nav) under() bool {
+	return n.Current != "news" && n.Current != "today" && n.Current != "week" && n.Current != "services"
+}
+
+func addURL(n Nav) string {
+	if n.Date == "" {
+		return "/bookings/new"
+	}
+	return "/bookings/new?date=" + n.Date
+}
+
+templ side(n Nav) {
+	<div class="side">
+		<a href="/dashboard" class="mb-4 px-2">
+			@components.Logo()
+		</a>
+		<a href={ templ.SafeURL(addURL(n)) } class="btn-sun mb-3">
+			@components.Icon("plus", "size-5")
+			{ say(ctx, "New booking") }
+		</a>
+		<nav class="grid gap-1" aria-label={ say(ctx, "Side menu") }>
+			@sideLink("/dashboard", "today", say(ctx, "Today"), n.Current == "today")
+			@sideLink("/bookings", "calendar", say(ctx, "Week"), n.Current == "week")
+			@sideLink("/services", "list", n.Words.Many, n.Current == "services")
+			<hr class="my-2 border-ink-100"/>
+			@sideLink("/share", "share", say(ctx, "Share your page"), n.Current == "share")
+			@sideLink("/people", "users", n.Words.People, n.Current == "people")
+			@sideLink("/time-off", "moon", say(ctx, "Time off"), n.Current == "timeoff")
+			@sideLink("/business", "briefcase", say(ctx, "Business details"), n.Current == "business")
+			@sideLink("/account", "user", say(ctx, "Account"), n.Current == "account")
+		</nav>
+	</div>
+}
+
+templ tab(url, icon, text string, on bool) {
+	<a
+		href={ templ.SafeURL(url) }
+		class={ "tab", templ.KV("is-on", on) }
+		if on {
+			aria-current="page"
+		}
+	>
+		@components.Icon(icon, "size-6")
+		<span>{ text }</span>
+	</a>
+}
+
+templ sideLink(url, icon, text string, on bool) {
+	<a
+		href={ templ.SafeURL(url) }
+		class={ "side-link", templ.KV("is-on", on) }
+		if on {
+			aria-current="page"
+		}
+	>
+		@components.Icon(icon, "size-5 flex-none")
+		{ text }
+	</a>
 }
 
 // Bell shows how much news there is. It refreshes itself (see shell).
 templ Bell(unread int) {
 	<a href="/dashboard/news" class="bell">
-		<svg class="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.94 1.94 0 0 0 3.4 0"></path></svg>
+		@components.Icon("bell", "size-6")
 		if unread > 0 {
 			<span class="bell-count" aria-hidden="true">
 				if unread > 9 {
@@ -70,11 +150,65 @@ templ Bell(unread int) {
 					{ strconv.Itoa(unread) }
 				}
 			</span>
-			<span class="sr-only">{ strconv.Itoa(unread) } new</span>
+			<span class="sr-only">{ sayf(ctx, "%d new", unread) }</span>
 		} else {
-			<span class="sr-only">News</span>
+			<span class="sr-only">{ say(ctx, "News") }</span>
 		}
 	</a>
+}
+
+// MorePage has everything that isn't needed every day.
+templ MorePage(n Nav, email string) {
+	@shell(say(ctx, "More"), n) {
+		<h1 class="page-title">{ say(ctx, "More") }</h1>
+		<nav class="tiles mt-5" aria-label={ say(ctx, "More") }>
+			@tile("/share", "share", "area-sport", say(ctx, "Share your page"), say(ctx, "Link, WhatsApp and poster"))
+			@tile(n.Path, "eye", "area-health", say(ctx, "View as customer"), say(ctx, "See what they see"))
+			@tile("/people", "users", "area-learn", n.Words.People, say(ctx, "Names and open hours"))
+			@tile("/time-off", "moon", "area-care", say(ctx, "Time off"), say(ctx, "Holidays, breaks, repairs"))
+			@tile("/business", "briefcase", "area-event", say(ctx, "Business details"), say(ctx, "Name, phone number, limits"))
+			@tile("/account", "user", "area-work", say(ctx, "Account"), say(ctx, "Email and password"))
+		</nav>
+		<form method="post" action="/logout" class="mt-5">
+			<button type="submit" class="btn-secondary w-full">
+				@components.Icon("logout", "size-5")
+				{ say(ctx, "Log out") }
+			</button>
+		</form>
+		<p class="mt-3 text-center text-[0.9375rem] break-words text-ink-600">{ sayf(ctx, "Logged in as %s", email) }</p>
+	}
+}
+
+// tile is a card with a picture, for choosing where to go.
+templ tile(url, icon, area, title, text string) {
+	<a href={ templ.SafeURL(url) } class="tile">
+		<span class={ "type-icon size-12", area }>
+			@components.Icon(icon, "size-6")
+		</span>
+		<span class="min-w-0">
+			<span class="block leading-snug font-bold break-words">{ title }</span>
+			<span class="mt-0.5 block text-[0.9375rem] leading-snug wrap-anywhere text-ink-600">{ text }</span>
+		</span>
+	</a>
+}
+
+templ moreRow(url, icon, title, text string) {
+	<a href={ templ.SafeURL(url) } class="row">
+		<span class="row-icon">
+			@components.Icon(icon, "size-5")
+		</span>
+		<span class="min-w-0 flex-1">
+			<span class="block font-semibold">{ title }</span>
+			if text != "" {
+				<span class="block truncate text-[0.9375rem] text-ink-600">{ text }</span>
+			}
+		</span>
+		@chevron()
+	</a>
+}
+
+templ chevron() {
+	@components.Icon("chevron-right", "size-5 flex-none text-ink-400")
 }
 
 // pushButton turns notifications on and off for this browser. Its script
@@ -82,20 +216,10 @@ templ Bell(unread int) {
 templ pushButton(p Push, text string) {
 	if p.Key != "" {
 		<div data-push data-key={ p.Key } data-url={ p.URL } hidden>
-			<button type="button" class="btn-secondary w-full" data-push-button data-on="Turn off notifications" data-off={ text }>{ text }</button>
+			<button type="button" class="btn-secondary w-full" data-push-button data-on={ say(ctx, "Turn off notifications") } data-off={ text }>{ text }</button>
 			<p class="field-help" data-push-note aria-live="polite"></p>
 		</div>
 	}
-}
-
-templ navLink(url, text string, current bool) {
-	<a
-		href={ templ.SafeURL(url) }
-		class={ "owner-nav", templ.KV("is-on", current) }
-		if current {
-			aria-current="page"
-		}
-	>{ text }</a>
 }
 
 templ alert(text string) {
@@ -128,28 +252,40 @@ templ saved(show bool, text string) {
 }
 
 templ back(url, text string) {
-	<a href={ templ.SafeURL(url) } class="back-link"><span aria-hidden="true">‹</span> { text }</a>
+	<a href={ templ.SafeURL(url) } class="back-link">
+		@components.Icon("chevron-left", "size-5")
+		{ text }
+	</a>
 }
 
 templ bookingLines(list []BookingLine) {
-	<ul class="mt-3 grid gap-3">
+	<ul class="cards mt-3">
 		for _, b := range list {
-			<li class="card">
-				<p class="font-semibold text-ink-950">{ b.When }</p>
-				<p class="mt-0.5 text-sm break-words text-ink-600">
-					{ b.Service }
-					if b.With != "" {
-						· { b.With }
-					}
-					· { b.Name }, <span class="whitespace-nowrap">{ b.Phone }</span>
-				</p>
-				<div class="mt-3 grid grid-cols-2 gap-3">
-					<a href={ templ.SafeURL(b.Tel) } class="btn-secondary">Call</a>
-					<a href={ templ.SafeURL(b.WhatsApp) } target="_blank" rel="noopener noreferrer" class="btn-secondary">WhatsApp</a>
+			<li class="flex items-center gap-2 px-4 py-3">
+				<div class="min-w-0 flex-1">
+					<p class="font-bold break-words text-ink-950">{ b.Name }</p>
+					<p class="text-[0.9375rem] break-words text-ink-600">
+						{ b.When } · { b.Service }
+						if b.With != "" {
+							· { b.With }
+						}
+						· <span class="whitespace-nowrap">{ b.Phone }</span>
+					</p>
 				</div>
+				@reach(b.Tel, b.WhatsApp)
 			</li>
 		}
 	</ul>
+}
+
+// reach is call and WhatsApp as two small buttons.
+templ reach(tel, whatsapp string) {
+	<a href={ templ.SafeURL(tel) } class="btn-icon" aria-label={ say(ctx, "Call") }>
+		@components.Icon("phone", "size-5")
+	</a>
+	<a href={ templ.SafeURL(whatsapp) } target="_blank" rel="noopener noreferrer" class="btn-icon" aria-label="WhatsApp">
+		@components.Icon("chat", "size-5")
+	</a>
 }
 
 templ selectField(name, label, help string, options []Option, errs map[string]string) {

@@ -1,81 +1,76 @@
 package owner
 
 import (
-	"strconv"
+	"context"
 	"strings"
+
+	"bookingapp/web/components"
 )
 
 templ ServicesPage(n Nav, rows []ServiceRow) {
 	@shell(n.Words.Many, n) {
 		<h1 class="page-title">{ n.Words.Many }</h1>
 		if len(rows) == 0 {
-			<p class="mt-2 text-ink-600">Add what customers can book, like { n.Words.NameEx }.</p>
-		}
-		<ul class="mt-5 grid gap-3">
-			for _, s := range rows {
-				<li>
-					<a href={ templ.SafeURL(s.URL) } class="card card-link">
-						<span class="min-w-0 flex-1">
-							<span class="block font-semibold break-words text-ink-950">{ s.Name }</span>
-							<span class="block text-sm text-ink-600">{ s.Details }</span>
-							if s.Warning != "" {
-								<span class="mt-1 block text-sm font-medium text-[#8a5a00]">{ s.Warning }</span>
+			<p class="lead">{ sayf(ctx, "Add what customers can book, like %s.", n.Words.NameEx) }</p>
+		} else {
+			<ul class="cards mt-5 sm:grid-cols-2">
+				for _, s := range rows {
+					<li>
+						<a href={ templ.SafeURL(s.URL) } class="row h-full">
+							<span class={ "type-icon size-12", "area-" + n.Words.Area }>
+								@components.Icon(TypeIcon(n.Words.Type), "size-7")
+							</span>
+							<span class="min-w-0 flex-1">
+								<span class="block text-lg leading-snug font-bold break-words">{ s.Name }</span>
+								<span class="block text-[0.9375rem] text-ink-600">{ s.Details }</span>
+								if s.Warning != "" {
+									<span class="mt-1 inline-block rounded-md bg-sun-100 px-2 text-[0.9375rem] font-semibold text-sun-900">{ s.Warning }</span>
+								}
+							</span>
+							if s.Hidden {
+								<span class="status-pill status-off">{ say(ctx, "Hidden") }</span>
 							}
-						</span>
-						if s.Hidden {
-							<span class="status-pill status-off">Hidden</span>
-						}
-						<span class="text-sm font-medium text-ink-600" aria-hidden="true">Edit</span>
-					</a>
-				</li>
-			}
-		</ul>
-		<a href="/services/new" class="btn-primary mt-6 w-full">Add { a(n.Words.One) }</a>
+							@chevron()
+						</a>
+					</li>
+				}
+			</ul>
+		}
+		<a href="/services/new" class="btn-primary mt-5 w-full">
+			@components.Icon("plus", "size-5")
+			{ sayf(ctx, "Add %s", n.Words.a(n.Words.One)) }
+		</a>
 	}
 }
 
 // KindPage asks what kind of service it is, in the owner's words.
 templ KindPage(n Nav) {
-	@shell("What do you offer?", n) {
-		<h1 class="page-title">What do you offer?</h1>
-		<ul class="mt-6 grid gap-3">
-			<li>
-				<a href="/services/new?kind=one" class="card card-link">
-					<span class="flex-1">
-						<span class="block font-semibold text-ink-950">Appointments</span>
-						<span class="mt-0.5 block text-sm text-ink-600">One customer at a time. Haircuts, doctor visits, lessons, a turf or a room.</span>
-					</span>
-					<span class="btn-primary btn-sm" aria-hidden="true">Choose</span>
-				</a>
-			</li>
-			<li>
-				<a href="/services/new?kind=group" class="card card-link">
-					<span class="flex-1">
-						<span class="block font-semibold text-ink-950">Classes or events</span>
-						<span class="mt-0.5 block text-sm text-ink-600">Many customers at a set time. Yoga, workshops, group sessions.</span>
-					</span>
-					<span class="btn-primary btn-sm" aria-hidden="true">Choose</span>
-				</a>
-			</li>
-		</ul>
+	@shell(say(ctx, "What do you offer?"), n) {
+		<h1 class="page-title">{ say(ctx, "What do you offer?") }</h1>
+		<div class="tiles mt-5 sm:grid-cols-2">
+			@tile("/services/new?kind=one", "user", "area-sport", say(ctx, "Appointments"), say(ctx, "One customer at a time"))
+			@tile("/services/new?kind=group", "users", "area-event", say(ctx, "Classes or events"), say(ctx, "Many customers at a set time"))
+		</div>
 	}
 }
 
 templ ServicePage(f ServiceForm) {
-	@shell(serviceTitle(f), f.Nav) {
-		@back(f.Back, "Back")
-		<h1 class="page-title">{ serviceTitle(f) }</h1>
-		@saved(f.Saved, "Saved. Times already booked stay as they were.")
+	@shell(serviceTitle(ctx, f), f.Nav) {
+		if f.New {
+			@progress(3)
+		}
+		@back(f.Back, say(ctx, "Back"))
+		<h1 class="page-title">{ serviceTitle(ctx, f) }</h1>
+		@saved(f.Saved, say(ctx, "Saved. Times already booked stay as they were."))
 		if len(f.Errors) > 0 {
-			@alert("Please check the marked fields.")
+			@alert(say(ctx, "Please check the marked fields."))
 		}
 		if !f.New {
-			<a href={ templ.SafeURL(f.HoursURL) } class="card card-link mt-5">
-				<span class="flex-1 font-semibold text-ink-950">{ f.HoursLabel }</span>
-				<span class="text-sm font-medium text-ink-600" aria-hidden="true">Edit</span>
-			</a>
+			<div class="cards mt-5">
+				@moreRow(f.HoursURL, "clock", f.HoursLabel, "")
+			</div>
 		}
-		<form method="post" action={ templ.SafeURL(f.Action) } class="card mt-5 grid gap-5" data-once novalidate>
+		<form method="post" action={ templ.SafeURL(f.Action) } class="card mt-4 grid gap-5" data-once novalidate>
 			<div>
 				<label for="name" class="label">{ f.Words.Name }</label>
 				<input id="name" name="name" type="text" autocomplete="off" required maxlength="100" placeholder={ f.Words.NameEx } class="input" value={ f.Name } { describe("name", f.Errors, "")... }/>
@@ -87,7 +82,7 @@ templ ServicePage(f ServiceForm) {
 					<label for="price" class="label">{ f.Words.Price } ({ f.Currency })</label>
 					<input id="price" name="price" type="text" inputmode="decimal" autocomplete="off" maxlength="16" class="input" value={ f.Price } { describe("price", f.Errors, "price-help")... }/>
 					if f.Errors["price"] == "" {
-						<p id="price-help" class="field-help">Leave empty if it's free.</p>
+						<p id="price-help" class="field-help">{ say(ctx, "Leave empty if it's free.") }</p>
 					}
 					@fieldError("price", f.Errors)
 				</div>
@@ -104,13 +99,13 @@ templ ServicePage(f ServiceForm) {
 				case AskWhere:
 					<fieldset class="where">
 						<legend class="label">{ f.Words.People }</legend>
-						<label class="check"><input type="radio" name="where" value="new" checked?={ !f.UseExisting }/> New { strings.ToLower(f.Words.People) }</label>
+						<label class="check"><input type="radio" name="where" value="new" checked?={ !f.UseExisting }/> { sayf(ctx, "New %s", strings.ToLower(f.Words.People)) }</label>
 						<div class="where-new mb-3">
 							@countField(f, f.Words.Count)
 						</div>
-						<label class="check"><input type="radio" name="where" value="have" checked?={ f.UseExisting }/> { f.Words.People } I already have</label>
+						<label class="check"><input type="radio" name="where" value="have" checked?={ f.UseExisting }/> { sayf(ctx, "%s I already have", f.Words.People) }</label>
 						<div class="where-have">
-							<p class="field-help">Choose this if the same { f.Words.Person } is also used for something else. It can't be booked twice at the same time.</p>
+							<p class="field-help">{ sayf(ctx, "Choose this if the same %s is also used for something else. It can't be booked twice at the same time.", f.Words.Person) }</p>
 							@peopleBoxes(f)
 						</div>
 						@fieldError("people", f.Errors)
@@ -118,33 +113,33 @@ templ ServicePage(f ServiceForm) {
 				default:
 					if len(f.People) > 1 {
 						<fieldset>
-							<legend class="label">Which { strings.ToLower(f.Words.People) }?</legend>
+							<legend class="label">{ sayf(ctx, "Which %s?", strings.ToLower(f.Words.People)) }</legend>
 							@peopleBoxes(f)
 							@fieldError("people", f.Errors)
 						</fieldset>
 					}
 					if f.Ask == AskMore {
-						@countField(f, "Add more "+strings.ToLower(f.Words.People)+"? How many?")
+						@countField(f, sayf(ctx, "Add more %s? How many?", strings.ToLower(f.Words.People)))
 					}
 			}
 			<div>
-				<label for="description" class="label">Description (optional)</label>
-				<textarea id="description" name="description" rows="3" maxlength="2000" class="input input-area" { describe("description", f.Errors, "")... }>{ f.Description }</textarea>
+				<label for="description" class="label">{ say(ctx, "Description (optional)") }</label>
+				<textarea id="description" name="description" rows="2" maxlength="2000" class="input input-area" { describe("description", f.Errors, "")... }>{ f.Description }</textarea>
 				@fieldError("description", f.Errors)
 			</div>
 			<details class="more" open?={ f.AdvancedOpen() }>
-				<summary>Advanced settings</summary>
-				<div class="mt-4 grid gap-5">
-					@numberField("buffer", "Break after each booking, in minutes", "Time to clean up or rest.", f.Buffer, f.Errors)
-					@selectField("notice", "Book at least this long before", "", f.Notice, f.Errors)
-					@selectField("advance", "Book up to this far ahead", "", f.Advance, f.Errors)
-					@selectField("cutoff", "Customers can cancel or move until", "After that they have to call you.", f.Cutoff, f.Errors)
+				<summary>{ say(ctx, "Advanced settings") }</summary>
+				<div class="mt-3 grid gap-5">
+					@numberField("buffer", say(ctx, "Break after each booking, in minutes"), say(ctx, "Time to clean up or rest."), f.Buffer, f.Errors)
+					@selectField("notice", say(ctx, "Book at least this long before"), "", f.Notice, f.Errors)
+					@selectField("advance", say(ctx, "Book up to this far ahead"), "", f.Advance, f.Errors)
+					@selectField("cutoff", say(ctx, "Customers can cancel or move until"), say(ctx, "After that they have to call you."), f.Cutoff, f.Errors)
 					if !f.New {
 						<fieldset>
-							<legend class="label">How many customers at a time?</legend>
-							<label class="check"><input type="radio" name="kind" value="one" checked?={ !f.Group }/> One booking at a time</label>
-							<label class="check"><input type="radio" name="kind" value="group" checked?={ f.Group }/> Many people together, like a class</label>
-							<p class="field-help">If you change this, check your times afterwards.</p>
+							<legend class="label">{ say(ctx, "How many customers at a time?") }</legend>
+							<label class="check"><input type="radio" name="kind" value="one" checked?={ !f.Group }/> { say(ctx, "One booking at a time") }</label>
+							<label class="check"><input type="radio" name="kind" value="group" checked?={ f.Group }/> { say(ctx, "Many people together, like a class") }</label>
+							<p class="field-help">{ say(ctx, "If you change this, check your times afterwards.") }</p>
 						</fieldset>
 					}
 				</div>
@@ -155,37 +150,37 @@ templ ServicePage(f ServiceForm) {
 			<input type="hidden" name="was" value={ kind(f.Group) }/>
 			<button type="submit" class="btn-primary w-full">
 				if f.New {
-					Continue
+					{ say(ctx, "Continue") }
 				} else {
-					Save
+					{ say(ctx, "Save") }
 				}
 			</button>
 		</form>
 		if f.OtherKindURL != "" {
-			<p class="mt-5 text-center text-sm text-ink-600">
+			<p class="mt-5 text-center text-ink-700">
 				if f.Group {
-					One customer at a time?
+					{ say(ctx, "One customer at a time?") }
 				} else {
-					Many people at the same time?
+					{ say(ctx, "Many people at the same time?") }
 				}
-				<a href={ templ.SafeURL(f.OtherKindURL) } class="text-link">Use this form instead</a>
+				<a href={ templ.SafeURL(f.OtherKindURL) } class="text-link">{ say(ctx, "Use this form instead") }</a>
 			</p>
 		}
 		if !f.New {
-			<form method="post" action={ templ.SafeURL(f.Action + "/archive") } class="card mt-6" data-once>
+			<form method="post" action={ templ.SafeURL(f.Action + "/archive") } class="mt-6" data-once>
 				if f.Hidden {
-					<p class="text-sm text-ink-600">Customers can't see this.</p>
+					<p class="mb-3 text-ink-700">{ say(ctx, "Customers can't see this.") }</p>
 					<input type="hidden" name="hide" value="0"/>
-					<button type="submit" class="btn-secondary mt-3 w-full">Show to customers again</button>
+					<button type="submit" class="btn-secondary w-full">{ say(ctx, "Show to customers again") }</button>
 				} else {
-					<p class="text-sm text-ink-600">
-						Stop offering this? You can bring it back any time.
+					<p class="mb-3 text-ink-700">
+						{ say(ctx, "Stop offering this? You can bring it back any time.") }
 						if f.Upcoming > 0 {
-							<strong class="text-ink-950">{ upcoming(f.Upcoming) }</strong>
+							<strong class="text-ink-950">{ upcoming(ctx, f.Upcoming) }</strong>
 						}
 					</p>
 					<input type="hidden" name="hide" value="1"/>
-					<button type="submit" class="btn-secondary mt-3 w-full">Hide from customers</button>
+					<button type="submit" class="btn-secondary w-full">{ say(ctx, "Hide from customers") }</button>
 				}
 			</form>
 		}
@@ -199,9 +194,9 @@ templ countField(f ServiceForm, label string) {
 		if f.Errors["count"] == "" {
 			<p id="count-help" class="field-help">
 				if f.Ask == AskMore {
-					Leave 0 if nothing changed.
+					{ say(ctx, "Leave 0 if nothing changed.") }
 				} else {
-					Each one can be booked at the same time. You can change their names later.
+					{ say(ctx, "Each one can be booked at the same time. You can change their names later.") }
 				}
 			</p>
 		}
@@ -220,11 +215,11 @@ templ peopleBoxes(f ServiceForm) {
 	</div>
 }
 
-func serviceTitle(f ServiceForm) string {
+func serviceTitle(ctx context.Context, f ServiceForm) string {
 	if !f.New {
-		return "Edit " + f.Words.One
+		return sayf(ctx, "Edit %s", f.Words.One)
 	}
-	return "New " + f.Words.One
+	return sayf(ctx, "New %s", f.Words.One)
 }
 
 func kind(group bool) string {
@@ -234,52 +229,54 @@ func kind(group bool) string {
 	return "one"
 }
 
-func upcoming(n int) string {
+func upcoming(ctx context.Context, n int) string {
 	if n == 1 {
-		return "1 upcoming booking stays booked."
+		return say(ctx, "1 upcoming booking stays booked.")
 	}
-	return strconv.Itoa(n) + " upcoming bookings stay booked."
+	return sayf(ctx, "%d upcoming bookings stay booked.", n)
 }
 
 templ HoursPage(f HoursForm) {
-	@shell(hoursTitle(f.Group), f.Nav) {
-		if !f.First {
+	@shell(hoursTitle(ctx, f.Group), f.Nav) {
+		if f.First {
+			@progress(4)
+		} else {
 			@back(f.Back, f.Service)
 		}
-		<h1 class="page-title">{ hoursTitle(f.Group) }</h1>
-		<p class="mt-2 text-ink-600">
+		<h1 class="page-title">{ hoursTitle(ctx, f.Group) }</h1>
+		<p class="lead">
 			if f.Group {
-				When is { f.Service }? Each session lasts { f.Length }.
+				{ sayf(ctx, "When is %s? Each session lasts %s.", f.Service, f.Length) }
 			} else {
-				When can customers book { f.Service }?
+				{ sayf(ctx, "When can customers book %s?", f.Service) }
 			}
 		</p>
-		@saved(f.Saved, "Saved. Times already booked stay as they were.")
+		@saved(f.Saved, say(ctx, "Saved. Times already booked stay as they were."))
 		if len(f.Who) > 0 {
-			<nav class="mt-5 flex flex-wrap gap-2" aria-label="Whose times">
-				for _, t := range f.Who {
+			<nav class="mt-4 flex flex-wrap gap-2" aria-label={ say(ctx, "Whose times") }>
+				for _, tab := range f.Who {
 					<a
-						href={ templ.SafeURL(t.URL) }
-						class={ "choice", templ.KV("is-on", t.On) }
-						if t.On {
+						href={ templ.SafeURL(tab.URL) }
+						class={ "choice", templ.KV("is-on", tab.On) }
+						if tab.On {
 							aria-current="true"
 						}
-					>{ t.Name }</a>
+					>{ tab.Name }</a>
 				}
 			</nav>
 			if f.WhoName != "" && !f.Own {
-				<p class="mt-3 text-sm text-ink-600">{ f.WhoName } follows everyone's times. Save here to give them their own.</p>
+				<p class="mt-3 text-ink-700">{ sayf(ctx, "%s follows everyone's times. Save here to give them their own.", f.WhoName) }</p>
 			}
 			if f.Own {
-				<form method="post" action={ templ.SafeURL(f.Action) } class="mt-3" data-once>
+				<form method="post" action={ templ.SafeURL(f.Action) } class="mt-1" data-once>
 					<input type="hidden" name="who" value={ f.WhoID }/>
 					<input type="hidden" name="same" value="1"/>
-					<button type="submit" class="text-link min-h-11 text-sm">Use everyone's times again</button>
+					<button type="submit" class="text-link min-h-11">{ say(ctx, "Use everyone's times again") }</button>
 				</form>
 			}
 		}
 		@alert(f.Error)
-		<form method="post" action={ templ.SafeURL(f.Action) } class="card mt-5" data-once novalidate>
+		<form method="post" action={ templ.SafeURL(f.Action) } class="mt-5" data-once novalidate>
 			<input type="hidden" name="who" value={ f.WhoID }/>
 			if f.First {
 				<input type="hidden" name="first" value="1"/>
@@ -289,11 +286,11 @@ templ HoursPage(f HoursForm) {
 			} else {
 				@dayRows(f)
 			}
-			<button type="submit" class="btn-primary mt-5 w-full">
+			<button type="submit" class="btn-primary mt-4 w-full">
 				if f.First {
-					Finish
+					{ say(ctx, "Finish") }
 				} else {
-					Save
+					{ say(ctx, "Save") }
 				}
 			</button>
 		</form>
@@ -303,103 +300,134 @@ templ HoursPage(f HoursForm) {
 	}
 }
 
-func hoursTitle(group bool) string {
+func hoursTitle(ctx context.Context, group bool) string {
 	if group {
-		return "Session times"
+		return say(ctx, "Session times")
 	}
-	return "Open hours"
+	return say(ctx, "Open hours")
 }
 
+// dayRows is the week on one screen: a switch and two times for each day. A
+// break in the day adds a second line to every open day.
 templ dayRows(f HoursForm) {
-	<div class="grid divide-y divide-ink-100" data-days>
-		for _, d := range f.Days {
-			<fieldset class="day-row" data-day>
-				<legend class="sr-only">{ d.Name }</legend>
-				<label class="check font-medium"><input type="checkbox" name={ "open-" + d.Key } value="1" checked?={ d.Open }/> { d.Name }</label>
-				<div class="day-times">
-					@timePair(d.Name, d.Key, "", d.From, d.To)
-					<details class="more" open?={ d.From2 != "" || d.To2 != "" }>
-						<summary>Break in the day?</summary>
-						<p class="field-help mb-2">Open again from:</p>
-						@timePair(d.Name+", after the break", d.Key, "2", d.From2, d.To2)
-					</details>
+	<div class="hours" data-days>
+		<div class="sheet">
+			for _, d := range f.Days {
+				<fieldset class="day-row" data-day>
+					<legend class="sr-only">{ d.Name }</legend>
+					<label class="day-name">
+						<input type="checkbox" class="switch" name={ "open-" + d.Key } value="1" checked?={ d.Open } aria-label={ d.Name }/>
+						<span class="sm:hidden" aria-hidden="true">{ d.Short }</span>
+						<span class="hidden sm:inline" aria-hidden="true">{ d.Name }</span>
+					</label>
+					<p class="day-closed">{ say(ctx, "Closed") }</p>
+					<div class="day-times">
+						@timePair(d.Name, d.Key, "", d.From, d.To)
+						<div class="day-break">
+							@timePair(sayf(ctx, "%s, after the break", d.Name), d.Key, "2", d.From2, d.To2)
+						</div>
+					</div>
+				</fieldset>
+			}
+			<div class="px-4 py-2 sm:px-5">
+				<input type="hidden" name="asks-break" value="1"/>
+				<label class="check justify-between">
+					<span>
+						<span class="block font-semibold">{ say(ctx, "Break in the day?") }</span>
+						<span class="block text-[0.9375rem] leading-snug text-ink-600">{ say(ctx, "Adds a second opening, after lunch for example.") }</span>
+					</span>
+					<input type="checkbox" class="switch break-switch" name="break" value="1" checked?={ hasBreak(f.Days) }/>
+				</label>
+			</div>
+			if f.ManyServices && f.WhoName == "" {
+				<div class="px-4 py-2 sm:px-5">
+					<label class="check justify-between"><span class="font-semibold">{ say(ctx, "Use these hours for all my appointment services") }</span> <input type="checkbox" class="switch" name="all" value="1"/></label>
 				</div>
-			</fieldset>
-		}
+			}
+		</div>
+		<button type="button" class="btn-secondary mt-3 w-full" data-copy-days hidden>{ say(ctx, "Copy the first open day to all open days") }</button>
 	</div>
-	<button type="button" class="btn-secondary mt-4 w-full" data-copy-days hidden>Copy the first open day to all open days</button>
-	if f.ManyServices && f.WhoName == "" {
-		<label class="check mt-3"><input type="checkbox" name="all" value="1"/> Use these hours for all my appointment services</label>
+}
+
+func hasBreak(days []DayHours) bool {
+	for _, d := range days {
+		if d.From2 != "" || d.To2 != "" {
+			return true
+		}
 	}
+	return false
 }
 
 templ timePair(day, key, n, from, to string) {
-	<div class="flex items-center gap-2">
-		<input type="time" name={ "from" + n + "-" + key } value={ from } aria-label={ day + ": opens" } class="input input-time"/>
+	<div class="pair">
+		<input type="time" name={ "from" + n + "-" + key } value={ from } aria-label={ sayf(ctx, "%s: opens", day) } class="input input-time"/>
 		<span aria-hidden="true">–</span>
-		<input type="time" name={ "to" + n + "-" + key } value={ to } aria-label={ day + ": closes" } class="input input-time"/>
+		<input type="time" name={ "to" + n + "-" + key } value={ to } aria-label={ sayf(ctx, "%s: closes", day) } class="input input-time"/>
 	</div>
 }
 
 templ sessionRows(f HoursForm) {
-	<h2 class="section-heading">Every week</h2>
-	<p class="field-help">Leave a line without a time to remove it.</p>
-	<div class="mt-3 grid gap-2" data-sessions>
-		for _, r := range f.Sessions {
-			<div class="flex gap-2" data-session>
-				<select name="day" aria-label="Day" class="input min-w-0 flex-1">
-					for _, d := range r.Days {
-						<option value={ d.Value } selected?={ d.On }>{ d.Text }</option>
-					}
-				</select>
-				<input type="time" name="time" value={ r.Time } aria-label="Start time" class="input input-start"/>
-			</div>
-		}
+	<div class="card">
+		<h2 class="section-heading">{ say(ctx, "Every week") }</h2>
+		<p class="field-help">{ say(ctx, "Leave a line without a time to remove it.") }</p>
+		<div class="mt-3 grid gap-2" data-sessions>
+			for _, r := range f.Sessions {
+				<div class="grid grid-cols-2 gap-2" data-session>
+					<select name="day" aria-label={ say(ctx, "Day") } class="input">
+						for _, d := range r.Days {
+							<option value={ d.Value } selected?={ d.On }>{ d.Text }</option>
+						}
+					</select>
+					<input type="time" name="time" value={ r.Time } aria-label={ say(ctx, "Start time") } class="input"/>
+				</div>
+			}
+		</div>
+		<button type="button" class="btn-secondary mt-3 w-full" data-add-session hidden>
+			@components.Icon("plus", "size-5 text-brand-600")
+			{ say(ctx, "Add another time") }
+		</button>
 	</div>
-	<button type="button" class="btn-secondary mt-3 w-full" data-add-session hidden>Add another time</button>
 }
 
 templ oneOffs(f HoursForm) {
 	<section class="card mt-6" id="one-time" aria-labelledby="one-off-title">
-		<h2 id="one-off-title" class="section-heading">One-time sessions</h2>
+		<h2 id="one-off-title" class="section-heading">{ say(ctx, "One-time sessions") }</h2>
 		if len(f.OneOffs) > 0 {
-			<ul class="mt-3 grid gap-2">
+			<ul class="mt-2 divide-y divide-ink-100">
 				for _, o := range f.OneOffs {
-					<li class="flex items-center justify-between gap-3">
+					<li class="flex items-center justify-between gap-3 py-2">
 						<span class="min-w-0">
-							<span class="block font-medium text-ink-950">{ o.When }</span>
-							<span class="block text-sm text-ink-600">
+							<span class="block font-semibold text-ink-950">{ o.When }</span>
+							<span class="block text-[0.9375rem] text-ink-600">
 								{ o.Booked }
 								if o.With != "" {
 									· { o.With }
 								}
 							</span>
 						</span>
-						<form method="post" action={ templ.SafeURL(o.RemoveURL) } data-once>
-							<button type="submit" class="text-link min-h-11 px-2 text-sm" aria-label={ "Remove " + o.When }>Remove</button>
-						</form>
+						@removeButton(o.RemoveURL, o.When)
 					</li>
 				}
 			</ul>
 		}
 		@alert(f.OneOffError)
-		<form method="post" action={ templ.SafeURL(f.OneOffAction) } class="mt-4 grid gap-3" data-once novalidate>
+		<form method="post" action={ templ.SafeURL(f.OneOffAction) } class="mt-3 grid gap-4" data-once novalidate>
 			if f.First {
 				<input type="hidden" name="first" value="1"/>
 			}
-			<div class="grid gap-3 sm:grid-cols-2">
-				<div>
-					<label for="one-date" class="label">Date</label>
+			<div class="grid grid-cols-2 gap-3">
+				<div class="min-w-0">
+					<label for="one-date" class="label">{ say(ctx, "Date") }</label>
 					<input id="one-date" type="date" name="date" value={ f.OneOffDate } min={ f.MinDate } class="input"/>
 				</div>
-				<div>
-					<label for="one-time-start" class="label">Start</label>
-					<input id="one-time-start" type="time" name="time" value={ f.OneOffTime } class="input input-start"/>
+				<div class="min-w-0">
+					<label for="one-time-start" class="label">{ say(ctx, "Start") }</label>
+					<input id="one-time-start" type="time" name="time" value={ f.OneOffTime } class="input"/>
 				</div>
 			</div>
 			if len(f.People) > 0 {
 				<div>
-					<label for="one-who" class="label">With</label>
+					<label for="one-who" class="label">{ say(ctx, "With") }</label>
 					<select id="one-who" name="person" class="input">
 						for _, p := range f.People {
 							<option value={ p.ID } selected?={ p.On }>{ p.Name }</option>
@@ -407,50 +435,56 @@ templ oneOffs(f HoursForm) {
 					</select>
 				</div>
 			}
-			<button type="submit" class="btn-secondary w-full">Add this session</button>
+			<button type="submit" class="btn-secondary w-full">{ say(ctx, "Add this session") }</button>
 		</form>
 	</section>
 }
 
+templ removeButton(url, what string) {
+	<form method="post" action={ templ.SafeURL(url) } class="flex-none" data-once>
+		<button type="submit" class="text-link min-h-11 px-1" aria-label={ sayf(ctx, "Remove %s", what) }>{ say(ctx, "Remove") }</button>
+	</form>
+}
+
 templ PeoplePage(p People) {
 	@shell(p.Nav.Words.People, p.Nav) {
-		@back("/dashboard", "Home")
+		@back("/more", say(ctx, "More"))
 		<h1 class="page-title">{ p.Nav.Words.People }</h1>
-		<p class="mt-2 text-ink-600">
+		<p class="lead">
 			if len(p.Rows) == 1 {
-				Only one? Nothing to do here. If you have more, add each { p.Nav.Words.Person }. They can then be booked at the same time.
+				{ sayf(ctx, "Only one? Nothing to do here. If you have more, add each %s. They can then be booked at the same time.", p.Nav.Words.Person) }
 			} else {
-				Each one takes one booking at a time. Customers can pick a name or "Any available".
+				{ say(ctx, "Each one takes one booking at a time. Customers can pick a name or \"Any available\".") }
 			}
 		</p>
-		@saved(p.Saved, "Saved.")
-		<ul class="mt-5 grid gap-3">
+		@saved(p.Saved, say(ctx, "Saved."))
+		<ul class="cards mt-5">
 			for _, r := range p.Rows {
-				<li class="card">
+				<li class="px-4 py-3 sm:px-5">
 					<form method="post" action={ templ.SafeURL(r.Action) } class="flex gap-2" data-once novalidate>
-						<input type="text" name="name" value={ r.Name } maxlength="100" required aria-label="Name" class="input min-w-0 flex-1"/>
-						<button type="submit" class="btn-secondary">Rename</button>
+						<input type="text" name="name" value={ r.Name } maxlength="100" required aria-label={ say(ctx, "Name") } class="input min-w-0 flex-1"/>
+						<button type="submit" class="btn-secondary px-4">{ say(ctx, "Rename") }</button>
 					</form>
 					if r.Error != "" {
 						<p class="field-error" role="alert">{ r.Error }</p>
 					} else if r.NeedsName {
-						<p class="mt-2 text-sm font-medium text-[#8a5a00]">Customers see this as a choice. Give this { p.Nav.Words.Person } its own name.</p>
+						<p class="mt-2 rounded-lg bg-sun-100 px-3 py-1.5 text-[0.9375rem] font-semibold text-sun-900">{ sayf(ctx, "Customers see this as a choice. Give this %s its own name.", p.Nav.Words.Person) }</p>
 					}
-					<div class="mt-2 flex items-center justify-between gap-3">
-						<p class="text-sm break-words text-ink-600">
+					<div class="flex items-center justify-between gap-3">
+						<p class="min-w-0 text-[0.9375rem] break-words text-ink-600">
 							{ r.Does }
 							if r.Upcoming > 0 {
-								· { upcoming(r.Upcoming) }
+								· { upcoming(ctx, r.Upcoming) }
 							}
 						</p>
 						if !r.Only {
 							<form method="post" action={ templ.SafeURL(r.Action + "/archive") } data-once>
 								if r.Archived {
 									<input type="hidden" name="hide" value="0"/>
-									<button type="submit" class="text-link min-h-11 text-sm whitespace-nowrap">Bring back</button>
+									<button type="submit" class="text-link min-h-11 whitespace-nowrap">{ say(ctx, "Bring back") }</button>
 								} else {
 									<input type="hidden" name="hide" value="1"/>
-									<button type="submit" class="text-link min-h-11 text-sm whitespace-nowrap">Stop bookings</button>
+									<button type="submit" class="text-link min-h-11 whitespace-nowrap">{ say(ctx, "Stop bookings") }</button>
 								}
 							</form>
 						}
@@ -458,35 +492,35 @@ templ PeoplePage(p People) {
 				</li>
 			}
 		</ul>
-		<form method="post" action="/people" class="card mt-6 grid gap-4" data-once novalidate>
-			<h2 class="section-heading">Add { a(p.Nav.Words.Person) }</h2>
-			<div>
-				<label for="new-name" class="label">Name</label>
-				<input id="new-name" name="name" type="text" autocomplete="off" maxlength="100" class="input" value={ p.NewName }/>
-				if p.Error != "" {
-					<p class="field-error" role="alert">{ p.Error }</p>
-				} else {
-					<p class="field-help">Starts with your open hours. You can change that later.</p>
-				}
+		<form method="post" action="/people" class="card mt-4" data-once novalidate>
+			<label for="new-name" class="label">{ sayf(ctx, "Add %s", p.Nav.Words.a(p.Nav.Words.Person)) }</label>
+			<div class="flex gap-2">
+				<input id="new-name" name="name" type="text" autocomplete="off" maxlength="100" placeholder={ say(ctx, "Name") } class="input min-w-0 flex-1" value={ p.NewName }/>
+				<button type="submit" class="btn-primary px-5">{ say(ctx, "Add") }</button>
 			</div>
-			<button type="submit" class="btn-primary w-full">Add</button>
+			if p.Error != "" {
+				<p class="field-error" role="alert">{ p.Error }</p>
+			} else {
+				<p class="field-help">{ say(ctx, "Starts with your open hours. You can change that later.") }</p>
+			}
 		</form>
 	}
 }
 
 templ TimeOffPage(p TimeOff) {
-	@shell("Time off", p.Nav) {
-		<h1 class="page-title">Time off</h1>
-		<p class="mt-2 text-ink-600">Holidays, breaks, repairs. Customers can't book then.</p>
-		@saved(p.Saved, "Saved.")
+	@shell(say(ctx, "Time off"), p.Nav) {
+		@back("/more", say(ctx, "More"))
+		<h1 class="page-title">{ say(ctx, "Time off") }</h1>
+		<p class="lead">{ say(ctx, "Holidays, breaks, repairs. Customers can't book then.") }</p>
+		@saved(p.Saved, say(ctx, "Saved."))
 		if len(p.Rows) > 0 {
-			<ul class="mt-5 grid gap-3">
+			<ul class="cards mt-5">
 				for _, r := range p.Rows {
-					<li class="card flex items-center justify-between gap-3">
-						<span class="min-w-0">
-							<span class="block font-semibold text-ink-950">{ r.When }</span>
+					<li class="row">
+						<span class="min-w-0 flex-1">
+							<span class="block font-bold">{ r.When }</span>
 							if r.Who != "" || r.Note != "" {
-								<span class="block text-sm break-words text-ink-600">
+								<span class="block text-[0.9375rem] break-words text-ink-600">
 									{ r.Who }
 									if r.Who != "" && r.Note != "" {
 										·
@@ -495,9 +529,7 @@ templ TimeOffPage(p TimeOff) {
 								</span>
 							}
 						</span>
-						<form method="post" action={ templ.SafeURL(r.RemoveURL) } data-once>
-							<button type="submit" class="text-link min-h-11 px-2 text-sm" aria-label={ "Remove " + r.When }>Remove</button>
-						</form>
+						@removeButton(r.RemoveURL, r.When)
 					</li>
 				}
 			</ul>
@@ -506,47 +538,47 @@ templ TimeOffPage(p TimeOff) {
 		if len(p.Conflicts) > 0 {
 			@bookingLines(p.Conflicts)
 		}
-		<form method="post" action="/time-off" class="card mt-6 grid gap-4" data-once novalidate>
-			<h2 class="section-heading">Add time off</h2>
+		<form method="post" action="/time-off" class="card mt-5 grid gap-4" data-once novalidate>
+			<h2 class="section-heading">{ say(ctx, "Add time off") }</h2>
 			if len(p.People) > 0 {
 				<div>
-					<label for="who" class="label">Which { p.Nav.Words.Person }?</label>
+					<label for="who" class="label">{ sayf(ctx, "Which %s?", p.Nav.Words.Person) }</label>
 					<select id="who" name="person" class="input">
-						<option value="">All</option>
+						<option value="">{ say(ctx, "All") }</option>
 						for _, o := range p.People {
 							<option value={ o.ID } selected?={ o.On }>{ o.Name }</option>
 						}
 					</select>
 				</div>
 			}
-			<div class="grid gap-3 sm:grid-cols-2">
-				<div>
-					<label for="from" class="label">First day</label>
+			<div class="grid grid-cols-2 gap-3">
+				<div class="min-w-0">
+					<label for="from" class="label">{ say(ctx, "First day") }</label>
 					<input id="from" type="date" name="from" value={ p.From } min={ p.Min } required class="input"/>
 				</div>
-				<div>
-					<label for="to" class="label">Last day</label>
+				<div class="min-w-0">
+					<label for="to" class="label">{ say(ctx, "Last day") }</label>
 					<input id="to" type="date" name="to" value={ p.To } min={ p.Min } class="input"/>
 				</div>
 			</div>
 			<details class="more" open?={ p.Start != "" || p.End != "" }>
-				<summary>Only part of the day?</summary>
-				<div class="mt-3 grid gap-3 sm:grid-cols-2">
-					<div>
-						<label for="start" class="label">From</label>
+				<summary>{ say(ctx, "Only part of the day?") }</summary>
+				<div class="mt-2 grid grid-cols-2 gap-3">
+					<div class="min-w-0">
+						<label for="start" class="label">{ say(ctx, "From") }</label>
 						<input id="start" type="time" name="start" value={ p.Start } class="input"/>
 					</div>
-					<div>
-						<label for="end" class="label">Until</label>
+					<div class="min-w-0">
+						<label for="end" class="label">{ say(ctx, "Until") }</label>
 						<input id="end" type="time" name="end" value={ p.End } class="input"/>
 					</div>
 				</div>
 			</details>
 			<div>
-				<label for="note" class="label">Note (optional, only you see it)</label>
+				<label for="note" class="label">{ say(ctx, "Note (optional, only you see it)") }</label>
 				<input id="note" name="note" type="text" autocomplete="off" maxlength="200" class="input" value={ p.Note }/>
 			</div>
-			<button type="submit" class="btn-primary w-full">Add time off</button>
+			<button type="submit" class="btn-primary w-full">{ say(ctx, "Add time off") }</button>
 		</form>
 	}
 }

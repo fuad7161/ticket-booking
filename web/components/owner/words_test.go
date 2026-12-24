@@ -18,9 +18,12 @@ func TestEveryTypeHasWords(t *testing.T) {
 		if bt.Group != (w.Spots != "") || bt.Group != (w.Max != "") {
 			t.Errorf("%s: only classes and events ask for spots", bt.ID)
 		}
+		if typeIcons[bt.ID] == "" {
+			t.Errorf("%s has no icon", bt.ID)
+		}
 		for _, group := range []bool{false, true} {
 			g := w.For(group)
-			for _, s := range []string{g.Title, g.Help, g.Business, g.Person, g.People, g.One, g.Many, g.Name, g.NameEx, g.Length, g.Price} {
+			for _, s := range []string{g.Title, g.Area, g.Business, g.Person, g.People, g.One, g.Many, g.Name, g.NameEx, g.Length, g.Price} {
 				if s == "" {
 					t.Errorf("%s (group %v): a word is missing", bt.ID, group)
 				}

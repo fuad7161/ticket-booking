@@ -15,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"bookingapp/internal/booking"
+	"bookingapp/internal/i18n"
 	"bookingapp/internal/platform/phone"
 	"bookingapp/internal/store"
 	"bookingapp/web/components/public"
@@ -36,18 +37,19 @@ const (
 type business struct {
 	store.Provider
 	loc  *time.Location
+	lang i18n.Lang // of the visitor
 	view public.Business
 }
 
-func newBusiness(p store.Provider) (business, error) {
+func newBusiness(l i18n.Lang, p store.Provider) (business, error) {
 	loc, err := time.LoadLocation(p.Timezone)
 	if err != nil {
 		return business{}, fmt.Errorf("provider %d timezone: %w", p.ID, err)
 	}
-	return business{Provider: p, loc: loc, view: public.Business{
+	return business{Provider: p, loc: loc, lang: l, view: public.Business{
 		Name: p.Name, Slug: p.Slug, URL: "/" + p.Slug,
 		Phone: phone.Display(p.Phone), Tel: "tel:" + p.Phone,
-		WhatsApp: public.WhatsApp(p.Phone, ""), Zone: public.Zone(p.Timezone),
+		WhatsApp: public.WhatsApp(p.Phone, ""), Zone: public.Zone(l, p.Timezone),
 	}}, nil
 }
 
@@ -68,7 +70,7 @@ func (s *Server) findBusiness(w http.ResponseWriter, r *http.Request) (business,
 		s.fail(w, r, err)
 		return business{}, false
 	}
-	b, err := newBusiness(p)
+	b, err := newBusiness(lang(r), p)
 	if err != nil {
 		s.fail(w, r, err)
 		return business{}, false
@@ -117,16 +119,17 @@ func serviceInfo(b business, svc store.Service) public.ServiceInfo {
 		URL:         fmt.Sprintf("/%s/services/%d", b.Slug, svc.ID),
 		Name:        svc.Name,
 		Description: svc.Description,
-		Price:       public.Money(svc.PriceMinor, b.Currency),
-		Duration:    public.Duration(int(svc.DurationMinutes)),
-		Button:      "Book this time",
-		ListButton:  "Book",
+		Price:       public.Money(b.lang, svc.PriceMinor, b.Currency),
+		Free:        public.Free(svc.PriceMinor),
+		Duration:    public.Duration(b.lang, int(svc.DurationMinutes)),
+		Button:      b.lang.T("Book this time"),
+		ListButton:  b.lang.T("Book"),
 	}
 	if svc.Preset == "ticket" { // the preset only picks the words (PLAN.md §2)
-		info.Button, info.ListButton = "Get tickets", "Get tickets"
+		info.Button, info.ListButton = b.lang.T("Get tickets"), b.lang.T("Get tickets")
 	}
-	if svc.MaxPerBooking > 1 && info.Price != "Free" {
-		info.Price += " each"
+	if svc.MaxPerBooking > 1 && !info.Free {
+		info.Price = b.lang.F("%s each", info.Price)
 	}
 	return info
 }
@@ -265,7 +268,7 @@ func (s *Server) picker(b business, svc store.Service, who who, times []booking.
 	p.Date = date
 	if len(who.all) > 1 {
 		// "any" is spelled out: the move page starts on the booked person.
-		p.Choices = append(p.Choices, public.Choice{ID: "with-any", Name: "Any available", URL: pickerURL(pageURL, date, "any"), Selected: with == ""})
+		p.Choices = append(p.Choices, public.Choice{ID: "with-any", Name: b.lang.T("Any available"), URL: pickerURL(pageURL, date, "any"), Selected: with == ""})
 		for _, r := range who.all {
 			id := strconv.FormatInt(r.ID, 10)
 			p.Choices = append(p.Choices, public.Choice{ID: "with-" + id, Name: r.Name, URL: pickerURL(pageURL, date, id), Selected: with == id})
@@ -276,13 +279,13 @@ func (s *Server) picker(b business, svc store.Service, who who, times []booking.
 	}
 	p.With = with
 	chosen, _ := time.ParseInLocation(dateFormat, date, b.loc)
-	p.DateText = public.Date(chosen)
+	p.DateText = b.lang.Date(chosen)
 
 	day := func(k string) public.Day {
 		d, _ := time.Parse(dateFormat, k)
 		return public.Day{
 			ID: "day-" + k, URL: pickerURL(pageURL, k, with), Selected: k == date,
-			Weekday: d.Format("Mon"), Number: d.Format("2"), Month: d.Format("Jan"), Full: public.Date(d),
+			Weekday: b.lang.ShortWeekday(d.Weekday()), Number: b.lang.Int(d.Day()), Month: b.lang.ShortMonth(d.Month()), Full: b.lang.Date(d),
 		}
 	}
 	// Show the first days, or start from the chosen day when it is later.
@@ -312,24 +315,24 @@ func timeOption(b business, t booking.OpenTime, serviceURL, with string, withDat
 		o.URL += "&with=" + with
 	}
 	local := t.Start.In(b.loc)
-	o.Text = public.Clock(local)
+	o.Text, o.Part = b.lang.Clock(local), public.Part(b.lang, local)
 	if withDate {
-		o.Text = public.DateTime(local)
+		o.Text = b.lang.DateTime(local)
 	}
 	if t.Capacity > 1 {
-		o.Spots = spotsLeft(t.Left)
+		o.Spots = spotsLeft(b.lang, t.Left)
 	}
 	return o
 }
 
-func spotsLeft(n int) string {
+func spotsLeft(l i18n.Lang, n int) string {
 	switch n {
 	case 0:
-		return "Full"
+		return l.T("Full")
 	case 1:
-		return "1 spot left"
+		return l.T("1 spot left")
 	}
-	return fmt.Sprintf("%d spots left", n)
+	return l.F("%d spots left", n)
 }
 
 // bookPage: GET /{slug}/services/{service}/book?time=ID
@@ -398,35 +401,37 @@ func (s *Server) bookForm(r *http.Request, b business, svc store.Service, in boo
 		if in.timeID > 0 && t.Start.Equal(target) && t.Left > 0 {
 			local := t.Start.In(b.loc)
 			f.TimeID = strconv.FormatInt(t.SlotID, 10)
-			f.When = public.DateTime(local)
+			f.When, f.Date, f.Time = b.lang.DateTime(local), b.lang.DayMonth(local), b.lang.Clock(local)
 			f.Back = pickerURL(info.URL, local.Format(dateFormat), f.With)
 			f.MaxQty = min(f.MaxQty, t.Left)
 			f.Qty = min(f.Qty, f.MaxQty)
 			if t.Capacity > 1 {
-				f.Spots = spotsLeft(t.Left)
+				f.Spots = spotsLeft(b.lang, t.Left)
 			}
 			return f, nil
 		}
 	}
 
 	// The time is gone. Look for others around it.
-	f.Alert = "That time isn't available any more."
+	f.Alert = b.lang.T(timeGone)
 	f.Qty = min(f.Qty, f.MaxQty)
 	s.offerAlternatives(&f, b, times, target)
 	return f, nil
 }
 
+const timeGone = "That time isn't available any more."
+
 func (s *Server) offerAlternatives(f *public.BookForm, b business, times []booking.OpenTime, target time.Time) {
 	near := booking.Nearest(times, target, f.Qty, alternativeTimes)
 	if len(near) == 0 && f.WithName != "" {
-		f.Alert += " " + f.WithName + " has no other free times right now."
+		f.Alert += " " + b.lang.F("%s has no other free times right now.", f.WithName)
 		return
 	}
 	if len(near) == 0 {
-		f.Alert += " There are no other free times right now."
+		f.Alert += " " + b.lang.T("There are no other free times right now.")
 		return
 	}
-	f.Alert += " Here are the nearest free times:"
+	f.Alert += " " + b.lang.T("Here are the nearest free times:")
 	for _, t := range near {
 		f.Alternatives = append(f.Alternatives, timeOption(b, t, f.Service.URL, f.With, true))
 	}
@@ -466,16 +471,16 @@ func (s *Server) book(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if r.PostFormValue("website") != "" || !s.bookByIP.take(s.clientIP(r)) {
-		invalid(func(f *public.BookForm) { f.Alert = tooManyTries })
+		invalid(func(f *public.BookForm) { f.Alert = b.lang.T(tooManyTries) })
 		return
 	}
-	nameErr, phoneErr := nameProblem(in.name), ""
+	nameErr, phoneErr := nameProblem(b.lang, in.name), ""
 	if in.name == "" {
-		nameErr = "Enter your name."
+		nameErr = b.lang.T("Enter your name.")
 	}
 	e164, err := phone.Parse(in.phone, phone.Region(b.Phone))
 	if err != nil {
-		phoneErr = "Enter a valid phone number, for example " + phone.Example(phone.Region(b.Phone)) + "."
+		phoneErr = b.lang.F("Enter a valid phone number, for example %s.", phone.Example(phone.Region(b.Phone)))
 	}
 	if nameErr != "" || phoneErr != "" {
 		invalid(func(f *public.BookForm) { f.NameError, f.PhoneError = nameErr, phoneErr })
@@ -483,12 +488,12 @@ func (s *Server) book(w http.ResponseWriter, r *http.Request) {
 	}
 	if in.qty < 1 {
 		in.qty = 1
-		invalid(func(f *public.BookForm) { f.Alert = "Choose how many you need." })
+		invalid(func(f *public.BookForm) { f.Alert = b.lang.T("Choose how many you need.") })
 		return
 	}
 
 	if !s.bookByPhone.take(fmt.Sprintf("%d %s", b.ID, e164)) {
-		invalid(func(f *public.BookForm) { f.Alert = tooManyTries })
+		invalid(func(f *public.BookForm) { f.Alert = b.lang.T(tooManyTries) })
 		return
 	}
 
@@ -525,68 +530,68 @@ func (s *Server) book(w http.ResponseWriter, r *http.Request) {
 		in.qty = few.Left
 		invalid(func(f *public.BookForm) {
 			if !f.Gone() {
-				f.Alert = fmt.Sprintf("Only %s. Want to book %d?", spotsLeft(few.Left), few.Left)
+				f.Alert = b.lang.F("Only %s. Want to book %d?", spotsLeft(b.lang, few.Left), few.Left)
 			}
 		})
 	case errors.Is(err, booking.ErrTooMany):
 		in.qty = int(svc.MaxPerBooking)
 		invalid(func(f *public.BookForm) {
 			if !f.Gone() {
-				f.Alert = fmt.Sprintf("You can book up to %d at a time.", svc.MaxPerBooking)
+				f.Alert = b.lang.F("You can book up to %d at a time.", svc.MaxPerBooking)
 			}
 		})
 	case errors.Is(err, booking.ErrTooManyUpcoming):
 		invalid(func(f *public.BookForm) {
-			f.Alert = "This phone number already has the most upcoming bookings " + b.Name + " allows. Cancel one first, or contact them below."
+			f.Alert = b.lang.F("This phone number already has the most upcoming bookings %s allows. Cancel one first, or contact them below.", b.Name)
 		})
 	case errors.Is(err, booking.ErrPhoneBlocked):
 		invalid(func(f *public.BookForm) {
-			f.Alert = "This phone number can't book online. Please contact " + b.Name + " below."
+			f.Alert = b.lang.F("This phone number can't book online. Please contact %s below.", b.Name)
 		})
 	default:
-		msg := timeProblem(err, svc)
+		msg := timeProblem(b.lang, err, svc)
 		if msg == "" {
 			s.fail(w, r, err)
 			return
 		}
 		invalid(func(f *public.BookForm) {
 			if f.Gone() {
-				f.Alert = strings.Replace(f.Alert, "That time isn't available any more.", msg, 1)
+				f.Alert = strings.Replace(f.Alert, b.lang.T(timeGone), msg, 1)
 				return
 			}
 			// Free again since we tried: let them press the button once more.
-			f.Alert = "That didn't go through. Please try again."
+			f.Alert = b.lang.T("That didn't go through. Please try again.")
 		})
 	}
 }
 
 // nameProblem checks a customer's name.
-func nameProblem(name string) string {
+func nameProblem(l i18n.Lang, name string) string {
 	switch {
 	case name == "":
-		return "Enter a name."
+		return l.T("Enter a name.")
 	case utf8.RuneCountInString(name) > 100 || !utf8.ValidString(name) || strings.ContainsRune(name, 0):
-		return "Enter a shorter name (up to 100 letters)."
+		return l.T("Enter a shorter name (up to 100 letters).")
 	}
 	return ""
 }
 
 // timeProblem says why a time can't be taken, or "" for other errors.
-func timeProblem(err error, svc store.Service) string {
+func timeProblem(l i18n.Lang, err error, svc store.Service) string {
 	switch {
 	case errors.Is(err, booking.ErrSlotFull), errors.Is(err, booking.ErrTimeTaken):
-		return "Sorry, that time was just taken."
+		return l.T("Sorry, that time was just taken.")
 	case errors.Is(err, booking.ErrTooFewSpots):
-		return "Sorry, that time doesn't have enough spots left."
+		return l.T("Sorry, that time doesn't have enough spots left.")
 	case errors.Is(err, booking.ErrSlotUnavailable), errors.Is(err, booking.ErrNotFound):
-		return "That time is no longer offered."
+		return l.T("That time is no longer offered.")
 	case errors.Is(err, booking.ErrTooLate):
 		if svc.MinNoticeMinutes == 0 {
-			return "That time has already started."
+			return l.T("That time has already started.")
 		}
-		return "Bookings for that time closed " + public.Notice(int(svc.MinNoticeMinutes)) + " before the start."
+		return l.F("Bookings for that time closed %s before the start.", public.Notice(l, int(svc.MinNoticeMinutes)))
 	case errors.Is(err, booking.ErrTooEarly):
-		return fmt.Sprintf("Bookings open %d days ahead.", svc.MaxAdvanceDays)
+		return l.F("Bookings open %d days ahead.", svc.MaxAdvanceDays)
 	}
 	return ""
 }

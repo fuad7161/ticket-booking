@@ -50,16 +50,16 @@ type Config struct {
 const (
 	MailOff     = "off"     // no emails: accounts work without them
 	MailConsole = "console" // printed to the log, development only
-	MailSMTP    = "smtp"    // really sent
+	MailBrevo   = "brevo"   // really sent
 )
 
 // Mail is how account emails are sent.
 type Mail struct {
-	Driver                 string
-	Host, Port, User, Pass string
-	From                   *mail.Address
-	DailyLimit             int
-	MonthlyLimit           int // 0: none
+	Driver       string
+	Key          string // Brevo API key
+	From         *mail.Address
+	DailyLimit   int
+	MonthlyLimit int // 0: none
 }
 
 // IsProd reports whether the app runs in production.
@@ -132,30 +132,36 @@ func (r *reader) mail(prod bool) Mail {
 		def = MailOff
 	}
 	m := Mail{
-		Driver: r.str("MAIL_DRIVER", def), Host: r.str("SMTP_HOST", "smtp-relay.brevo.com"), Port: r.str("SMTP_PORT", "587"),
-		User: r.str("SMTP_USER", ""), Pass: r.str("SMTP_PASS", ""),
+		Driver: r.str("MAIL_DRIVER", def), Key: r.str("BREVO_API_KEY", ""),
 		DailyLimit: r.int("EMAIL_DAILY_LIMIT", 280), MonthlyLimit: r.int("EMAIL_MONTHLY_LIMIT", 0),
 	}
 	switch m.Driver {
 	case MailOff:
 	case MailConsole:
 		if prod {
-			r.fail("MAIL_DRIVER=console would write secret links to the logs in prod: use smtp or off")
+			r.fail("MAIL_DRIVER=console would write secret links to the logs in prod: use brevo or off")
 		}
-	case MailSMTP:
-		if m.User == "" || m.Pass == "" {
-			r.fail("SMTP_USER and SMTP_PASS are required with MAIL_DRIVER=smtp")
+	case MailBrevo:
+		if m.Key == "" {
+			r.fail("BREVO_API_KEY is required with MAIL_DRIVER=brevo")
+		} else if strings.HasPrefix(m.Key, "xsmtpsib-") {
+			r.fail("BREVO_API_KEY holds an SMTP key: make an API key in Brevo, it starts with xkeysib-")
 		}
-		from, err := mail.ParseAddress(r.str("EMAIL_FROM", ""))
+		sender := r.str("EMAIL_FROM", "")
+		// make keeps the quotes around a value in .env; a shell drops them.
+		if s, ok := strings.CutPrefix(sender, `"`); ok && strings.HasSuffix(s, `"`) {
+			sender = strings.TrimSuffix(s, `"`)
+		}
+		from, err := mail.ParseAddress(sender)
 		if err != nil {
-			r.fail("EMAIL_FROM must be an address like \"Name <no-reply@example.com>\" with MAIL_DRIVER=smtp")
+			r.fail("EMAIL_FROM must be an address like \"Name <no-reply@example.com>\" with MAIL_DRIVER=brevo")
 		}
 		m.From = from
 		if m.DailyLimit < 1 || m.MonthlyLimit < 0 {
 			r.fail("EMAIL_DAILY_LIMIT must be at least 1 and EMAIL_MONTHLY_LIMIT at least 0")
 		}
 	default:
-		r.fail("MAIL_DRIVER must be smtp, console or off, got %q", m.Driver)
+		r.fail("MAIL_DRIVER must be brevo, console or off, got %q", m.Driver)
 	}
 	return m
 }

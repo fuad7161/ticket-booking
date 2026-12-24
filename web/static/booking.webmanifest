@@ -3,8 +3,8 @@
   "short_name": "My booking",
   "scope": "/",
   "display": "standalone",
-  "background_color": "#fafaf7",
-  "theme_color": "#fafaf7",
+  "background_color": "#e9f0ea",
+  "theme_color": "#e9f0ea",
   "icons": [
     {
       "src": "/static/icon-192.png",

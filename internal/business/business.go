@@ -17,6 +17,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"bookingapp/internal/booking"
+	"bookingapp/internal/i18n"
 	"bookingapp/internal/platform/clock"
 	"bookingapp/internal/platform/phone"
 	"bookingapp/internal/schedule"
@@ -27,10 +28,19 @@ import (
 var ErrNotFound = errors.New("business: not found")
 
 // Invalid is a form's problems: field name to a message for the owner.
-type Invalid map[string]string
+type Invalid map[string]i18n.Text
 
 func (v Invalid) Error() string {
-	return fmt.Sprintf("business: invalid input: %v", map[string]string(v))
+	return fmt.Sprintf("business: invalid input: %v", map[string]i18n.Text(v))
+}
+
+// In writes the problems in a language.
+func (v Invalid) In(l i18n.Lang) map[string]string {
+	out := make(map[string]string, len(v))
+	for field, problem := range v {
+		out[field] = problem.In(l)
+	}
+	return out
 }
 
 func (v Invalid) orNil() error {
@@ -67,7 +77,7 @@ var slugFormat = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{1,48}[a-z0-9]$`)
 
 // reserved are links the site uses or may need itself.
 var reserved = strings.Fields(`about account accounts admin api app assets auth billing blog book booking bookings
-business businesses contact customers dashboard docs explore favicon find healthz help home legal login logout manage me my new
+business businesses contact customers dashboard docs explore favicon find healthz help home language legal login logout manage me more my new
 owner owners people pricing privacy readyz reset robots search security service services settings setup share signin signup sitemap
 static status support terms time-off today verify www`)
 
@@ -93,31 +103,31 @@ func Slug(name string) string {
 	return strings.Trim(s, "-")
 }
 
-func cleanName(s string) (string, string) {
+func cleanName(s string) (string, i18n.Text) {
 	s = strings.Join(strings.Fields(s), " ")
 	switch {
 	case s == "":
-		return s, "Enter a name."
+		return s, i18n.Say("Enter a name.")
 	case utf8.RuneCountInString(s) > 100:
-		return s, "Use 100 letters or fewer."
+		return s, i18n.Say("Use 100 letters or fewer.")
 	case !utf8.ValidString(s) || strings.ContainsRune(s, 0):
-		return "", "Use normal letters."
+		return "", i18n.Say("Use normal letters.")
 	}
-	return s, ""
+	return s, i18n.Text{}
 }
 
 func (in Input) check(v Invalid) (name, number string, place Place) {
 	name, problem := cleanName(in.Name)
-	if problem != "" {
+	if !problem.Empty() {
 		v["name"] = problem
 	}
 	place, ok := findPlace(in.Zone)
 	if !ok {
-		v["zone"] = "Choose where your business is."
+		v["zone"] = i18n.Say("Choose where your business is.")
 	}
 	number, err := phone.Parse(in.Phone, place.Region)
 	if err != nil {
-		v["phone"] = "Enter a phone number customers can call, like " + phone.Example(place.Region) + "."
+		v["phone"] = i18n.Say("Enter a phone number customers can call, like %s.", phone.Example(place.Region))
 	}
 	return name, number, place
 }
@@ -132,9 +142,9 @@ func (s *Service) Create(ctx context.Context, accountID int64, in Input) (store.
 	}
 	switch {
 	case !slugFormat.MatchString(slug):
-		v["link"] = "Use 3 to 50 English letters, numbers or dashes."
+		v["link"] = i18n.Say("Use 3 to 50 English letters, numbers or dashes.")
 	case slices.Contains(reserved, slug):
-		v["link"] = "That link is used by this site. Try another one."
+		v["link"] = i18n.Say("That link is used by this site. Try another one.")
 	}
 	people := splitNames(in.People, name, v)
 	kind := FindType(in.Type).ID
@@ -156,7 +166,7 @@ func (s *Service) Create(ctx context.Context, accountID int64, in Input) (store.
 			Slug: slug, Name: name, Timezone: place.Zone, Currency: place.Currency, Phone: number, BusinessType: kind,
 		})
 		if isUnique(err) {
-			return Invalid{"link": "Someone already uses that link. Try adding your area, like " + trimTo(slug, 43) + "-dhaka."}
+			return Invalid{"link": i18n.Say("Someone already uses that link. Try adding your area, like %s.", trimTo(slug, 43)+"-dhaka")}
 		}
 		if err != nil {
 			return err
@@ -183,18 +193,18 @@ func splitNames(s, business string, v Invalid) []string {
 			continue
 		}
 		name, problem := cleanName(part)
-		if problem != "" {
+		if !problem.Empty() {
 			v["people"] = problem
 			return nil
 		}
 		if slices.ContainsFunc(out, func(o string) bool { return strings.EqualFold(o, name) }) {
-			v["people"] = "You wrote " + name + " twice. Give each one its own name."
+			v["people"] = i18n.Say("You wrote %s twice. Give each one its own name.", name)
 			return nil
 		}
 		out = append(out, name)
 	}
 	if len(out) > 50 {
-		v["people"] = "You can have up to 50."
+		v["people"] = i18n.Say("You can have up to 50.")
 	}
 	if len(out) == 0 {
 		out = []string{business}

@@ -38,7 +38,7 @@
     var others = function () { return load().filter(function (b) { return !same(b); }); };
     var isSaved = function () { return load().some(same); };
     var show = function () {
-      label.textContent = isSaved() ? "Saved on this phone. Tap to remove" : "Save to this phone";
+      label.textContent = isSaved() ? say("Saved. Tap to remove") : say("Save to this phone");
     };
 
     // Right after booking it is saved once; a reload must not undo "remove".
@@ -91,8 +91,8 @@
     var before = text.textContent;
     button.addEventListener("click", function () {
       navigator.clipboard.writeText(button.dataset.copy).then(
-        function () { text.textContent = "Copied"; },
-        function () { text.textContent = "Couldn't copy. Use the address bar"; }
+        function () { text.textContent = say("Copied"); },
+        function () { text.textContent = say("Couldn't copy. Use the address bar"); }
       ).then(function () {
         setTimeout(function () { text.textContent = before; }, 2500);
       });

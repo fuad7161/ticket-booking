@@ -38,7 +38,7 @@ func (s *Server) readyz(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) home(w http.ResponseWriter, r *http.Request) {
-	s.render(w, r, http.StatusOK, landing.Page())
+	s.render(w, r, http.StatusOK, landing.Page(s.Auth != nil && s.sessionToken(r) != ""))
 }
 
 // serviceWorker is served from the top, because a service worker only covers

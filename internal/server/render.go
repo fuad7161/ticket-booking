@@ -21,7 +21,7 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, status int, c te
 	var buf bytes.Buffer
 	if err := c.Render(r.Context(), &buf); err != nil {
 		Logger(r.Context()).Error("render failed", "error", err)
-		http.Error(w, "Something went wrong on our side. Please try again.", http.StatusInternalServerError)
+		http.Error(w, lang(r).T(oops), http.StatusInternalServerError)
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -62,7 +62,7 @@ func (s *Server) formError(w http.ResponseWriter, r *http.Request, partial, page
 func (s *Server) parseForm(w http.ResponseWriter, r *http.Request) bool {
 	r.Body = http.MaxBytesReader(w, r.Body, maxFormBytes)
 	if err := r.ParseForm(); err != nil {
-		http.Error(w, "We couldn't read that form. Please reload the page and try again.", http.StatusBadRequest)
+		http.Error(w, lang(r).T("We couldn't read that form. Please reload the page and try again."), http.StatusBadRequest)
 		return false
 	}
 	return true
@@ -76,12 +76,13 @@ func (s *Server) notFound(w http.ResponseWriter, r *http.Request) {
 // fail logs an unexpected error and shows a short apology.
 func (s *Server) fail(w http.ResponseWriter, r *http.Request, err error) {
 	Logger(r.Context()).Error("request failed", "error", err)
-	s.message(w, r, http.StatusInternalServerError, "Something went wrong",
-		"Something went wrong on our side. Please try again.")
+	s.message(w, r, http.StatusInternalServerError, "Something went wrong", oops)
 }
 
-// message is a plain-text toast for HTMX, or a small page.
+// message is a plain-text toast for HTMX, or a small page. It translates
+// its texts.
 func (s *Server) message(w http.ResponseWriter, r *http.Request, status int, title, text string) {
+	title, text = lang(r).T(title), lang(r).T(text)
 	if isHTMX(r) {
 		http.Error(w, text, status)
 		return

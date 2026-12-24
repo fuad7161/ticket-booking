@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"bookingapp/internal/booking"
+	"bookingapp/internal/i18n"
 	"bookingapp/internal/platform/phone"
 	"bookingapp/internal/schedule"
 	"bookingapp/internal/store"
@@ -29,12 +30,12 @@ func activePeople(ctx context.Context, q *store.Queries, providerID int64) ([]st
 // checkPersonName also refuses a name already in use: customers choose by it.
 func checkPersonName(people []store.Resource, id int64, name string) (string, error) {
 	name, problem := cleanName(name)
-	if problem != "" {
+	if !problem.Empty() {
 		return name, Invalid{"name": problem}
 	}
 	for _, r := range people {
 		if r.ID != id && strings.EqualFold(r.Name, name) {
-			return name, Invalid{"name": "You already have " + name + ". Use another name."}
+			return name, Invalid{"name": i18n.Say("You already have %s. Use another name.", name)}
 		}
 	}
 	return name, nil
@@ -51,7 +52,7 @@ func (s *Service) AddPerson(ctx context.Context, providerID int64, name string) 
 			return err
 		}
 		if len(people) >= 50 {
-			return Invalid{"name": "You can have up to 50."}
+			return Invalid{"name": i18n.Say("You can have up to 50.")}
 		}
 		if name, err = checkPersonName(people, 0, name); err != nil {
 			return err
@@ -115,7 +116,7 @@ func (s *Service) ArchivePerson(ctx context.Context, providerID, id int64, archi
 		action := "resource.unarchive"
 		if archive {
 			if len(people) == 1 && people[0].ID == id {
-				return Invalid{"name": "Your business needs at least one."}
+				return Invalid{"name": i18n.Say("Your business needs at least one.")}
 			}
 			now := s.clock.Now()
 			p.ArchivedAt, action = &now, "resource.archive"
@@ -150,19 +151,19 @@ func (s *Service) Update(ctx context.Context, providerID int64, name, number, ki
 	return s.change(ctx, providerID, func(q *store.Queries, p store.Provider) error {
 		v := Invalid{}
 		name, problem := cleanName(name)
-		if problem != "" {
+		if !problem.Empty() {
 			v["name"] = problem
 		}
 		region := phone.Region(p.Phone)
 		number, err := phone.Parse(number, region)
 		if err != nil {
-			v["phone"] = "Enter a phone number customers can call, like " + phone.Example(region) + "."
+			v["phone"] = i18n.Say("Enter a phone number customers can call, like %s.", phone.Example(region))
 		}
 		if maxUpcoming == 0 {
 			maxUpcoming = int(p.MaxUpcoming)
 		}
 		if maxUpcoming < 1 || maxUpcoming > 100 {
-			v["upcoming"] = "Choose from 1 to 100."
+			v["upcoming"] = i18n.Say("Choose from 1 to 100.")
 		}
 		if err := v.orNil(); err != nil {
 			return err
@@ -184,13 +185,13 @@ func (s *Service) AddSession(ctx context.Context, providerID, serviceID, personI
 	_, err := s.gen.AddSlot(ctx, providerID, serviceID, personID, start, booking.Provider)
 	switch {
 	case errors.Is(err, schedule.ErrInPast):
-		return Invalid{"session": "That time has already passed."}
+		return Invalid{"session": i18n.Say("That time has already passed.")}
 	case errors.Is(err, schedule.ErrSlotExists):
-		return Invalid{"session": "There is already a session at that time."}
+		return Invalid{"session": i18n.Say("There is already a session at that time.")}
 	case errors.Is(err, booking.ErrTimeTaken):
-		return Invalid{"session": "Something else is planned then: a booking, another session or time off."}
+		return Invalid{"session": i18n.Say("Something else is planned then: a booking, another session or time off.")}
 	case errors.Is(err, schedule.ErrServiceArchived):
-		return Invalid{"session": "This service is hidden. Show it to customers first."}
+		return Invalid{"session": i18n.Say("This service is hidden. Show it to customers first.")}
 	case errors.Is(err, schedule.ErrNotDoingService), errors.Is(err, schedule.ErrNotFound):
 		return ErrNotFound
 	}

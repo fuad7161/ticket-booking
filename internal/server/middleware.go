@@ -101,7 +101,7 @@ func recoverPanic(next http.Handler) http.Handler {
 				}
 				Logger(r.Context()).Error("panic", "error", v, "stack", string(debug.Stack()))
 				w.Header().Set("Connection", "close")
-				http.Error(w, "Something went wrong on our side. Please try again.", http.StatusInternalServerError)
+				http.Error(w, lang(r).T(oops), http.StatusInternalServerError)
 			}
 		}()
 		next.ServeHTTP(w, r)
@@ -126,7 +126,7 @@ func csrf(next http.Handler) http.Handler {
 	cop := http.NewCrossOriginProtection()
 	cop.SetDenyHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		Logger(r.Context()).Warn("cross-origin request blocked", "origin", r.Header.Get("Origin"))
-		http.Error(w, "This request was blocked for your safety. Please reload the page and try again.", http.StatusForbidden)
+		http.Error(w, lang(r).T("This request was blocked for your safety. Please reload the page and try again."), http.StatusForbidden)
 	}))
 	return cop.Handler(next)
 }

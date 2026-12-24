@@ -15,6 +15,7 @@ import (
 	"crypto/rand"
 
 	"bookingapp/internal/booking"
+	"bookingapp/internal/i18n"
 	"bookingapp/internal/platform/phone"
 	"bookingapp/internal/store"
 	"bookingapp/web/components/owner"
@@ -60,14 +61,14 @@ func (s *Server) bookingRow(o owned, b booking.Booking, hideWith bool) owner.Boo
 	now, start := s.Clock.Now(), b.Start.In(o.loc)
 	id := strconv.FormatInt(b.ID, 10)
 	row := owner.BookingRow{
-		ID: id, URL: "/bookings/" + id, Time: public.Clock(start), When: public.DateTime(start),
-		Status: ownerStatus[b.Status], StatusKind: string(b.Status), Name: b.CustomerName, Service: b.ServiceName, With: b.ResourceName, Note: b.CancelReason,
+		ID: id, URL: "/bookings/" + id, Time: o.lang.Clock(start), When: o.lang.DateTime(start),
+		Status: o.lang.T(ownerStatus[b.Status]), StatusKind: string(b.Status), Name: b.CustomerName, Service: b.ServiceName, With: b.ResourceName, Note: b.CancelReason,
 	}
 	if hideWith {
 		row.With = ""
 	}
 	if b.Quantity > 1 {
-		row.Quantity = fmt.Sprintf("%d people", b.Quantity)
+		row.Quantity = o.lang.F("%d people", b.Quantity)
 	}
 	if b.Status == booking.StatusCancelled && b.CancelledBy == booking.ActorCustomer {
 		row.Note = ""
@@ -80,44 +81,48 @@ func (s *Server) bookingRow(o owned, b booking.Booking, hideWith bool) owner.Boo
 		return row
 	}
 	row.Phone, row.Tel = phone.Display(b.CustomerPhone), "tel:"+b.CustomerPhone
-	row.WhatsApp = public.WhatsApp(b.CustomerPhone, fmt.Sprintf("Hi %s, this is %s about your booking: %s, %s.", b.CustomerName, o.Name, b.ServiceName, row.When))
+	row.WhatsApp = public.WhatsApp(b.CustomerPhone, o.lang.F("Hi %s, this is %s about your booking: %s, %s.", b.CustomerName, o.Name, b.ServiceName, row.When))
 	if b.Status == booking.StatusConfirmed && now.Before(b.Start) {
-		text := fmt.Sprintf("Hi %s, a reminder from %s: %s %s at %s. Please reply if you can't come.", b.CustomerName, o.Name, b.ServiceName, s.dayWord(o, start), row.Time)
+		day := s.dayWord(o, start)
+		if today := s.today(o); midnight(start).After(today.AddDate(0, 0, 1)) {
+			day = o.lang.F("on %s", day)
+		}
+		text := o.lang.F("Hi %s, a reminder from %s: %s %s at %s. Please reply if you can't come.", b.CustomerName, o.Name, b.ServiceName, day, row.Time)
 		row.Remind = public.WhatsApp(b.CustomerPhone, text)
 		row.RemindSMS = "sms:" + b.CustomerPhone + "?&body=" + strings.ReplaceAll(url.QueryEscape(text), "+", "%20")
 		if b.RemindedAt != nil {
-			row.Reminded = "Reminded"
+			row.Reminded = o.lang.T("Reminded")
 		}
 	}
 	return row
 }
 
-// dayWord is "today", "tomorrow" or "on Thursday, 5 March".
+// dayWord is "today", "tomorrow" or "Thursday, 5 March".
 func (s *Server) dayWord(o owned, start time.Time) string {
 	switch today := s.today(o); midnight(start) {
 	case today:
-		return "today"
+		return o.lang.T("today")
 	case today.AddDate(0, 0, 1):
-		return "tomorrow"
+		return o.lang.T("tomorrow")
 	}
-	return "on " + start.Format("Monday, 2 January")
+	return o.lang.DayMonth(start)
 }
 
 // day builds one day from its bookings, with cancelled ones last.
 func (s *Server) day(o owned, date time.Time, list []booking.Booking, group map[int64]bool, hideWith bool) owner.Day {
 	today := s.today(o)
 	d := owner.Day{
-		Date: date.Format(dateFormat), Full: public.Date(date), Title: date.Weekday().String(), IsToday: date.Equal(today),
+		Date: date.Format(dateFormat), Full: o.lang.Date(date), Title: o.lang.Weekday(date.Weekday()), IsToday: date.Equal(today),
 		Prev: dayURL(date.AddDate(0, 0, -1)), Next: dayURL(date.AddDate(0, 0, 1)),
 		CanCancel: !date.Before(today),
 	}
 	switch {
 	case d.IsToday:
-		d.Title = "Today"
+		d.Title = o.lang.T("Today")
 	case date.Equal(today.AddDate(0, 0, 1)):
-		d.Title = "Tomorrow"
+		d.Title = o.lang.T("Tomorrow")
 	default:
-		d.Full = date.Format("2 January 2006")
+		d.Full = o.lang.PlainDate(date)
 	}
 	active, people := 0, map[int64]int{}
 	for _, b := range list {
@@ -127,7 +132,7 @@ func (s *Server) day(o owned, date time.Time, list []booking.Booking, group map[
 		}
 	}
 	if active > 0 {
-		d.Summary = plural(active, "booking")
+		d.Summary = count(o.lang, active, "1 booking", "%d bookings")
 	}
 	at := map[int64]int{} // the group of a session's time
 	var cancelled []owner.BookingRow
@@ -143,7 +148,7 @@ func (s *Server) day(o owned, date time.Time, list []booking.Booking, group map[
 		}
 		g := owner.Group{Time: row.Time, Service: row.Service, With: row.With, Rows: []owner.BookingRow{row}}
 		if group[b.ServiceID] {
-			g.People = plural(people[b.SlotID], "person")
+			g.People = count(o.lang, people[b.SlotID], "1 person", "%d people")
 			if s.Clock.Now().Before(b.Start) {
 				g.CancelURL = fmt.Sprintf("/bookings/session/%d/cancel", b.SlotID)
 			}
@@ -154,20 +159,18 @@ func (s *Server) day(o owned, date time.Time, list []booking.Booking, group map[
 	if len(cancelled) > 0 {
 		d.Groups = append(d.Groups, owner.Group{Rows: cancelled})
 		if d.Summary == "" {
-			d.Summary = "All cancelled"
+			d.Summary = o.lang.T("All cancelled")
 		}
 	}
 	return d
 }
 
-func plural(n int, word string) string {
-	switch {
-	case n == 1:
-		return "1 " + word
-	case word == "person":
-		return fmt.Sprintf("%d people", n)
+// count writes a number of things, with its own text for one.
+func count(l i18n.Lang, n int, one, many string) string {
+	if n == 1 {
+		return l.T(one)
 	}
-	return fmt.Sprintf("%d %ss", n, word)
+	return l.F(many, n)
 }
 
 // groupServices are the services many people join together.
@@ -224,7 +227,7 @@ func (s *Server) weekPage(w http.ResponseWriter, r *http.Request, o owned) {
 	end := first.AddDate(0, 0, 7)
 	link := func(d time.Time) string { return "/bookings?date=" + d.Format(dateFormat) }
 	page.Prev, page.Next = link(first.AddDate(0, 0, -7)), link(end)
-	page.Title = first.Format("2 Jan") + " to " + end.AddDate(0, 0, -1).Format("2 Jan")
+	page.Title = o.lang.F("%s to %s", o.lang.ShortDay(first), o.lang.ShortDay(end.AddDate(0, 0, -1)))
 	list, err := s.Bookings.Between(ctx, o.ID, first, end)
 	if err != nil {
 		s.fail(w, r, err)
@@ -239,9 +242,9 @@ func (s *Server) weekPage(w http.ResponseWriter, r *http.Request, o owned) {
 		}
 		day := s.day(o, d, mine, nil, hide)
 		if len(mine) == 0 {
-			day.Summary = "Nothing booked"
+			day.Summary = o.lang.T("Nothing booked")
 		}
-		day.Title = d.Format("Monday, 2 Jan")
+		day.Title = o.lang.Weekday(d.Weekday()) + ", " + o.lang.ShortDay(d)
 		page.Days = append(page.Days, day)
 	}
 	s.render(w, r, http.StatusOK, owner.WeekPage(page))
@@ -284,16 +287,16 @@ func (s *Server) showBooking(w http.ResponseWriter, r *http.Request, o owned, b 
 		return
 	}
 	p := owner.BookingPage{
-		Nav: o.nav("today"), Row: s.bookingRow(o, b, hide), Alert: alert, Code: public.Code(b.Code), Price: total(b),
-		Made: public.DateTime(b.CreatedAt.In(o.loc)), Back: dayURL(b.Start.In(o.loc)),
+		Nav: o.nav("today"), Row: s.bookingRow(o, b, hide), Alert: alert, Code: public.Code(b.Code), Price: total(o.lang, b),
+		Made: o.lang.DateTime(b.CreatedAt.In(o.loc)), Back: dayURL(b.Start.In(o.loc)),
 	}
 	if b.Via == booking.ViaProvider {
-		p.Made += ", by you"
+		p.Made += ", " + o.lang.T("by you")
 	} else {
-		p.Made += ", online"
+		p.Made += ", " + o.lang.T("online")
 	}
 	if alert == "" {
-		p.Done = doneText[r.URL.Query().Get("done")]
+		p.Done = o.lang.T(doneText[r.URL.Query().Get("done")])
 	}
 	p.CanCancel = booking.CheckTransition(b.Status, booking.StatusCancelled, booking.ActorProvider, now, b.Start, 0) == nil
 	svc, err := s.Queries.GetService(ctx, store.GetServiceParams{ID: b.ServiceID, ProviderID: o.ID})
@@ -319,7 +322,7 @@ func (s *Server) showBooking(w http.ResponseWriter, r *http.Request, o owned, b 
 // cancelledText is a WhatsApp message that says the booking is cancelled,
 // with a link to book again.
 func (s *Server) cancelledText(o owned, b booking.Booking, rebook bool) string {
-	text := fmt.Sprintf("Hi %s, sorry, %s had to cancel your booking: %s, %s.", b.CustomerName, o.Name, b.ServiceName, public.DateTime(b.Start.In(o.loc)))
+	text := o.lang.F("Hi %s, sorry, %s had to cancel your booking: %s, %s.", b.CustomerName, o.Name, b.ServiceName, o.lang.DateTime(b.Start.In(o.loc)))
 	if b.CancelReason != "" {
 		text += " " + strings.TrimRight(b.CancelReason, ". ") + "."
 	}
@@ -327,39 +330,39 @@ func (s *Server) cancelledText(o owned, b booking.Booking, rebook bool) string {
 	if rebook {
 		link = link.JoinPath("services", strconv.FormatInt(b.ServiceID, 10))
 	}
-	return public.WhatsApp(b.CustomerPhone, text+" You can pick another time here: "+link.String())
+	return public.WhatsApp(b.CustomerPhone, text+" "+o.lang.F("You can pick another time here: %s", link.String()))
 }
 
 // ownerProblem explains why the engine refused, or "" for other errors.
-func ownerProblem(err error) string {
+func ownerProblem(l i18n.Lang, err error) string {
 	var few *booking.TooFewSpotsError
 	var change *booking.TransitionError
 	switch {
 	case errors.As(err, &few):
-		return "Only " + spotsLeft(few.Left) + " at that time."
+		return l.F("Only %s at that time.", spotsLeft(l, few.Left))
 	case errors.As(err, &change):
 		if change.From == booking.StatusCancelled {
-			return "This booking is already cancelled."
+			return l.T("This booking is already cancelled.")
 		}
-		return "This booking is already marked as " + strings.ToLower(ownerStatus[change.From]) + "."
+		return l.F("This booking is already marked as %s.", strings.ToLower(l.T(ownerStatus[change.From])))
 	case errors.Is(err, booking.ErrSlotFull), errors.Is(err, booking.ErrTimeTaken):
-		return "That time was just taken. Pick another one."
+		return l.T("That time was just taken. Pick another one.")
 	case errors.Is(err, booking.ErrSlotUnavailable), errors.Is(err, booking.ErrDifferentService):
-		return "That time is no longer free. Pick another one."
+		return l.T("That time is no longer free. Pick another one.")
 	case errors.Is(err, booking.ErrSameSlot):
-		return "It is already booked at that time."
+		return l.T("It is already booked at that time.")
 	case errors.Is(err, booking.ErrAlreadyStarted):
-		return "It has already started."
+		return l.T("It has already started.")
 	case errors.Is(err, booking.ErrCheckInNotOpen):
-		return "Check-in opens 1 hour before the start."
+		return l.T("Check-in opens 1 hour before the start.")
 	case errors.Is(err, booking.ErrNotStarted):
-		return "You can mark a no-show once it has started."
+		return l.T("You can mark a no-show once it has started.")
 	case errors.Is(err, booking.ErrCorrectionClosed):
-		return "This can only be changed within 7 days."
+		return l.T("This can only be changed within 7 days.")
 	case errors.Is(err, booking.ErrHasBookings):
-		return "This customer still has an upcoming booking. Cancel it first."
+		return l.T("This customer still has an upcoming booking. Cancel it first.")
 	case errors.Is(err, booking.ErrSlotCancelled):
-		return "This session is already cancelled."
+		return l.T("This session is already cancelled.")
 	}
 	return ""
 }
@@ -389,7 +392,7 @@ func (s *Server) bookingAction(w http.ResponseWriter, r *http.Request, o owned) 
 		_, err = s.Bookings.SendMessage(ctx, o.ID, b.ID, r.PostForm.Get("message"), o.actor())
 		var bad *booking.InputError
 		if errors.As(err, &bad) {
-			s.showBooking(w, r, o, b, http.StatusUnprocessableEntity, "Write a message first.")
+			s.showBooking(w, r, o, b, http.StatusUnprocessableEntity, o.lang.T("Write a message first."))
 			return
 		}
 	case "block", "unblock":
@@ -408,7 +411,7 @@ func (s *Server) bookingAction(w http.ResponseWriter, r *http.Request, o owned) 
 		return
 	}
 	if err != nil {
-		if msg := ownerProblem(err); msg != "" {
+		if msg := ownerProblem(o.lang, err); msg != "" {
 			s.showBooking(w, r, o, b, http.StatusUnprocessableEntity, msg)
 			return
 		}
@@ -433,9 +436,9 @@ func (s *Server) checkIn(w http.ResponseWriter, r *http.Request, o owned) {
 		redirect(w, r, fmt.Sprintf("/bookings/%d", b.ID))
 		return
 	}
-	msg := ownerProblem(err)
+	msg := ownerProblem(o.lang, err)
 	if errors.Is(err, booking.ErrNotFound) {
-		msg = "We couldn't find a booking with that code. Check it and try again."
+		msg = o.lang.T("We couldn't find a booking with that code. Check it and try again.")
 	}
 	if msg == "" {
 		s.fail(w, r, err)
@@ -472,7 +475,7 @@ func readBookForm(r *http.Request) bookFormInput {
 func (s *Server) bookFormView(r *http.Request, o owned, svc store.Service, moving *booking.Booking, in bookFormInput) (owner.BookForm, error) {
 	date := s.dayFrom(o, in.date)
 	f := owner.BookForm{
-		Nav: o.nav("today"), Page: "/bookings/new", Back: dayURL(date), Date: date.Format(dateFormat), DateText: public.Date(date),
+		Nav: o.nav("today"), Page: "/bookings/new", Back: dayURL(date), Date: date.Format(dateFormat), DateText: o.lang.Date(date),
 		Service: strconv.FormatInt(svc.ID, 10), Key: in.key, Name: in.name, Phone: in.phone, Quantity: in.quantity, MaxQuantity: int(svc.Capacity),
 		Errors: map[string]string{},
 	}
@@ -486,7 +489,7 @@ func (s *Server) bookFormView(r *http.Request, o owned, svc store.Service, movin
 	}
 	f.With = who.param()
 	if len(who.all) > 1 {
-		f.People = []owner.Option{{Text: "Any available", On: f.With == ""}}
+		f.People = []owner.Option{{Text: o.lang.T("Any available"), On: f.With == ""}}
 		for _, p := range who.all {
 			id := strconv.FormatInt(p.ID, 10)
 			f.People = append(f.People, owner.Option{Value: id, Text: p.Name, On: id == f.With})
@@ -500,11 +503,11 @@ func (s *Server) bookFormView(r *http.Request, o owned, svc store.Service, movin
 		if t.Left == 0 || (moving != nil && who.chosen == nil && t.Start.Equal(moving.Start)) {
 			continue
 		}
-		o := owner.BookTime{ID: strconv.FormatInt(t.SlotID, 10), Text: public.Clock(t.Start.In(o.loc)), On: t.SlotID == in.time}
+		option := owner.BookTime{ID: strconv.FormatInt(t.SlotID, 10), Text: o.lang.Clock(t.Start.In(o.loc)), Part: public.Part(o.lang, t.Start.In(o.loc)), On: t.SlotID == in.time}
 		if t.Capacity > 1 {
-			o.Spots = spotsLeft(t.Left)
+			option.Spots = spotsLeft(o.lang, t.Left)
 		}
-		f.Times = append(f.Times, o)
+		f.Times = append(f.Times, option)
 	}
 	return f, nil
 }
@@ -558,18 +561,18 @@ func (s *Server) addBooking(w http.ResponseWriter, r *http.Request, o owned) {
 	in := readBookForm(r)
 	problems := map[string]string{}
 	if in.time == 0 {
-		problems["time"] = "Pick a time."
+		problems["time"] = o.lang.T("Pick a time.")
 	}
-	if problem := nameProblem(in.name); problem != "" {
+	if problem := nameProblem(o.lang, in.name); problem != "" {
 		problems["name"] = problem
 	}
 	e164, err := phone.Parse(in.phone, phone.Region(o.Phone))
 	if err != nil {
-		problems["phone"] = "Enter a valid phone number, for example " + phone.Example(phone.Region(o.Phone)) + "."
+		problems["phone"] = o.lang.F("Enter a valid phone number, for example %s.", phone.Example(phone.Region(o.Phone)))
 	}
 	quantity, err := strconv.Atoi(in.quantity)
 	if err != nil || quantity < 1 || quantity > 10000 {
-		problems["quantity"] = "Enter how many people, like 2."
+		problems["quantity"] = o.lang.T("Enter how many people, like 2.")
 	}
 	_, svc, err := s.chosenService(r, o)
 	if err != nil {
@@ -582,10 +585,10 @@ func (s *Server) addBooking(w http.ResponseWriter, r *http.Request, o owned) {
 		return
 	}
 	if in.time != 0 && (err != nil || slot.ServiceID != svc.ID) {
-		problems["time"] = "That time is no longer free. Pick another one."
+		problems["time"] = o.lang.T("That time is no longer free. Pick another one.")
 	}
 	if len(problems) > 0 {
-		s.showAddBooking(w, r, o, http.StatusUnprocessableEntity, in, func(f *owner.BookForm) { f.Errors, f.Alert = problems, "Please check the marked fields." })
+		s.showAddBooking(w, r, o, http.StatusUnprocessableEntity, in, func(f *owner.BookForm) { f.Errors, f.Alert = problems, o.lang.T("Please check the marked fields.") })
 		return
 	}
 	who, err := s.whoDoes(r, svc, in.with)
@@ -601,7 +604,7 @@ func (s *Server) addBooking(w http.ResponseWriter, r *http.Request, o owned) {
 		redirect(w, r, fmt.Sprintf("/bookings/%d?done=added", created.Booking.ID))
 		return
 	}
-	msg := ownerProblem(err)
+	msg := ownerProblem(o.lang, err)
 	if msg == "" {
 		s.ownerError(w, r, err)
 		return
@@ -625,7 +628,7 @@ func (s *Server) moveBookingPage(w http.ResponseWriter, r *http.Request, o owned
 
 func (s *Server) showMoveBooking(w http.ResponseWriter, r *http.Request, o owned, b booking.Booking, status int, in bookFormInput, alert string) {
 	if err := booking.CheckTransition(b.Status, booking.StatusCancelled, booking.ActorProvider, s.Clock.Now(), b.Start, 0); err != nil {
-		s.showBooking(w, r, o, b, http.StatusUnprocessableEntity, ownerProblem(err))
+		s.showBooking(w, r, o, b, http.StatusUnprocessableEntity, ownerProblem(o.lang, err))
 		return
 	}
 	svc, err := s.Queries.GetService(r.Context(), store.GetServiceParams{ID: b.ServiceID, ProviderID: o.ID})
@@ -653,7 +656,7 @@ func (s *Server) moveBooking(w http.ResponseWriter, r *http.Request, o owned) {
 	}
 	in := readBookForm(r)
 	if in.time == 0 {
-		s.showMoveBooking(w, r, o, b, http.StatusUnprocessableEntity, in, "Pick a time first.")
+		s.showMoveBooking(w, r, o, b, http.StatusUnprocessableEntity, in, o.lang.T("Pick a time first."))
 		return
 	}
 	svc, err := s.Queries.GetService(r.Context(), store.GetServiceParams{ID: b.ServiceID, ProviderID: o.ID})
@@ -671,7 +674,7 @@ func (s *Server) moveBooking(w http.ResponseWriter, r *http.Request, o owned) {
 		redirect(w, r, fmt.Sprintf("/bookings/%d?done=moved", b.ID))
 		return
 	}
-	if msg := ownerProblem(err); msg != "" {
+	if msg := ownerProblem(o.lang, err); msg != "" {
 		s.showMoveBooking(w, r, o, b, http.StatusUnprocessableEntity, in, msg)
 		return
 	}
@@ -698,11 +701,11 @@ func (s *Server) cancelDayPage(w http.ResponseWriter, r *http.Request, o owned) 
 		return
 	}
 	f := owner.CancelForm{
-		Nav: o.nav("today"), Title: "Cancel " + strings.TrimPrefix(s.dayWord(o, date), "on ") + "?", Action: "/bookings/cancel-day", Button: "Cancel the day", Back: dayURL(date), Date: date.Format(dateFormat),
-		Text: "Cancels every booking that hasn't started, and stops new ones for the rest of the day. Then you get a list of customers to tell.",
+		Nav: o.nav("today"), Title: o.lang.F("Cancel %s?", s.dayWord(o, date)), Action: "/bookings/cancel-day", Button: o.lang.T("Cancel the day"), Back: dayURL(date), Date: date.Format(dateFormat),
+		Text: o.lang.T("Cancels every booking that hasn't started, and stops new ones for the rest of the day. Then you get a list of customers to tell."),
 	}
 	if len(people) > 1 {
-		f.People = []owner.Option{{Text: "Everyone, the whole business", On: true}}
+		f.People = []owner.Option{{Text: o.lang.T("Everyone, the whole business"), On: true}}
 		for _, p := range people {
 			f.People = append(f.People, owner.Option{Value: strconv.FormatInt(p.ID, 10), Text: p.Name})
 		}
@@ -775,8 +778,8 @@ func (s *Server) cancelSessionPage(w http.ResponseWriter, r *http.Request, o own
 	}
 	at := slot.StartTime.In(o.loc)
 	f := owner.CancelForm{
-		Nav: o.nav("today"), Title: "Cancel " + svc.Name + "?", Text: public.DateTime(at) + ". Cancels every booking in it. Then you get a list of customers to tell.",
-		Action: r.URL.Path, Button: "Cancel the session", Back: dayURL(at),
+		Nav: o.nav("today"), Title: o.lang.F("Cancel %s?", svc.Name), Text: o.lang.F("%s. Cancels every booking in it. Then you get a list of customers to tell.", o.lang.DateTime(at)),
+		Action: r.URL.Path, Button: o.lang.T("Cancel the session"), Back: dayURL(at),
 	}
 	for _, b := range list {
 		f.Rows = append(f.Rows, s.bookingRow(o, b, true))
@@ -793,7 +796,7 @@ func (s *Server) cancelSession(w http.ResponseWriter, r *http.Request, o owned) 
 		return
 	}
 	_, err := s.Bookings.CancelSlot(r.Context(), booking.CancelSlotInput{ProviderID: o.ID, SlotID: slot.ID, Actor: o.actor(), Reason: r.PostForm.Get("reason")})
-	if err != nil && ownerProblem(err) == "" {
+	if err != nil && ownerProblem(o.lang, err) == "" {
 		s.ownerError(w, r, err)
 		return
 	}
@@ -805,8 +808,8 @@ func (s *Server) cancelSession(w http.ResponseWriter, r *http.Request, o owned) 
 func (s *Server) callsPage(w http.ResponseWriter, r *http.Request, o owned) {
 	date := s.dayFrom(o, r.URL.Query().Get("date"))
 	s.contactPage(w, r, o, date, owner.ContactList{
-		Title: "Tell your customers", Back: dayURL(date), Empty: "No bookings were affected. Nobody to call.",
-		Text: "Their bookings are cancelled. We don't send messages for you, so call or write to each one. The WhatsApp message is ready, with a link to book again.",
+		Title: o.lang.T("Tell your customers"), Back: dayURL(date), Empty: o.lang.T("No bookings were affected. Nobody to call."),
+		Text: o.lang.T("Their bookings are cancelled. We don't send messages for you, so call or write to each one. The WhatsApp message is ready, with a link to book again."),
 	}, func(b booking.Booking) bool {
 		return b.Status == booking.StatusCancelled && b.CancelledBy == booking.ActorProvider
 	})
@@ -818,10 +821,9 @@ func (s *Server) remindersPage(w http.ResponseWriter, r *http.Request, o owned) 
 	if d := r.URL.Query().Get("date"); d != "" {
 		date = s.dayFrom(o, d)
 	}
-	title := "Reminders for " + s.dayWord(o, date)
 	s.contactPage(w, r, o, date, owner.ContactList{
-		Title: strings.Replace(title, "for on ", "for ", 1), Back: "/dashboard", Reminders: true, Empty: "Nobody is booked that day.",
-		Text: "Tap Remind: WhatsApp opens with the message ready, and you send it from your own phone.",
+		Title: o.lang.F("Reminders for %s", s.dayWord(o, date)), Back: "/dashboard", Reminders: true, Empty: o.lang.T("Nobody is booked that day."),
+		Text: o.lang.T("Tap Remind: WhatsApp opens with the message ready, and you send it from your own phone."),
 	}, func(b booking.Booking) bool {
 		return b.Status == booking.StatusConfirmed && s.Clock.Now().Before(b.Start)
 	})
@@ -880,9 +882,9 @@ func (s *Server) newsPage(w http.ResponseWriter, r *http.Request, o owned) {
 		if i == 0 {
 			p.Newest = strconv.FormatInt(n.ID, 10)
 		}
-		text := map[string]string{"new_booking": "New booking from ", "cancelled": "Cancelled by ", "rescheduled": "Moved by "}[n.Kind]
+		text := map[string]string{"new_booking": "New booking from %s", "cancelled": "Cancelled by %s", "rescheduled": "Moved by %s"}[n.Kind]
 		p.List = append(p.List, owner.News{
-			Text: text + n.CustomerName, Details: n.ServiceName + ", " + public.DateTime(n.StartTime.In(o.loc)), At: public.DateTime(n.CreatedAt.In(o.loc)),
+			Text: o.lang.F(text, n.CustomerName), Details: n.ServiceName + ", " + o.lang.DateTime(n.StartTime.In(o.loc)), At: o.lang.DateTime(n.CreatedAt.In(o.loc)),
 			URL: fmt.Sprintf("/bookings/%d", *n.BookingID), New: n.ReadAt == nil,
 		})
 		p.Unread = p.Unread || n.ReadAt == nil
@@ -915,7 +917,11 @@ func (s *Server) exportBookings(w http.ResponseWriter, r *http.Request, o owned)
 	w.Header().Set("Content-Disposition", `attachment; filename="bookings-`+s.today(o).Format(dateFormat)+`.csv"`)
 	_, _ = w.Write([]byte("\ufeff")) // Excel needs it to read the text as UTF-8
 	out := csv.NewWriter(w)
-	_ = out.Write([]string{"Date", "Time", "Service", "With", "Name", "Phone", "People", "Status", "Price each", "Currency", "Code", "Booked on"})
+	head := []string{"Date", "Time", "Service", "With", "Name", "Phone", "People", "Status", "Price each", "Currency", "Code", "Booked on"}
+	for i := range head {
+		head[i] = o.lang.T(head[i])
+	}
+	_ = out.Write(head)
 	for list := first; len(list) > 0; {
 		for _, b := range list {
 			start, tel, price := b.Start.In(o.loc), "", ""
@@ -923,11 +929,12 @@ func (s *Server) exportBookings(w http.ResponseWriter, r *http.Request, o owned)
 				tel = phone.Display(b.CustomerPhone)
 			}
 			if b.PriceMinor != nil {
-				price = strings.TrimPrefix(public.Money(b.PriceMinor, b.Currency), b.Currency+" ")
+				price = public.Money(i18n.English, b.PriceMinor, b.Currency)
+				price = strings.TrimPrefix(price, b.Currency+" ")
 			}
 			_ = out.Write([]string{
 				start.Format(dateFormat), start.Format("15:04"), csvText(b.ServiceName), csvText(b.ResourceName), csvText(b.CustomerName), tel,
-				strconv.Itoa(b.Quantity), ownerStatus[b.Status], price, b.Currency, b.Code, b.CreatedAt.In(o.loc).Format(dateFormat),
+				strconv.Itoa(b.Quantity), o.lang.T(ownerStatus[b.Status]), price, b.Currency, b.Code, b.CreatedAt.In(o.loc).Format(dateFormat),
 			})
 		}
 		if len(list) < page {

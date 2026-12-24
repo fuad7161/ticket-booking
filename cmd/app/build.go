@@ -88,7 +88,7 @@ func build(cfg config.Config, logger *slog.Logger, pool *pgxpool.Pool, clk clock
 	if mailer := notify.NewMailer(cfg.Mail, os.Stdout); mailer != nil {
 		key := secretKey(cfg, "account-links")
 		var budget *notify.Budget
-		if cfg.Mail.Driver == config.MailSMTP {
+		if cfg.Mail.Driver == config.MailBrevo {
 			budget = emailBudget(cfg, logger, pool, clk)
 		}
 		deps.Auth.UseMail(&notify.Outbox{Jobs: insert, Key: key, Budget: budget, Queue: queue})

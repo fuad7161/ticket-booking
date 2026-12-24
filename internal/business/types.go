@@ -21,12 +21,28 @@ type Type struct {
 // Types are the choices at setup, in order. The last one fits anything.
 var Types = []Type{
 	{ID: "barber", Noun: "Barber", Minutes: 30, Opens: 10, Closes: 20},
+	{ID: "beauty", Noun: "Beautician", Minutes: 60, Opens: 10, Closes: 20},
+	{ID: "spa", Noun: "Therapist", Minutes: 60, Opens: 10, Closes: 20, Daily: true},
 	{ID: "doctor", Noun: "Doctor", Minutes: 15, Opens: 9, Closes: 17},
+	{ID: "dentist", Noun: "Dentist", Minutes: 30, Opens: 10, Closes: 20},
+	{ID: "physio", Noun: "Therapist", Minutes: 30, Opens: 9, Closes: 20},
+	{ID: "vet", Noun: "Doctor", Minutes: 30, Opens: 10, Closes: 20},
 	{ID: "turf", OwnPlaces: true, Minutes: 60, Opens: 8, Closes: 23, Daily: true},
+	{ID: "cricket", OwnPlaces: true, Minutes: 60, Opens: 8, Closes: 23, Daily: true},
+	{ID: "badminton", OwnPlaces: true, Noun: "Court", Minutes: 60, Opens: 8, Closes: 23, Daily: true},
+	{ID: "swimming", Group: true, Minutes: 60, Opens: 8, Closes: 20},
 	{ID: "yoga", Group: true, Minutes: 60, Opens: 9, Closes: 17},
+	{ID: "gym", Group: true, Minutes: 60, Opens: 7, Closes: 22},
+	{ID: "dance", Group: true, Minutes: 60, Opens: 9, Closes: 20},
+	{ID: "music", Noun: "Teacher", Minutes: 60, Opens: 9, Closes: 20},
 	{ID: "tutor", Noun: "Teacher", Minutes: 60, Opens: 9, Closes: 17},
+	{ID: "coaching", Group: true, Minutes: 60, Opens: 9, Closes: 20},
 	{ID: "event", Group: true, Minutes: 120, Opens: 9, Closes: 17},
+	{ID: "workshop", Group: true, Minutes: 120, Opens: 9, Closes: 17},
+	{ID: "photo", OwnPlaces: true, Noun: "Studio", Minutes: 60, Opens: 10, Closes: 20, Daily: true},
 	{ID: "room", OwnPlaces: true, Noun: "Room", Minutes: 60, Opens: 9, Closes: 21, Daily: true},
+	{ID: "repair", Noun: "Technician", Minutes: 30, Opens: 10, Closes: 20},
+	{ID: "consultant", Noun: "Consultant", Minutes: 30, Opens: 10, Closes: 18},
 	{ID: "other", Minutes: 30, Opens: 9, Closes: 17},
 }
 

@@ -305,7 +305,7 @@ func TestPageOpensOnceConfirmed(t *testing.T) {
 func TestResetPages(t *testing.T) {
 	s := newSite(t)
 	s.want(s.get("/login"), 200, "Forgot your password?")
-	s.wantNot(s.want(s.get("/reset"), 200, "new password"), "<form") // no email: a person helps
+	s.wantNot(s.want(s.get("/reset"), 200, "new password"), `action="/reset"`) // no email: a person helps
 	s.mailOn()
 	s.owner("a@example.com", "Salon")
 	s.want(s.get("/reset"), 200, "Email me a link")

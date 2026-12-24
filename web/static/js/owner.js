@@ -34,8 +34,8 @@
     var before = text.textContent;
     button.addEventListener("click", function () {
       navigator.clipboard.writeText(button.dataset.copy).then(
-        function () { text.textContent = "Copied"; },
-        function () { text.textContent = "Couldn't copy"; }
+        function () { text.textContent = say("Copied"); },
+        function () { text.textContent = say("Couldn't copy"); }
       ).then(function () {
         setTimeout(function () { text.textContent = before; }, 2500);
       });
@@ -54,7 +54,6 @@
       var from = open[0].querySelectorAll("input[type=time]");
       open.slice(1).forEach(function (d) {
         d.querySelectorAll("input[type=time]").forEach(function (input, i) { input.value = from[i].value; });
-        d.querySelector("details").open = from[2].value !== "";
       });
     });
   }
@@ -103,7 +102,7 @@
         if (stream) stream.getTracks().forEach(function (t) { t.stop(); });
         stream = null;
         view.hidden = true;
-        scan.textContent = "Scan";
+        scan.textContent = say("Scan");
       };
       scan.hidden = false;
       scan.addEventListener("click", function () {
@@ -112,7 +111,7 @@
           stream = s;
           video.srcObject = s;
           view.hidden = false;
-          scan.textContent = "Stop";
+          scan.textContent = say("Stop");
           return video.play();
         }).then(function () {
           var detector = new BarcodeDetector({ formats: ["qr_code"] });

@@ -202,3 +202,79 @@ test("the service worker starts", async ({ page }) => {
   });
   expect(state).toBe(true);
 });
+
+test("the homepage leads to log in and sign up, in both languages", async ({ page }) => {
+  const look = watch(page);
+  await page.goto("/");
+  await expect(page.getByRole("banner").getByRole("link", { name: "Log in" })).toBeVisible();
+  await page.getByRole("button", { name: "7:30 PM" }).click();
+  await expect(page.locator("[data-slip-time]")).toHaveText("7:30 PM");
+  await page.getByRole("banner").getByRole("link", { name: "Sign up" }).click();
+  await page.waitForURL("**/signup");
+
+  // The language stays on the same page, and on the next ones.
+  await page.getByRole("button", { name: "বাংলা" }).click();
+  await expect(page).toHaveURL(/\/signup$/);
+  await expect(page.locator("html")).toHaveAttribute("lang", "bn");
+  await look("bn-signup");
+  await page.goto("/");
+  await look("bn-home");
+  await page.getByRole("banner").getByRole("link", { name: "লগ ইন" }).click();
+  await page.fill("#email", "nobody@example.com");
+  await page.fill("#password", "a wrong password");
+  await page.click("main button[type=submit]");
+  await expect(page.locator("main")).toContainText("আবার চেষ্টা করুন");
+  await page.getByRole("button", { name: "English" }).click();
+  await expect(page.locator("html")).toHaveAttribute("lang", "en");
+});
+
+test("a customer books in Bangla", async ({ page, browser }) => {
+  const shop = await openShop(page, watch(page), false);
+  const phone = await browser.newContext({ viewport: { width: 360, height: 740 }, locale: "bn-BD" });
+  const customer = await phone.newPage();
+  const see = watch(customer);
+  await customer.goto(shop.link);
+  await expect(customer.locator("main")).toContainText("কী বুক করতে চান?");
+  await see("bn-shop");
+  await customer.goto(shop.link + shop.service);
+  await customer.locator(".day-strip a").nth(3).click();
+  await expect(customer.locator(".day-strip a").nth(3)).toHaveAttribute("aria-current", "date");
+  await see("bn-times");
+  await customer.locator(".time-grid a").first().click();
+  await customer.locator("main form button[type=submit]").last().click();
+  await expect(customer.locator("main")).toContainText("আপনার নাম লিখুন।");
+  await customer.fill("#name", "রহিম উদ্দিন");
+  await customer.fill("#phone", "01711000005");
+  await customer.locator("main form button[type=submit]").last().click();
+  await customer.waitForURL("**/b/**");
+  await expect(customer.locator("main")).toContainText("বুকিং হয়ে গেছে!");
+  await see("bn-booked");
+});
+
+test("a break in the day, copied to every open day", async ({ page }) => {
+  const look = watch(page);
+  const shop = await openShop(page, look, false);
+  const hours = shop.service + "/hours";
+  const second = page.locator('input[name="from2-1"]');
+  await page.goto(hours);
+  await expect(second).toBeHidden();
+  await page.locator(".break-switch").check();
+  const first = await page.locator("[data-day] input[type=checkbox]").first().getAttribute("name");
+  const day = first.split("-")[1];
+  await page.fill(`input[name="to-${day}"]`, "13:00");
+  await page.fill(`input[name="from2-${day}"]`, "15:00");
+  await page.fill(`input[name="to2-${day}"]`, "21:00");
+  await page.locator("[data-copy-days]").click();
+  await expect(second).toHaveValue("15:00");
+  await look("hours-break");
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(page.locator("main")).toContainText("Saved.");
+  await expect(second).toHaveValue("15:00");
+
+  // Without the break the second times are gone.
+  await page.locator(".break-switch").uncheck();
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(page.locator("main")).toContainText("Saved.");
+  await expect(second).toBeHidden();
+  await expect(second).toHaveValue("");
+});

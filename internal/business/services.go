@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"bookingapp/internal/booking"
+	"bookingapp/internal/i18n"
 	"bookingapp/internal/platform/money"
 	"bookingapp/internal/store"
 )
@@ -47,30 +48,30 @@ func Defaults(group bool) ServiceInput {
 
 func (in ServiceInput) check(currency string, v Invalid) (name string, price *int64) {
 	name, problem := cleanName(in.Name)
-	if problem != "" {
+	if !problem.Empty() {
 		v["name"] = problem
 	}
 	if utf8.RuneCountInString(in.Description) > 2000 || !utf8.ValidString(in.Description) || strings.ContainsRune(in.Description, 0) {
-		v["description"] = "Use 2,000 letters or fewer."
+		v["description"] = i18n.Say("Use 2,000 letters or fewer.")
 	}
 	price, err := money.Parse(in.Price, currency)
 	if err != nil {
-		v["price"] = "Enter a number, like 500. Leave it empty if it's free."
+		v["price"] = i18n.Say("Enter a number, like 500. Leave it empty if it's free.")
 	}
-	between := func(field string, n, low, high int, unit string) {
+	between := func(field string, n, low, high int) {
 		if n < low || n > high {
-			v[field] = fmt.Sprintf("Enter a number from %d to %d%s.", low, high, unit)
+			v[field] = i18n.Say("Enter a number from %d to %d.", low, high)
 		}
 	}
-	between("minutes", in.Minutes, 5, 1440, " minutes")
-	between("spots", in.Spots, 1, 1000, "")
-	between("max", in.MaxPerBooking, 1, 100, "")
-	between("buffer", in.BufferMinutes, 0, 240, " minutes")
-	between("notice", in.NoticeMinutes, 0, 43200, " minutes")
-	between("advance", in.AdvanceDays, 1, 365, " days")
-	between("cutoff", in.CutoffMinutes, 0, 43200, " minutes")
-	if v["spots"] == "" && v["max"] == "" && in.MaxPerBooking > in.Spots {
-		v["max"] = fmt.Sprintf("This can't be more than the %d available.", in.Spots)
+	between("minutes", in.Minutes, 5, 1440)
+	between("spots", in.Spots, 1, 1000)
+	between("max", in.MaxPerBooking, 1, 100)
+	between("buffer", in.BufferMinutes, 0, 240)
+	between("notice", in.NoticeMinutes, 0, 43200)
+	between("advance", in.AdvanceDays, 1, 365)
+	between("cutoff", in.CutoffMinutes, 0, 43200)
+	if v["spots"].Empty() && v["max"].Empty() && in.MaxPerBooking > in.Spots {
+		v["max"] = i18n.Say("This can't be more than the %d available.", in.Spots)
 	}
 	return name, price
 }
@@ -104,10 +105,10 @@ func (s *Service) SaveService(ctx context.Context, providerID, id int64, in Serv
 			}
 		}
 		if in.NewPlaces < 0 || in.NewPlaces+len(people) > 50 {
-			v["count"] = "Enter a number. You can have up to 50 in total."
+			v["count"] = i18n.Say("Enter a number. You can have up to 50 in total.")
 		}
 		if len(does) == 0 && in.NewPlaces == 0 {
-			v["people"] = "Choose at least one."
+			v["people"] = i18n.Say("Choose at least one.")
 		}
 		preset := "appointment"
 		if in.Group {
@@ -122,7 +123,7 @@ func (s *Service) SaveService(ctx context.Context, providerID, id int64, in Serv
 				return notFound(err)
 			}
 			before, action = old, "service.update"
-			if in.Group && v["minutes"] == "" {
+			if in.Group && v["minutes"].Empty() {
 				if err := s.fitSessions(ctx, q, old, in.Minutes, v); err != nil {
 					return err
 				}
@@ -289,8 +290,8 @@ func (s *Service) fitSessions(ctx context.Context, q *store.Queries, svc store.S
 		byWho[who] = append(byWho[who], Hours{time.Weekday(r.Weekday), int(r.StartMinute), int(r.StartMinute) + length})
 	}
 	for _, hours := range byWho {
-		if problem := checkHours(hours, true); problem != "" {
-			v["minutes"] = "That's too long for your weekly sessions. " + problem
+		if problem := checkHours(hours, true); !problem.Empty() {
+			v["minutes"] = i18n.Say("That's too long for your weekly sessions. %s", problem)
 			return nil
 		}
 	}
@@ -363,24 +364,24 @@ type Hours struct {
 	Start, End int
 }
 
-// checkHours returns what is wrong, or "".
-func checkHours(hours []Hours, sessions bool) string {
+// checkHours returns what is wrong, if anything.
+func checkHours(hours []Hours, sessions bool) i18n.Text {
 	sorted := slices.SortedFunc(slices.Values(hours), func(a, b Hours) int {
 		return cmp.Or(cmp.Compare(a.Day, b.Day), cmp.Compare(a.Start, b.Start))
 	})
 	for i, h := range sorted {
 		switch {
 		case h.Day < 0 || h.Day > 6 || h.Start < 0 || h.Start > 1439:
-			return "Check the times."
+			return i18n.Say("Check the times.")
 		case h.End > 1440 && sessions:
-			return fmt.Sprintf("The %s session would run past midnight.", h.Day)
+			return i18n.Say("The %s session would run past midnight.", h.Day)
 		case h.End <= h.Start || h.End > 1440:
-			return fmt.Sprintf("On %s, closing must be after opening. Open past midnight? Close at 12:00 AM and add the early hours to the next day.", h.Day)
+			return i18n.Say("On %s, closing must be after opening. Open past midnight? Close at 12:00 AM and add the early hours to the next day.", h.Day)
 		case i > 0 && sorted[i-1].Day == h.Day && sorted[i-1].End > h.Start:
-			return fmt.Sprintf("Two times on %s overlap.", h.Day)
+			return i18n.Say("Two times on %s overlap.", h.Day)
 		}
 	}
-	return ""
+	return i18n.Text{}
 }
 
 // HoursInput is the weekly hours form.
@@ -408,16 +409,16 @@ func (s *Service) SaveHours(ctx context.Context, providerID int64, in HoursInput
 				hours[i].End = hours[i].Start + int(svc.DurationMinutes)
 			}
 		}
-		if problem := checkHours(hours, group); problem != "" {
+		if problem := checkHours(hours, group); !problem.Empty() {
 			return Invalid{"hours": problem}
 		}
 		if len(hours) > 60 {
-			return Invalid{"hours": "That's too many times. Use 60 or fewer."}
+			return Invalid{"hours": i18n.Say("That's too many times. Use 60 or fewer.")}
 		}
 		if !group {
 			for _, h := range hours {
 				if h.End-h.Start < int(svc.DurationMinutes) {
-					return Invalid{"hours": fmt.Sprintf("%s is too short: this service takes %d minutes.", h.Day, svc.DurationMinutes)}
+					return Invalid{"hours": i18n.Say("%s is too short: this service takes %d minutes.", h.Day, svc.DurationMinutes)}
 				}
 			}
 		}

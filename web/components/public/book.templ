@@ -1,17 +1,22 @@
 package public
 
-import "strconv"
+import (
+	"strconv"
+
+	"bookingapp/internal/i18n"
+	"bookingapp/web/components"
+)
 
 // ServicePage is step 1: pick a time.
 templ ServicePage(b Business, s ServiceInfo, p Picker) {
 	@shell(s.Name+": "+b.Name, &b) {
-		@back(b.URL, "All services")
+		@back(b.URL, say(ctx, "All services"))
 		<h1 class="page-title">{ s.Name }</h1>
-		<p class="mt-1.5 text-ink-600">{ s.Duration } · { s.Price }</p>
+		<p class="lead">{ s.Duration } · <strong class="text-ink-950">{ s.Price }</strong></p>
 		if s.Description != "" {
-			<p class="mt-2 text-ink-600">{ s.Description }</p>
+			<p class="mt-2 text-ink-700">{ s.Description }</p>
 		}
-		<h2 class="section-heading mt-7">Pick a time</h2>
+		<h2 class="section-heading mt-6">{ say(ctx, "Pick a time") }</h2>
 		@TimePicker(p)
 	}
 }
@@ -19,10 +24,10 @@ templ ServicePage(b Business, s ServiceInfo, p Picker) {
 // TimePicker shows the days with free times and the chosen day's times. It
 // replaces itself when another day is tapped.
 templ TimePicker(p Picker) {
-	<div id="picker" class="mt-3">
+	<div id="picker" class="mt-2.5">
 		if len(p.Choices) > 0 {
-			<nav class="mb-5" aria-label="Who or where">
-				<p class="mb-2 text-sm text-ink-600">Any preference?</p>
+			<nav class="mb-5" aria-label={ say(ctx, "Who or where") }>
+				<p class="mb-2 text-ink-600">{ say(ctx, "Any preference?") }</p>
 				<div class="flex flex-wrap gap-2">
 					for _, c := range p.Choices {
 						<a
@@ -44,9 +49,9 @@ templ TimePicker(p Picker) {
 			@alert(p.Move.Alert)
 		}
 		if len(p.Days) == 0 {
-			<p class="card text-ink-600">No free times right now. Please contact us below, or check back later.</p>
+			<p class="card text-ink-700">{ say(ctx, "No free times right now. Please contact us below, or check back later.") }</p>
 		} else {
-			<nav class="day-strip" aria-label="Days with free times">
+			<nav class="day-strip" aria-label={ say(ctx, "Days with free times") }>
 				for _, d := range p.Days {
 					<a
 						id={ d.ID }
@@ -66,43 +71,50 @@ templ TimePicker(p Picker) {
 					</a>
 				}
 			</nav>
-			<form method="get" action={ templ.SafeURL(p.URL) } class="mt-3 flex items-center gap-3 text-sm text-ink-600" hx-get={ p.URL } hx-target="#picker" hx-swap="outerHTML" hx-trigger="change, submit">
-				if p.With != "" {
-					<input type="hidden" name="with" value={ p.With }/>
-				}
-				<label for="date">Another date</label>
-				<input id="date" type="date" name="date" value={ p.Date } min={ p.Min } max={ p.Max } class="input input-date"/>
-				<noscript><button type="submit" class="btn-secondary btn-sm">Show</button></noscript>
-			</form>
-			<h3 class="mt-6 font-semibold text-ink-950" aria-live="polite">{ p.DateText }</h3>
-			<p class="mt-0.5 text-sm text-ink-600">Times are in { p.Zone }.</p>
+			<div class="mt-5 flex items-center justify-between gap-3">
+				<div class="min-w-0">
+					<h3 class="text-lg leading-snug font-bold text-ink-950" aria-live="polite">{ p.DateText }</h3>
+					<p class="text-[0.9375rem] text-ink-600">{ sayf(ctx, "Times are in %s.", p.Zone) }</p>
+				</div>
+				<form method="get" action={ templ.SafeURL(p.URL) } class="flex-none" hx-get={ p.URL } hx-target="#picker" hx-swap="outerHTML" hx-trigger="change, submit">
+					if p.With != "" {
+						<input type="hidden" name="with" value={ p.With }/>
+					}
+					<label for="date" class="sr-only">{ say(ctx, "Another date") }</label>
+					<input id="date" type="date" name="date" value={ p.Date } min={ p.Min } max={ p.Max } class="input h-11 w-39 px-2.5 text-base" title={ say(ctx, "Another date") }/>
+					<noscript><button type="submit" class="btn-secondary btn-sm">{ say(ctx, "Show") }</button></noscript>
+				</form>
+			</div>
 			if len(p.Times) == 0 {
-				<p class="card mt-3 text-ink-600">
-					No free times on this day.
+				<p class="card mt-3 text-ink-700">
+					{ say(ctx, "No free times on this day.") }
 					if p.NextDay != nil {
-						<a href={ templ.SafeURL(p.NextDay.URL) } hx-get={ p.NextDay.URL } hx-target="#picker" hx-swap="outerHTML" class="text-link">See { p.NextDay.Full }</a>
+						<a href={ templ.SafeURL(p.NextDay.URL) } hx-get={ p.NextDay.URL } hx-target="#picker" hx-swap="outerHTML" class="text-link">{ sayf(ctx, "See %s", p.NextDay.Full) }</a>
 					}
 				</p>
 			} else if p.Move == nil {
-				<ul class="time-grid">
-					for _, t := range p.Times {
-						<li>
-							if t.Full {
-								<span class="time is-full">
-									{ t.Text }
-									<small>{ t.Spots }</small>
-								</span>
-							} else {
-								<a href={ templ.SafeURL(t.URL) } class="time">
-									{ t.Text }
-									if t.Spots != "" {
+				for _, part := range parts(p.Times) {
+					<h4 class="part">{ part[0].Part }</h4>
+					<ul class="time-grid">
+						for _, t := range part {
+							<li>
+								if t.Full {
+									<span class="time is-full">
+										{ t.Text }
 										<small>{ t.Spots }</small>
-									}
-								</a>
-							}
-						</li>
-					}
-				</ul>
+									</span>
+								} else {
+									<a href={ templ.SafeURL(t.URL) } class="time">
+										{ t.Text }
+										if t.Spots != "" {
+											<small>{ t.Spots }</small>
+										}
+									</a>
+								}
+							</li>
+						}
+					</ul>
+				}
 			} else {
 				<form
 					method="post"
@@ -115,14 +127,29 @@ templ TimePicker(p Picker) {
 					<input type="hidden" name="date" value={ p.Date }/>
 					<input type="hidden" name="with" value={ p.With }/>
 					<fieldset>
-						<legend class="sr-only">New time</legend>
-						@timeRadios(p.Times, "time-grid")
+						<legend class="sr-only">{ say(ctx, "New time") }</legend>
+						for _, part := range parts(p.Times) {
+							<p class="part">{ part[0].Part }</p>
+							@timeRadios(part, "time-grid")
+						}
 					</fieldset>
-					<button type="submit" class="btn-primary mt-5 w-full">Move my booking</button>
+					<button type="submit" class="btn-primary mt-5 w-full">{ say(ctx, "Move my booking") }</button>
 				</form>
 			}
 		}
 	</div>
+}
+
+// parts groups times into morning, afternoon and evening.
+func parts(times []TimeOption) [][]TimeOption {
+	var out [][]TimeOption
+	for i, t := range times {
+		if i == 0 || t.Part != times[i-1].Part {
+			out = append(out, nil)
+		}
+		out[len(out)-1] = append(out[len(out)-1], t)
+	}
+	return out
 }
 
 templ timeRadios(times []TimeOption, class string) {
@@ -143,7 +170,7 @@ templ timeRadios(times []TimeOption, class string) {
 
 // BookPage is step 2: your details.
 templ BookPage(f BookForm) {
-	@shell("Your details: "+f.Service.Name, &f.Business) {
+	@shell(say(ctx, "Your details")+": "+f.Service.Name, &f.Business) {
 		@BookCard(f)
 	}
 }
@@ -151,32 +178,41 @@ templ BookPage(f BookForm) {
 // BookCard is the form with its summary. It replaces itself on errors.
 templ BookCard(f BookForm) {
 	<div id="book">
-		@back(f.Back, "Choose another time")
-		<h1 class="page-title">{ f.Service.Name }</h1>
+		@back(f.Back, say(ctx, "Choose another time"))
 		if f.Gone() {
-			<p class="mt-1.5 text-ink-600">{ f.Service.Duration } · { f.Service.Price }</p>
+			<h1 class="page-title">{ f.Service.Name }</h1>
+			<p class="lead">{ f.Service.Duration } · { f.Service.Price }</p>
 		} else {
-			<p class="mt-2 text-lg font-semibold text-ink-950">{ f.When }</p>
-			if f.WithName != "" {
-				<p class="mt-0.5 font-medium text-ink-800">{ f.WithName }</p>
-			}
-			<p class="mt-0.5 text-sm text-ink-600">
-				{ f.Business.Zone } · { f.Service.Duration } · { f.Service.Price }
-				if f.Spots != "" {
-					· { f.Spots }
-				}
-			</p>
+			<div class="slip">
+				<div class="slip-stub">
+					@components.StubTime(f.Time)
+				</div>
+				<div class="slip-body">
+					<h1 class="slip-name">{ f.Service.Name }</h1>
+					<p class="font-semibold text-ink-800">{ f.Date }</p>
+					<p class="text-[0.9375rem] text-ink-600">
+						if f.WithName != "" {
+							{ f.WithName } ·
+						}
+						{ f.Service.Duration } · { f.Service.Price }
+						if f.Spots != "" {
+							· { f.Spots }
+						}
+						· { f.Business.Zone }
+					</p>
+				</div>
+			</div>
 		}
 		if f.Alert != "" {
 			@alert(f.Alert)
 		}
 		if f.Gone() && len(f.Alternatives) == 0 {
-			<a href={ templ.SafeURL(f.Back) } class="btn-primary mt-5 w-full">See all times</a>
+			<a href={ templ.SafeURL(f.Back) } class="btn-primary mt-5 w-full">{ say(ctx, "See all times") }</a>
 		} else {
 			<form
 				method="post"
 				action={ templ.SafeURL(f.Action) }
-				class="card mt-5 grid gap-4"
+				class="mt-6 grid gap-4"
 				hx-post={ f.Action }
 				hx-target="#book"
 				hx-swap="outerHTML show:top"
@@ -188,7 +224,7 @@ templ BookCard(f BookForm) {
 				<input type="hidden" name="with" value={ f.With }/>
 				if f.Gone() {
 					<fieldset>
-						<legend class="label">Pick a new time</legend>
+						<legend class="label">{ say(ctx, "Pick a new time") }</legend>
 						@timeRadios(f.Alternatives, "mt-1 grid gap-2")
 					</fieldset>
 				} else {
@@ -196,16 +232,16 @@ templ BookCard(f BookForm) {
 				}
 				if f.MaxQty > 1 {
 					<div>
-						<label for="quantity" class="label">How many people?</label>
+						<label for="quantity" class="label">{ say(ctx, "How many people?") }</label>
 						<select id="quantity" name="quantity" class="input">
 							for n := 1; n <= f.MaxQty; n++ {
-								<option value={ strconv.Itoa(n) } selected?={ n == f.Qty }>{ strconv.Itoa(n) }</option>
+								<option value={ strconv.Itoa(n) } selected?={ n == f.Qty }>{ i18n.From(ctx).Int(n) }</option>
 							}
 						</select>
 					</div>
 				}
 				<div>
-					<label for="name" class="label">Your name</label>
+					<label for="name" class="label">{ say(ctx, "Your name") }</label>
 					<input
 						id="name"
 						name="name"
@@ -226,7 +262,7 @@ templ BookCard(f BookForm) {
 					}
 				</div>
 				<div>
-					<label for="phone" class="label">Phone number</label>
+					<label for="phone" class="label">{ say(ctx, "Phone number") }</label>
 					<input
 						id="phone"
 						name="phone"
@@ -248,16 +284,16 @@ templ BookCard(f BookForm) {
 					if f.PhoneError != "" {
 						<p id="phone-error" class="field-error">{ f.PhoneError }</p>
 					} else {
-						<p id="phone-help" class="mt-1.5 text-sm text-ink-600">Only used by { f.Business.Name } about this booking.</p>
+						<p id="phone-help" class="field-help">{ sayf(ctx, "Only used by %s about this booking.", f.Business.Name) }</p>
 					}
 				</div>
 				<div class="sr-only" aria-hidden="true">
-					<label for="website">Leave this empty</label>
+					<label for="website">{ say(ctx, "Leave this empty") }</label>
 					<input id="website" name="website" type="text" tabindex="-1" autocomplete="off"/>
 				</div>
-				<button type="submit" class="btn-primary w-full">{ f.Service.Button }</button>
-				if f.Service.Price != "Free" {
-					<p class="text-center text-sm text-ink-600">Nothing to pay now. You pay at the visit.</p>
+				<button type="submit" class="btn-primary mt-1 w-full">{ f.Service.Button }</button>
+				if !f.Service.Free {
+					<p class="text-center text-ink-600">{ say(ctx, "Nothing to pay now. You pay at the visit.") }</p>
 				}
 			</form>
 		}
@@ -266,10 +302,10 @@ templ BookCard(f BookForm) {
 
 // MovePage picks a new time for a booking.
 templ MovePage(b Business, service string, p Picker) {
-	@shell("Move your booking: "+b.Name, &b) {
-		@back(p.Move.Back, "Keep my current time")
-		<h1 class="page-title">Move your booking</h1>
-		<p class="mt-1.5 text-ink-600">{ service }, now on { p.Move.Now }</p>
+	@shell(say(ctx, "Move your booking")+": "+b.Name, &b) {
+		@back(p.Move.Back, say(ctx, "Keep my current time"))
+		<h1 class="page-title">{ say(ctx, "Move your booking") }</h1>
+		<p class="lead mb-5">{ sayf(ctx, "%s, now on %s", service, p.Move.Now) }</p>
 		@TimePicker(p)
 	}
 }

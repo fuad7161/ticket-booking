@@ -6,7 +6,9 @@ package owner
 type Nav struct {
 	Business string // empty before setup
 	Words    Words  // what this type of business calls things
-	Current  string // "today", "week", "services", "timeoff", "account" or "home"
+	Path     string // the public page: /{slug}
+	Current  string // "today", "week", "services" or anything else, which is under "more"
+	Date     string // the day on the screen, for "Add booking"
 }
 
 // LoginForm is used by both sign up and log in.
@@ -149,6 +151,7 @@ type BookForm struct {
 // BookTime is one free time.
 type BookTime struct {
 	ID, Text, Spots string
+	Part            string // "Morning"
 	On              bool
 }
 
@@ -264,7 +267,7 @@ func (f ServiceForm) AdvancedOpen() bool {
 // DayHours is one weekday of the open hours form. The second opening is for
 // a day with a break.
 type DayHours struct {
-	Key, Name            string
+	Key, Name, Short     string
 	Open                 bool
 	From, To, From2, To2 string // 15:04
 }

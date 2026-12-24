@@ -17,6 +17,7 @@ import (
 	"github.com/riverqueue/river"
 
 	"bookingapp/internal/booking"
+	"bookingapp/internal/i18n"
 	"bookingapp/internal/platform/clock"
 	"bookingapp/internal/store"
 )
@@ -32,12 +33,19 @@ const (
 // ErrGone: the browser dropped this push address for good.
 var ErrGone = errors.New("notify: push address is gone")
 
-// Payload is what the service worker (web/static/js/sw.js) shows.
-type Payload struct {
+// PayloadText is a notification in one language.
+type PayloadText struct {
 	Title string `json:"title"`
 	Body  string `json:"body"`
-	URL   string `json:"url"`
-	Tag   string `json:"tag"` // a newer one with the same tag replaces the older
+}
+
+// Payload is what the service worker (web/static/js/sw.js) shows.
+type Payload struct {
+	Title  string      `json:"title"`
+	Body   string      `json:"body"`
+	Bangla PayloadText `json:"bn"` // the service worker picks the language
+	URL    string      `json:"url"`
+	Tag    string      `json:"tag"` // a newer one with the same tag replaces the older
 }
 
 // Pusher delivers one payload to one browser.
@@ -240,13 +248,13 @@ func (w *PushWorker) Work(ctx context.Context, job *river.Job[PushArgs]) error {
 	if w.Clock.Now().Sub(job.CreatedAt) > 12*time.Hour {
 		return nil // old news, after an outage
 	}
-	return w.send(ctx, a.To, a.ProviderID, a.BookingID, func(b booking.Booking, p store.Provider, when string) (string, string) {
+	return w.send(ctx, a.To, a.ProviderID, a.BookingID, func(l i18n.Lang, b booking.Booking, p store.Provider, when string) (string, string) {
 		if a.To == toProvider {
 			title := map[booking.EventKind]string{booking.EventCreated: "New booking", booking.EventCancelled: "Booking cancelled", booking.EventRescheduled: "Booking moved"}[a.Event]
-			return title, b.CustomerName + ": " + b.ServiceName + ", " + when
+			return l.T(title), b.CustomerName + ": " + b.ServiceName + ", " + when
 		}
 		title := map[booking.EventKind]string{booking.EventCancelled: "Your booking is cancelled", booking.EventRescheduled: "Your booking has a new time", booking.EventMessage: "Message about your booking"}[a.Event]
-		return title, p.Name + ": " + b.ServiceName + ", " + when
+		return l.T(title), p.Name + ": " + b.ServiceName + ", " + when
 	})
 }
 
@@ -257,17 +265,17 @@ type ReminderWorker struct {
 
 func (w *ReminderWorker) Work(ctx context.Context, job *river.Job[ReminderArgs]) error {
 	a := job.Args
-	return w.send(ctx, toCustomer, a.ProviderID, a.BookingID, func(b booking.Booking, p store.Provider, when string) (string, string) {
+	return w.send(ctx, toCustomer, a.ProviderID, a.BookingID, func(l i18n.Lang, b booking.Booking, p store.Provider, when string) (string, string) {
 		if b.Status != booking.StatusConfirmed || b.Start.Unix() != a.Start || !w.Clock.Now().Before(b.Start) {
 			return "", ""
 		}
-		return "See you soon at " + p.Name, b.ServiceName + ", " + when
+		return l.F("See you soon at %s", p.Name), b.ServiceName + ", " + when
 	})
 }
 
 // send writes the text from the booking as it is now and pushes it to every
 // subscriber. An empty title sends nothing.
-func (s *Sender) send(ctx context.Context, to string, providerID, bookingID int64, write func(booking.Booking, store.Provider, string) (title, body string)) error {
+func (s *Sender) send(ctx context.Context, to string, providerID, bookingID int64, write func(i18n.Lang, booking.Booking, store.Provider, string) (title, body string)) error {
 	q := store.New(s.DB)
 	b, err := s.Engine.Get(ctx, providerID, bookingID)
 	if err != nil {
@@ -282,7 +290,12 @@ func (s *Sender) send(ctx context.Context, to string, providerID, bookingID int6
 		return err
 	}
 	msg := Payload{Tag: fmt.Sprintf("booking-%d", b.ID), URL: fmt.Sprintf("/bookings/%d", b.ID)}
-	msg.Title, msg.Body = write(b, p, b.Start.In(loc).Format("Mon, 2 Jan at 3:04 PM"))
+	when := func(l i18n.Lang) string {
+		start := b.Start.In(loc)
+		return l.F("%s, %s at %s", l.ShortWeekday(start.Weekday()), l.ShortDay(start), l.Clock(start))
+	}
+	msg.Title, msg.Body = write(i18n.English, b, p, when(i18n.English))
+	msg.Bangla.Title, msg.Bangla.Body = write(i18n.Bangla, b, p, when(i18n.Bangla))
 	if msg.Title == "" {
 		return nil
 	}

@@ -3,15 +3,24 @@
 self.addEventListener("install", function () { self.skipWaiting(); });
 self.addEventListener("activate", function (e) { e.waitUntil(self.clients.claim()); });
 
+// The language of the pages, left here by push.js.
+function language() {
+  return caches.match("/language").then(function (r) { return r ? r.text() : "en"; }).catch(function () { return "en"; });
+}
+
 self.addEventListener("push", function (e) {
   var m = {};
   try { m = e.data.json(); } catch (err) { /* shown without details */ }
-  e.waitUntil(self.registration.showNotification(m.title || "Booking update", {
-    body: m.body || "",
-    tag: m.tag,
-    renotify: !!m.tag,
-    icon: "/static/icon-192.png",
-    data: { url: m.url || "/" },
+  e.waitUntil(language().then(function (lang) {
+    var text = (lang === "bn" && m.bn) || m;
+    return self.registration.showNotification(text.title || "Booking update", {
+      body: text.body || "",
+      lang: lang,
+      tag: m.tag,
+      renotify: !!m.tag,
+      icon: "/static/icon-192.png",
+      data: { url: m.url || "/" },
+    });
   }));
 });
 

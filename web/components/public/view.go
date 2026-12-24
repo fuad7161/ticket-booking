@@ -20,6 +20,7 @@ type ServiceInfo struct {
 	Name        string
 	Description string
 	Price       string // "BDT 500", "BDT 500 each" or "Free"
+	Free        bool
 	Duration    string
 	Button      string // "Book this time" / "Get tickets"
 	ListButton  string // "Book" / "Get tickets"
@@ -74,6 +75,7 @@ type TimeOption struct {
 	URL   string
 	Text  string // "10:00 AM" (with the date when offered as an alternative)
 	Spots string // "12 spots left"; empty for one-at-a-time services
+	Part  string // "Morning", "Afternoon", "Evening"
 	Full  bool
 }
 
@@ -84,6 +86,8 @@ type BookForm struct {
 	Action   string
 	Back     string // choose another time
 	When     string // empty when the chosen time is gone
+	Date     string // "Monday, 2 March"
+	Time     string // "3:00 PM"
 	With     string // chosen person or place ID; empty for any
 	WithName string
 	Spots    string
@@ -112,8 +116,11 @@ type Manage struct {
 	Service  string
 	With     string // who or what is booked; empty when there is only one
 	When     string
+	Date     string // "Monday, 2 March"
+	Time     string // "3:00 PM"
 	Quantity int
 	Total    string
+	Free     bool
 	Name     string
 	Code     string
 	QR       string // SVG path; empty when no QR is shown

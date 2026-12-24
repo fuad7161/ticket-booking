@@ -10,22 +10,34 @@ import (
 	"strings"
 	"time"
 
+	"bookingapp/internal/i18n"
 	"bookingapp/internal/platform/money"
 )
 
 // Money formats an amount in the currency's smallest unit: 30000 BDT →
-// "BDT 300", 1050 USD → "USD 10.50". No price means "Free".
-func Money(minor *int64, currency string) string {
-	if minor == nil || *minor == 0 {
-		return "Free"
+// "BDT 300" (৳৩০০ in Bangla), 1050 USD → "USD 10.50". No price means "Free".
+func Money(l i18n.Lang, minor *int64, currency string) string {
+	if Free(minor) {
+		return l.T("Free")
 	}
+	if l == i18n.Bangla && currency == "BDT" {
+		return "৳" + l.Digits(Amount(*minor, currency))
+	}
+	return currency + " " + l.Digits(Amount(*minor, currency))
+}
+
+// Free reports that nothing has to be paid.
+func Free(minor *int64) bool { return minor == nil || *minor == 0 }
+
+// Amount writes only the number: 105000 USD → "1,050".
+func Amount(minor int64, currency string) string {
 	digits := money.Digits(currency)
 	unit := int64(1)
 	for range digits {
 		unit *= 10
 	}
-	out := currency + " " + groupThousands(*minor/unit)
-	if rest := *minor % unit; rest != 0 {
+	out := groupThousands(minor / unit)
+	if rest := minor % unit; rest != 0 {
 		out += fmt.Sprintf(".%0*d", digits, rest)
 	}
 	return out
@@ -40,46 +52,51 @@ func groupThousands(n int64) string {
 }
 
 // Duration formats a service's length: "45 min", "1 hr 30 min".
-func Duration(minutes int) string {
+func Duration(l i18n.Lang, minutes int) string {
 	h, m := minutes/60, minutes%60
 	switch {
 	case h == 0:
-		return fmt.Sprintf("%d min", m)
+		return l.F("%d min", m)
 	case m == 0:
-		return fmt.Sprintf("%d hr", h)
+		return l.F("%d hr", h)
 	}
-	return fmt.Sprintf("%d hr %d min", h, m)
+	return l.F("%d hr %d min", h, m)
 }
 
 // Notice formats a time limit in a sentence: "2 hours", "24 hours", "3 days".
-func Notice(minutes int) string {
+func Notice(l i18n.Lang, minutes int) string {
 	switch {
 	case minutes >= 2880 && minutes%1440 == 0:
-		return plural(minutes/1440, "day")
+		return l.F("%d days", minutes/1440)
+	case minutes == 60:
+		return l.T("1 hour")
 	case minutes >= 60 && minutes%60 == 0:
-		return plural(minutes/60, "hour")
+		return l.F("%d hours", minutes/60)
+	case minutes == 1:
+		return l.T("1 minute")
 	}
-	return plural(minutes, "minute")
+	return l.F("%d minutes", minutes)
 }
 
-func plural(n int, unit string) string {
-	if n == 1 {
-		return "1 " + unit
+// Part is the part of the day a time belongs to: long lists are easier to
+// read in three short ones.
+func Part(l i18n.Lang, t time.Time) string {
+	evening := 17
+	if l == i18n.Bangla {
+		evening = 18 // 5 PM is still বিকেল
 	}
-	return fmt.Sprintf("%d %ss", n, unit)
+	switch h := t.Hour(); {
+	case h < 12:
+		return l.T("Morning")
+	case h < evening:
+		return l.T("Afternoon")
+	}
+	return l.T("Evening")
 }
-
-// Times must already be in the business's timezone.
-
-func Clock(t time.Time) string { return t.Format("3:04 PM") }
-
-func Date(t time.Time) string { return t.Format("Monday, 2 January 2006") }
-
-func DateTime(t time.Time) string { return t.Format("Mon, 2 Jan 2006") + " at " + Clock(t) }
 
 // Zone names a timezone for people: "Asia/Dhaka" → "Dhaka time".
-func Zone(iana string) string {
-	return strings.ReplaceAll(iana[strings.LastIndexByte(iana, '/')+1:], "_", " ") + " time"
+func Zone(l i18n.Lang, iana string) string {
+	return l.F("%s time", l.T(strings.ReplaceAll(iana[strings.LastIndexByte(iana, '/')+1:], "_", " ")))
 }
 
 // Code splits a booking code so it is easy to read aloud: "K7QX 3MWD".

@@ -43,7 +43,7 @@ Online payments, separate staff logins, customer accounts, marketplace, SMS/What
 | DB access | `pgx` + `sqlc` (no ORM), `goose` migrations embedded in the binary |
 | Jobs | `river` v0.44.0 (jobs inserted in the booking transaction) |
 | Auth | own `sessions` table in Postgres + bcrypt |
-| Email (M4) | Brevo SMTP, `MAIL_DRIVER=console` in dev, `EmailBudget` guard |
+| Email (M4) | Brevo web API, `MAIL_DRIVER=console` in dev, `EmailBudget` guard |
 | Push (M5) | Web Push (VAPID, `webpush-go`) |
 | Time | `clock.Clock` interface (fake clock in tests) |
 | Deploy (M6) | Single binary + Docker + managed Postgres |
@@ -119,7 +119,7 @@ Reschedule is not a status: it moves the booking to another slot of the same ser
 4. Use `clock.Clock`, never `time.Now()` in domain code. Store UTC, show provider time.
 5. Never hard-delete services, slots or bookings. Anonymize customer PII.
 6. Every state change writes an audit log entry.
-7. Email: Brevo free plan only. No email per booking or per customer. Tests never use `smtp`.
+7. Email: Brevo free plan only. No email per booking or per customer. Tests never use `brevo`.
 8. Users never see internal words (mode, slot, capacity, idempotency).
 9. Error messages are short, human and actionable.
 10. Frontend: strict CSP (no inline JS/CSS, no `hx-on`), 422 for form errors, mobile-first (360px).
@@ -134,7 +134,7 @@ Reschedule is not a status: it moves the booking to another slot of the same ser
 - ✅ Email = Brevo free plan, provider account mail only, budget 280/day (P2 stops at 224)
 - ✅ UI: templ + Tailwind standalone
 - ✅ v1 scope: one or more people or places per provider
-- ⬜ Create Brevo account + SMTP key; optional dev account
+- ⬜ Create Brevo account + API key; optional dev account
 - ⬜ Authenticate sending domain (SPF/DKIM/DMARC)
 - ✅ Max upcoming bookings per phone per provider: 3, the owner can change it
 - ⬜ Payments: none, pay at venue
@@ -201,7 +201,7 @@ Reschedule is not a status: it moves the booking to another slot of the same ser
 
 ### M4: Provider self-serve ✅ (email postponed)
 - ✅ Sign up / log in / log out (bcrypt, sessions, rate limits)
-- ✅ `Mailer` (smtp + console), `EmailBudget` with P1 reserve, `email_log`
+- ✅ `Mailer` (brevo + console), `EmailBudget` with P1 reserve, `email_log`
 - ✅ Email verification (page goes live after verify, resend with cooldown)
 - ✅ Password reset (single-use hashed token, 1h, neutral wording)
 - ✅ Change password · ✅ change email + security notice

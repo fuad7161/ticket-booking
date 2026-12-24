@@ -92,12 +92,16 @@ func TestMailSettings(t *testing.T) {
 	if c, err := load("APP_ENV", "dev"); err != nil || c.Mail.Driver != MailConsole {
 		t.Errorf("dev: %+v %v", c.Mail, err)
 	}
-	smtp := []string{"MAIL_DRIVER", "smtp", "SMTP_USER", "u", "SMTP_PASS", "p", "EMAIL_FROM", "Site <no-reply@a.example>"}
-	if c, err := load(smtp...); err != nil || c.Mail.From.Address != "no-reply@a.example" || c.Mail.DailyLimit != 280 {
-		t.Errorf("smtp: %+v %v", c.Mail, err)
+	brevo := []string{"MAIL_DRIVER", "brevo", "BREVO_API_KEY", "xkeysib-1", "EMAIL_FROM", "Site <no-reply@a.example>"}
+	if c, err := load(brevo...); err != nil || c.Mail.From.Address != "no-reply@a.example" || c.Mail.DailyLimit != 280 {
+		t.Errorf("brevo: %+v %v", c.Mail, err)
+	}
+	if c, err := load(append(brevo[:4:4], "EMAIL_FROM", `"Site <no-reply@a.example>"`)...); err != nil || c.Mail.From.Address != "no-reply@a.example" || c.Mail.From.Name != "Site" {
+		t.Errorf("quoted sender: %+v %v", c.Mail, err)
 	}
 	for _, bad := range [][]string{
-		{"MAIL_DRIVER", "console"}, {"MAIL_DRIVER", "smtp"}, {"MAIL_DRIVER", "x"}, append(smtp[:6:6], "EMAIL_FROM", "junk"),
+		{"MAIL_DRIVER", "console"}, {"MAIL_DRIVER", "brevo"}, {"MAIL_DRIVER", "x"}, append(brevo[:4:4], "EMAIL_FROM", "junk"),
+		{"MAIL_DRIVER", "brevo", "BREVO_API_KEY", "xsmtpsib-1", "EMAIL_FROM", "a@a.example"},
 		{"VAPID_PUBLIC_KEY", "x"}, {"RETENTION_MONTHS", "1"}, {"ALERT_WEBHOOK_URL", "x"},
 	} {
 		if _, err := load(bad...); err == nil {

@@ -7,6 +7,7 @@ import (
 	"unicode/utf8"
 
 	"bookingapp/internal/booking"
+	"bookingapp/internal/i18n"
 	"bookingapp/web/components/public"
 )
 
@@ -15,7 +16,7 @@ const icsTime = "20060102T150405Z"
 // calendarFile builds an iCalendar file for a booking, with an alarm 2 hours
 // before: the customer's own phone reminds them, for free. The UID stays the
 // same when the booking moves, so adding it again updates the event.
-func calendarFile(b booking.Booking, business public.Business, link string, now time.Time) string {
+func calendarFile(l i18n.Lang, b booking.Booking, business public.Business, link string, now time.Time) string {
 	var sb strings.Builder
 	line := func(s string) {
 		sb.WriteString(foldLine(s))
@@ -30,12 +31,12 @@ func calendarFile(b booking.Booking, business public.Business, link string, now 
 	line("DTSTAMP:" + now.UTC().Format(icsTime))
 	line("DTSTART:" + b.Start.UTC().Format(icsTime))
 	line("DTEND:" + b.End.UTC().Format(icsTime))
-	line("SUMMARY:" + icsText(eventTitle(b, business)))
-	line("DESCRIPTION:" + icsText(eventDetails(b, business, link)))
+	line("SUMMARY:" + icsText(eventTitle(l, b, business)))
+	line("DESCRIPTION:" + icsText(eventDetails(l, b, business, link)))
 	line("URL:" + link)
 	line("BEGIN:VALARM")
 	line("ACTION:DISPLAY")
-	line("DESCRIPTION:" + icsText(eventTitle(b, business)))
+	line("DESCRIPTION:" + icsText(eventTitle(l, b, business)))
 	line("TRIGGER:-PT2H")
 	line("END:VALARM")
 	line("END:VEVENT")
@@ -43,26 +44,26 @@ func calendarFile(b booking.Booking, business public.Business, link string, now 
 	return sb.String()
 }
 
-func googleCalendarURL(b booking.Booking, business public.Business, link string) string {
+func googleCalendarURL(l i18n.Lang, b booking.Booking, business public.Business, link string) string {
 	q := url.Values{
 		"action":  {"TEMPLATE"},
-		"text":    {eventTitle(b, business)},
+		"text":    {eventTitle(l, b, business)},
 		"dates":   {b.Start.UTC().Format(icsTime) + "/" + b.End.UTC().Format(icsTime)},
-		"details": {eventDetails(b, business, link)},
+		"details": {eventDetails(l, b, business, link)},
 	}
 	return "https://calendar.google.com/calendar/render?" + q.Encode()
 }
 
-func eventTitle(b booking.Booking, business public.Business) string {
-	return b.ServiceName + " at " + business.Name
+func eventTitle(l i18n.Lang, b booking.Booking, business public.Business) string {
+	return l.F("%s at %s", b.ServiceName, business.Name)
 }
 
-func eventDetails(b booking.Booking, business public.Business, link string) string {
+func eventDetails(l i18n.Lang, b booking.Booking, business public.Business, link string) string {
 	with := ""
 	if b.ResourceName != "" {
-		with = "With: " + b.ResourceName + "\n"
+		with = l.F("With: %s", b.ResourceName) + "\n"
 	}
-	return with + "Booking code: " + public.Code(b.Code) + "\nPhone: " + business.Phone + "\nView or change: " + link
+	return with + l.F("Booking code: %s", public.Code(b.Code)) + "\n" + l.F("Phone: %s", business.Phone) + "\n" + l.F("View or change: %s", link)
 }
 
 // icsText escapes text for iCalendar (RFC 5545 §3.3.11).

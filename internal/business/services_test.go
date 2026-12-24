@@ -55,7 +55,7 @@ func (e *env) open(svc store.Service, who int64) int {
 func wantInvalid(t *testing.T, err error, field string) {
 	t.Helper()
 	var v Invalid
-	if !errors.As(err, &v) || v[field] == "" {
+	if !errors.As(err, &v) || v[field].Empty() {
 		t.Errorf("got %v, want a problem with %q", err, field)
 	}
 }

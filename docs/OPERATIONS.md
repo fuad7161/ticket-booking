@@ -13,9 +13,11 @@ Pending migrations run at startup on Render (`MIGRATE_ON_START=true`), so a push
 Going back: redeploy the previous version in Render. Don't run `migrate down` on real data: going below migration 7 deletes blocked numbers, email history and push subscriptions. Migration 7 only adds things.
 
 ## 2. Email (Brevo, free plan)
-1. Create the account, authenticate your domain (SPF, DKIM, DMARC), and make an **SMTP key** (not an API key).
-2. Set `MAIL_DRIVER=smtp`, `SMTP_USER`, `SMTP_PASS`, `EMAIL_FROM`, `CONTACT_EMAIL`.
-3. **On Render's free plan also set `SMTP_PORT=2525`.** We believe it blocks 25, 465 and 587; check Render's docs.
+1. Create the account, verify a sender (best: an address on your own domain, with the DNS records Brevo shows), and make an **API key**. It starts with `xkeysib-`; an SMTP key does not work.
+2. Set `MAIL_DRIVER=brevo`, `BREVO_API_KEY`, `EMAIL_FROM` (the verified sender) and `CONTACT_EMAIL`.
+3. If Brevo blocks unknown IP addresses (Security → Authorized IPs), allow your server's or turn that off: Render's address can change.
+
+Emails go over HTTPS, so blocked mail ports don't matter. A refused email is in the log with Brevo's reason.
 
 What changes: **new** owners must confirm their email before their page opens. Accounts that existed before migration 7 count as confirmed. Owners who signed up while email was off also do.
 Check the quota with `app email-usage`. An alert is logged at 80% and whenever an email is skipped.

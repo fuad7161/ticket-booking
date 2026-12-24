@@ -17,10 +17,18 @@
     var iphone = /iPhone|iPad/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
     if (iphone && !navigator.standalone) {
       button.hidden = true;
-      note.textContent = "To get updates on an iPhone, tap Share, then Add to Home Screen, and open this page from there.";
+      note.textContent = say("To get updates on an iPhone, tap Share, then Add to Home Screen, and open this page from there.");
       reveal();
     }
     return;
+  }
+
+  // The service worker shows notifications in the language used last. It can't
+  // read cookies, so the language is left in the cache for it.
+  if (window.caches) {
+    caches.open("settings").then(function (c) {
+      return c.put("/language", new Response(document.documentElement.lang));
+    }).catch(function () { /* English then */ });
   }
 
   function on() {
@@ -60,7 +68,7 @@
     note.textContent = "";
     (stop ? Promise.resolve("granted") : Notification.requestPermission()).then(function (answer) {
       if (answer !== "granted") {
-        note.textContent = "Notifications are blocked for this site. Allow them in your browser's settings first.";
+        note.textContent = say("Notifications are blocked for this site. Allow them in your browser's settings first.");
         return;
       }
       return navigator.serviceWorker.register("/sw.js").then(function () {
@@ -72,10 +80,10 @@
         return sub && send(sub, stop);
       }).then(function () {
         remember(!stop);
-        note.textContent = stop ? "Turned off." : "Done. You'll get updates here.";
+        note.textContent = stop ? say("Turned off.") : say("Done. You'll get updates here.");
       });
     }).catch(function () {
-      note.textContent = "That didn't work. Please try again.";
+      note.textContent = say("That didn't work. Please try again.");
     }).then(function () {
       button.disabled = false;
       show();

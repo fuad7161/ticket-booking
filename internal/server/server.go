@@ -81,6 +81,7 @@ func New(d Deps) http.Handler {
 	mux.HandleFunc("GET /{$}", s.home)
 	mux.HandleFunc("GET /privacy", s.privacyPage)
 	mux.HandleFunc("GET /terms", s.termsPage)
+	mux.HandleFunc("POST /language", s.setLanguage)
 
 	// The owner's side. internal/business reserves these first path parts, so
 	// no business can take one as its link.
@@ -123,6 +124,7 @@ func New(d Deps) http.Handler {
 	mux.HandleFunc("POST /bookings/{booking}/{action}", s.ownerOf(s.bookingAction))
 	mux.HandleFunc("GET /share", s.ownerOf(s.sharePage))
 	mux.HandleFunc("GET /share/poster", s.ownerOf(s.posterPage))
+	mux.HandleFunc("GET /more", s.ownerOf(s.morePage))
 	mux.HandleFunc("GET /business", s.ownerOf(s.businessDetails))
 	mux.HandleFunc("POST /business", s.ownerOf(s.saveBusiness))
 	mux.HandleFunc("GET /services", s.ownerOf(s.servicesPage))
@@ -167,6 +169,7 @@ func New(d Deps) http.Handler {
 
 	return chain(mux,
 		requestID(d.Logger),
+		language,
 		accessLog,
 		recoverPanic,
 		securityHeaders,

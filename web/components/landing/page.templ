@@ -1,337 +1,265 @@
 package landing
 
-import "bookingapp/web/components"
+import (
+	"bookingapp/internal/i18n"
+	"bookingapp/web/components"
+	"bookingapp/web/components/owner"
+)
 
-// Page is the public homepage. Each section is its own component; motion
-// lives in /static/js/landing/ and is driven by data-* hooks in the markup.
-templ Page() {
+// Page is the public homepage. member: the visitor seems to be logged in.
+templ Page(member bool) {
 	@components.Document(components.DocOptions{
-		Title:       Brand + ": online booking for small businesses",
-		Description: "A booking page for your business in under five minutes. Customers book in under a minute, with no account and no app, and you're never double-booked.",
-		BodyClass:   "bg-paper font-sans text-ink-900 antialiased",
-		HeadScripts: []string{"/static/js/motion-gate.js"},
-		Scripts: []string{
-			"/static/js/vendor/gsap.min.js",
-			"/static/js/vendor/ScrollTrigger.min.js",
-			"/static/js/vendor/lenis.min.js",
-		},
-		Modules: []string{"/static/js/landing/main.js"},
+		Title:       sayf(ctx, "%s: online booking for small businesses", Brand),
+		Description: say(ctx, "A booking page for your business in about 5 minutes. Customers book in under a minute, with no account and no app, and you're never double-booked."),
+		Modules:     []string{"/static/js/landing/main.js"},
 	}) {
-		<a href="#main" class="skip-link">Skip to content</a>
-		@siteHeader()
+		@components.SkipLink()
+		@header(member)
 		<main id="main">
 			@hero()
-			@proof()
-			@problem()
-			@showcase()
-			@features()
 			@how()
-			@stories()
-			@finalCTA()
+			@day()
+			@who(owner.AllWords(i18n.From(ctx)))
+			@questions()
+			@last()
 		</main>
-		@siteFooter()
+		@footer()
 	}
 }
 
-templ siteHeader() {
-	<header class="site-header" data-header>
-		<div class="container-x flex h-16 items-center justify-between gap-6 lg:h-[4.5rem]">
-			<a href="#main" class="rounded-lg" aria-label={ Brand + " home" }>
-				@logo()
-			</a>
-			<nav class="hidden items-center gap-1 md:flex" aria-label="Main">
-				for _, it := range navItems {
-					<a href={ templ.SafeURL(it.Href) } class="nav-link" data-nav-link={ it.Section }>{ it.Label }</a>
-				}
-			</nav>
-			<div class="flex items-center gap-2">
-				<a href="#get-started" class="btn-primary btn-sm hidden sm:inline-flex">
-					Get started
-					@icon("arrow-right", "btn-arrow")
-				</a>
-				<button type="button" class="menu-btn md:hidden" aria-expanded="false" aria-controls="mobile-menu" data-menu-btn>
-					<span class="sr-only">Menu</span>
-					@icon("menu", "icon-menu h-5 w-5")
-					@icon("close", "icon-close h-5 w-5")
-				</button>
-			</div>
+// header always shows log in and sign up, also on the smallest phone.
+templ header(member bool) {
+	<header class="sticky top-0 z-40 bg-white">
+		<div class="flex items-center justify-between bg-brand-900 pr-2 pl-4 text-[0.9375rem] text-brand-100 sm:hidden">
+			{ say(ctx, "Online booking for small businesses") }
+			@components.LanguageSwitch("inline-flex min-h-9 items-center px-2 font-bold text-sun-300")
 		</div>
-		<div id="mobile-menu" class="mobile-menu md:hidden" data-menu>
-			<nav aria-label="Mobile">
-				for _, it := range navItems {
-					<a href={ templ.SafeURL(it.Href) } class="mobile-link">
-						{ it.Label }
-						@icon("chevron-right", "h-4 w-4 text-ink-300")
-					</a>
+		<div class="home-wide flex min-h-16 items-center justify-between gap-3">
+			<a href="/" class="inline-flex rounded-lg [&_.logo]:gap-2 max-sm:[&_.logo]:text-lg">
+				@components.Logo()
+			</a>
+			<div class="flex items-center gap-1 sm:gap-2">
+				<div class="hidden sm:block">
+					@components.LanguageSwitch("lang")
+				</div>
+				if member {
+					<a href="/dashboard" class="btn-primary btn-sm">{ say(ctx, "My dashboard") }</a>
+				} else {
+					<a href="/login" class="inline-flex min-h-11 items-center rounded-lg px-2 font-semibold whitespace-nowrap text-ink-900 hover:text-brand-700 sm:px-3">{ say(ctx, "Log in") }</a>
+					<a href="/signup" class="btn-primary btn-sm px-3.5 whitespace-nowrap">{ say(ctx, "Sign up") }</a>
 				}
-			</nav>
-			<div class="p-2 pt-3">
-				<a href="#get-started" class="btn-primary w-full">
-					Create your booking page
-					@icon("arrow-right", "btn-arrow")
-				</a>
 			</div>
 		</div>
 	</header>
 }
 
-// revealWords wraps each word for the masked heading reveal.
-templ revealWords(text string, class string) {
-	for i, w := range words(text) {
-		if i > 0 {
-			{ " " }
-		}
-		<span class="word"><span class={ "word-inner", class }>{ w }</span></span>
-	}
-}
-
 templ hero() {
-	<section class="hero" aria-labelledby="hero-title" data-hero-root data-loop>
-		<div class="hero-bg" aria-hidden="true">
-			<div class="hero-grid" data-hero-bg></div>
-			<div class="aurora aurora-a" data-hero-bg></div>
-			<div class="aurora aurora-b" data-hero-bg></div>
-		</div>
-		<div class="container-x grid items-center gap-12 pt-28 pb-16 sm:pt-32 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.02fr)] lg:gap-8 lg:pt-36 lg:pb-24">
-			<div class="relative z-10 max-w-[36rem] text-center lg:text-left" data-hero-copy>
-				<p class="eyebrow" data-hero="eyebrow">
-					<span class="eyebrow-dot" aria-hidden="true"></span>
-					Online booking for small businesses
-				</p>
-				<h1 id="hero-title" class="hero-title mt-7">
-					<span class="line">
-						@revealWords("Never answer", "")
-					</span>
-					<span class="line">
-						@revealWords("“Is 5pm free?”", "hero-highlight")
-						{ " " }
-						@revealWords("again.", "")
-					</span>
+	<section class="hero" aria-labelledby="hero-title">
+		<div class="home-wide grid items-center gap-10 pt-10 pb-20 lg:grid-cols-[1.15fr_1fr] lg:gap-16 lg:pt-16 lg:pb-28">
+			<div>
+				<h1 id="hero-title" class="home-title text-white">
+					{ say(ctx, "Never answer") }
+					<span class="block text-sun-400">{ say(ctx, "“Is 5pm free?”") }</span>
+					{ say(ctx, "again.") }
 				</h1>
-				<p class="mx-auto mt-7 max-w-[31rem] text-lg leading-relaxed text-ink-500 sm:text-xl lg:mx-0" data-hero="sub">
-					{ Brand } gives your business a booking page in under five minutes. Customers pick a time and book in under a minute, with no app and no account. And you're never double-booked.
-				</p>
-				<div class="mt-9 flex flex-col items-stretch justify-center gap-3 sm:flex-row sm:items-center lg:justify-start" data-hero="cta">
-					<a href="#get-started" class="btn-primary">
-						Create your booking page
-						@icon("arrow-right", "btn-arrow")
-					</a>
-					<a href="#showcase" class="btn-secondary">See how it works</a>
+				<p class="mt-5 max-w-lg text-xl leading-relaxed text-brand-100">{ say(ctx, "Get a booking page for your shop, clinic, ground or class. Customers pick a free time and get their serial. No app, no account.") }</p>
+				<div class="mt-7 flex flex-wrap items-center gap-x-6 gap-y-3">
+					<a href="/signup" class="btn-sun px-7 text-lg">{ say(ctx, "Create your booking page") }</a>
+					<p class="font-semibold text-white">{ say(ctx, "Free, and ready in about 5 minutes.") }</p>
 				</div>
-				<ul class="mt-8 flex flex-wrap items-center justify-center gap-x-5 gap-y-2 text-sm text-ink-500 lg:justify-start" data-hero="trust">
-					<li class="inline-flex items-center gap-1.5">
-						@icon("check", "h-4 w-4 text-brand-500")
-						No app for customers
-					</li>
-					<li class="inline-flex items-center gap-1.5">
-						@icon("check", "h-4 w-4 text-brand-500")
-						Works on any phone
-					</li>
-					<li class="inline-flex items-center gap-1.5">
-						@icon("check", "h-4 w-4 text-brand-500")
-						Call &amp; WhatsApp built in
-					</li>
-				</ul>
 			</div>
-			@heroVisual()
+			@machine()
 		</div>
 	</section>
 }
 
-// heroVisual: the provider's "Today" list behind, the customer's phone in
-// front, small cards floating around. The demo in hero.js books 10:00 on
-// the phone and the same booking lands in the provider's list.
-templ heroVisual() {
-	<div class="hv" aria-hidden="true" data-hero-visual>
-		<div class="hv-layer" data-depth="0.35" data-scroll-speed="0.6">
-			<div class="hv-dash" data-hero="dash">
-				@todayBoard(true)
+// demoTime is one button of the slip machine, with the code it prints.
+type demoTime struct{ Text, Code string }
+
+var demoTimes = []demoTime{{"10:00 AM", "K7QX 3MWD"}, {"11:30 AM", "P4RT 8HNA"}, {"2:00 PM", "W9CE 6KJB"}, {"3:30 PM", "D3GM 7XTR"}, {"5:00 PM", "H8VA 2QPN"}, {"7:30 PM", "M6BY 4FWK"}}
+
+// machine is a small try-out of a booking: tap a time, a slip prints.
+templ machine() {
+	<div class="mx-auto w-full max-w-sm" role="group" aria-label={ say(ctx, "Try it: tap a time") }>
+		<div class="relative z-10 rounded-3xl bg-white p-5">
+			<div class="flex items-baseline justify-between gap-3">
+				<p class="text-lg font-bold text-ink-950">{ say(ctx, "Karim's Barber") }</p>
+				<p class="text-[0.9375rem] text-ink-600">{ say(ctx, "Haircut") }</p>
 			</div>
+			<p class="mt-2 text-[0.9375rem] font-semibold text-brand-700">{ say(ctx, "Try it: tap a time") }</p>
+			<div class="mt-2 grid grid-cols-3 gap-2">
+				for i, d := range demoTimes {
+					<button type="button" class="pick" data-pick={ d.Code } aria-pressed={ templ.Bool(i == 4) }>{ say(ctx, d.Text) }</button>
+				}
+			</div>
+			<div class="mt-4 h-2.5 rounded-full bg-ink-950" aria-hidden="true"></div>
 		</div>
-		<div class="hv-layer" data-depth="0.8" data-scroll-speed="0.25">
-			<div class="hv-phone" data-hero="phone">
-				<div class="phone phone-lg">
-					<div class="phone-island"></div>
-					<div class="phone-screen">
-						@phoneBooking()
-						<div class="phone-confirm" data-demo="confirm">
-							@phoneConfirmed()
-						</div>
+		<div class="overflow-hidden px-7">
+			<div class="printing -mt-2 overflow-hidden rounded-b-2xl bg-sun-400 px-5 pt-7 pb-5 text-ink-950" data-slip aria-live="polite">
+				<div class="flex items-end justify-between gap-3">
+					<div>
+						<p class="font-semibold">{ say(ctx, "Your serial") }</p>
+						<p class="text-[1.75rem] leading-tight font-bold tabular-nums" data-slip-time>{ say(ctx, demoTimes[4].Text) }</p>
 					</div>
+					@components.Icon("check", "size-10 flex-none rounded-full bg-ink-950 p-2 text-sun-400")
 				</div>
-			</div>
-		</div>
-		<div class="hv-layer" data-depth="1.4" data-scroll-speed="-0.2">
-			<div class="hv-card hv-notify" data-hero="notify">
-				<div class="surface float-a flex items-center gap-3 p-3.5">
-					<span class="icon-tile icon-tile-dark relative">
-						@icon("bell", "h-4 w-4")
-						<span class="absolute -top-0.5 -right-0.5 h-2.5 w-2.5 rounded-full bg-sun-400 ring-2 ring-white"></span>
-					</span>
-					<span class="min-w-0 flex-1">
-						<span class="flex items-center justify-between text-[0.8125rem] font-semibold text-ink-950">New booking <span class="text-[0.6875rem] font-medium text-ink-400">now</span></span>
-						<span class="block truncate text-xs text-ink-500">Rahim A. · Haircut · Today 10:00</span>
-					</span>
+				<div class="mt-3 border-t-2 border-dashed border-ink-950/40 pt-3">
+					<p class="text-xl font-bold tracking-[0.1em]" data-slip-code>{ demoTimes[4].Code }</p>
 				</div>
-			</div>
-			<div class="hv-card hv-spots" data-hero="card">
-				<div class="surface float-b p-4">
-					<div class="flex items-center gap-2.5">
-						<span class="icon-tile">
-							@icon("sun", "h-4 w-4")
-						</span>
-						<span>
-							<span class="block text-[0.8125rem] font-semibold text-ink-950">Morning Yoga</span>
-							<span class="block text-[0.6875rem] text-ink-500">Sunrise Yoga Studio</span>
-						</span>
-					</div>
-					<div class="mt-3.5 flex items-baseline justify-between text-xs">
-						<span class="font-semibold text-ink-900">8 spots left</span>
-						<span class="text-ink-400">of 20</span>
-					</div>
-					<div class="progress mt-2"><span></span></div>
-				</div>
-			</div>
-			<div class="hv-card hv-remind" data-hero="card">
-				<div class="surface float-c flex items-center gap-3 p-3.5">
-					<span class="icon-tile icon-tile-wa">
-						@icon("chat", "h-4 w-4")
-					</span>
-					<span>
-						<span class="block text-[0.8125rem] font-semibold text-ink-950">Remind Rahim</span>
-						<span class="block text-[0.6875rem] leading-snug text-ink-500">Opens WhatsApp, message ready</span>
-					</span>
-				</div>
-			</div>
-			<div class="hv-card hv-chip" data-hero="card">
-				<span class="surface float-b inline-flex items-center gap-2 rounded-full! py-2 pr-4 pl-2.5 text-[0.8125rem] font-semibold text-ink-900">
-					<span class="grid h-6 w-6 place-items-center rounded-full bg-brand-500 text-white">
-						@icon("shield", "h-3.5 w-3.5")
-					</span>
-					Never double-booked
-				</span>
 			</div>
 		</div>
 	</div>
 }
 
-// phoneBooking is the customer's view of a provider page: choose a day and
-// a time. Times already booked simply aren't shown.
-templ phoneBooking() {
-	<div class="flex h-full flex-col px-3.5 pt-9 pb-3.5">
-		<div class="flex items-center gap-2.5">
-			<span class="grid h-9 w-9 place-items-center rounded-full bg-ink-950 text-[0.6875rem] font-semibold text-white">KB</span>
-			<span class="min-w-0">
-				<span class="block truncate text-[0.8125rem] font-semibold text-ink-950">Karim's Barber</span>
-				<span class="block text-[0.6875rem] text-ink-500">Haircut · 30 min · ৳300</span>
-			</span>
-		</div>
-		<p class="mt-5 text-[0.6875rem] font-semibold text-ink-500">Choose a day</p>
-		<div class="mt-2 grid grid-cols-4 gap-1.5">
-			<span class="chip-day is-on">Today</span>
-			<span class="chip-day">Tmrw</span>
-			<span class="chip-day">Sat</span>
-			<span class="chip-day">Mon</span>
-		</div>
-		<p class="mt-4 text-[0.6875rem] font-semibold text-ink-500">Choose a time</p>
-		<div class="mt-2 grid grid-cols-3 gap-1.5">
-			<span class="chip-time">9:00</span>
-			<span class="chip-time">9:30</span>
-			<span class="chip-time" data-demo="pick">
-				10:00
-				<span class="tap-ring" data-demo="ring"></span>
-			</span>
-			<span class="chip-time">11:00</span>
-			<span class="chip-time">11:30</span>
-			<span class="chip-time">12:00</span>
-			<span class="chip-time">14:00</span>
-			<span class="chip-time">14:30</span>
-			<span class="chip-time">15:00</span>
-		</div>
-		<div class="mt-auto">
-			<div class="mb-2.5 flex items-center justify-center gap-1.5 text-[0.6875rem] text-ink-500">
-				@icon("phone", "h-3 w-3")
-				Call or WhatsApp Karim
-			</div>
-			<span class="phone-cta" data-demo="cta">Book this time</span>
-		</div>
-	</div>
+templ how() {
+	<section class="home-wide py-14 lg:py-20" aria-labelledby="how-title">
+		<h2 id="how-title" class="home-heading">{ say(ctx, "Three small steps") }</h2>
+		<ol class="mt-7 grid gap-3 lg:grid-cols-3">
+			@howStep("1", say(ctx, "Say what you offer"), say(ctx, "Pick your type of business. Add the name, the price and how long it takes."))
+			@howStep("2", say(ctx, "Set when you're open"), say(ctx, "The usual hours are filled in already. Change what's different."))
+			@howStep("3", say(ctx, "Share your link"), say(ctx, "Send it on WhatsApp, or print the poster and hang it on your door."))
+		</ol>
+	</section>
 }
 
-templ phoneConfirmed() {
-	<div class="flex h-full flex-col items-center px-4 pt-14 pb-4 text-center">
-		<span class="grid h-12 w-12 place-items-center rounded-full bg-brand-500 text-white shadow-[0_10px_24px_-10px_rgb(23_144_109/0.9)]">
-			@icon("check", "h-6 w-6")
-		</span>
-		<p class="mt-4 text-base font-semibold tracking-tight text-ink-950">You're booked</p>
-		<p class="mt-1 text-xs text-ink-500">Haircut · Today 10:00</p>
-		<div class="mt-5 w-full rounded-2xl bg-white p-3.5 shadow-[inset_0_0_0_1px_rgb(10_16_20/0.07)]">
-			<p class="text-[0.625rem] font-semibold tracking-wider text-ink-400 uppercase">Booking code</p>
-			<p class="mt-1 font-mono text-lg font-semibold tracking-[0.14em] text-ink-950">K7QX 3MWD</p>
+templ howStep(number, title, text string) {
+	<li class="slip">
+		<div class="slip-stub">
+			<span class="text-4xl font-bold text-brand-600">{ i18n.From(ctx).Digits(number) }</span>
 		</div>
-		<div class="mt-3 grid w-full gap-1.5 text-[0.75rem] font-semibold">
-			<span class="flex h-9 items-center justify-center gap-1.5 rounded-xl bg-ink-950 text-white">
-				@icon("calendar", "h-3.5 w-3.5")
-				Add to calendar
-			</span>
-			<span class="flex h-9 items-center justify-center gap-1.5 rounded-xl bg-white text-ink-900 shadow-[inset_0_0_0_1px_rgb(10_16_20/0.08)]">
-				@icon("chat", "h-3.5 w-3.5")
-				Send to myself on WhatsApp
-			</span>
+		<div class="slip-body py-5">
+			<h3 class="slip-name">{ title }</h3>
+			<p class="mt-1 text-ink-600">{ text }</p>
 		</div>
-		<p class="mt-auto text-[0.625rem] text-ink-400">Tip: take a screenshot of this page</p>
-	</div>
-}
-
-// todayBoard is the provider's "Today" screen. With demo, the 10:00 row
-// is the one the hero animation "books".
-templ todayBoard(demo bool) {
-	<div class="surface overflow-hidden">
-		<div class="flex items-center justify-between border-b border-ink-100 px-5 py-4">
-			<div>
-				<p class="text-sm font-semibold text-ink-950">Today</p>
-				<p class="text-xs text-ink-500">Karim's Barber · 6 bookings</p>
-			</div>
-			<span class="relative grid h-8 w-8 place-items-center rounded-full bg-ink-50 text-ink-700">
-				@icon("bell", "h-4 w-4")
-				<span class="absolute top-1 right-1 h-2 w-2 rounded-full bg-sun-400 ring-2 ring-white"></span>
-			</span>
-		</div>
-		<ul class="divide-y divide-ink-100 text-[0.8125rem]">
-			@boardRow("9:00", "Nadia K.", "Haircut", "Attended", "status-done", "")
-			@boardRow("9:30", "Imran H.", "Beard trim", "Attended", "status-done", "")
-			if demo {
-				@boardRow("10:00", "Rahim A.", "Haircut", "New", "status-new", "new-row")
-			} else {
-				@boardRow("10:00", "Rahim A.", "Haircut", "Booked", "status-booked", "")
-			}
-			@boardRow("11:00", "Sadia R.", "Haircut", "Booked", "status-booked", "")
-			@boardRow("11:30", "Tanvir M.", "Beard trim", "Booked", "status-booked", "")
-			@boardRow("14:00", "Walk-in", "Haircut", "Booked", "status-booked", "")
-		</ul>
-	</div>
-}
-
-templ boardRow(time, name, service, status, statusClass, demo string) {
-	<li
-		class={ "flex items-center gap-3 px-5 py-3", templ.KV("bg-sun-100/40", demo != "") }
-		if demo != "" {
-			data-demo={ demo }
-		}
-	>
-		<span class="w-10 font-semibold tabular-nums text-ink-950">{ time }</span>
-		<span class="min-w-0 flex-1">
-			<span class="block truncate font-medium text-ink-900">{ name }</span>
-			<span class="block text-xs text-ink-500">{ service }</span>
-		</span>
-		<span class={ "status-pill", statusClass }>{ status }</span>
-		<span class="flex gap-1 text-ink-400">
-			<span class="grid h-7 w-7 place-items-center rounded-full bg-ink-50">
-				@icon("phone", "h-3.5 w-3.5")
-			</span>
-			<span class="grid h-7 w-7 place-items-center rounded-full bg-ink-50">
-				@icon("chat", "h-3.5 w-3.5")
-			</span>
-		</span>
 	</li>
+}
+
+// day shows the owner's side with an example day.
+templ day() {
+	<section class="bg-white py-14 lg:py-20" aria-labelledby="day-title">
+		<div class="home-wide grid items-center gap-10 lg:grid-cols-2 lg:gap-16">
+			<div>
+				<h2 id="day-title" class="home-heading">{ say(ctx, "Your whole day on one screen") }</h2>
+				<ul class="mt-6 grid gap-5">
+					@point("shield", say(ctx, "Never double-booked"), say(ctx, "A time can be taken once. Two people can't get the same one."))
+					@point("chat", say(ctx, "WhatsApp is one tap away"), say(ctx, "Call or write to a customer. The reminder is already written."))
+					@point("plus", say(ctx, "Phone bookings too"), say(ctx, "Someone called or walked in? Add them, and that time is taken online."))
+					@point("moon", say(ctx, "Sick day?"), say(ctx, "Cancel the day in one go and get a list of customers to tell."))
+				</ul>
+			</div>
+			<div class="rounded-3xl bg-paper p-4 sm:p-6" aria-hidden="true">
+				<div class="flex items-baseline justify-between">
+					<p class="text-2xl font-bold text-ink-950">{ say(ctx, "Today") }</p>
+					<p class="text-ink-600">{ sayf(ctx, "%d bookings", 4) }</p>
+				</div>
+				<div class="mt-4 grid gap-2.5">
+					@daySlip("10:00 AM", say(ctx, "Rahim Uddin"), say(ctx, "Haircut"), say(ctx, "Attended"))
+					@daySlip("11:30 AM", say(ctx, "Nadia Karim"), say(ctx, "Facial"), "")
+					@daySlip("2:00 PM", say(ctx, "Tanvir Hasan"), say(ctx, "Beard trim"), "")
+					@daySlip("5:00 PM", say(ctx, "Sadia Rahman"), say(ctx, "Haircut"), "")
+				</div>
+			</div>
+		</div>
+	</section>
+}
+
+templ point(icon, title, text string) {
+	<li class="flex gap-4">
+		<span class="row-icon">
+			@components.Icon(icon, "size-5")
+		</span>
+		<div>
+			<h3 class="text-lg leading-snug font-bold text-ink-950">{ title }</h3>
+			<p class="mt-0.5 text-ink-600">{ text }</p>
+		</div>
+	</li>
+}
+
+templ daySlip(time, name, service, status string) {
+	<div class="slip">
+		<div class="slip-stub">
+			@components.StubTime(say(ctx, time))
+		</div>
+		<div class="slip-body flex items-center justify-between gap-3">
+			<div class="min-w-0">
+				<p class="slip-name">{ name }</p>
+				<p class="text-ink-600">{ service }</p>
+			</div>
+			if status != "" {
+				<span class="status-pill status-done">{ status }</span>
+			} else {
+				<span class="btn-icon">
+					@components.Icon("chat", "size-5")
+				</span>
+			}
+		</div>
+	</div>
+}
+
+templ who(types []owner.Words) {
+	<section class="home-wide py-14 lg:py-20" aria-labelledby="who-title">
+		<h2 id="who-title" class="home-heading">{ say(ctx, "Made for people who give out serials") }</h2>
+		<ul class="types mt-7 lg:grid-cols-6">
+			for _, w := range types {
+				<li>
+					@owner.TypeCard("/signup", w)
+				</li>
+			}
+		</ul>
+	</section>
+}
+
+templ questions() {
+	<section class="bg-white py-14 lg:py-20" aria-labelledby="faq-title">
+		<div class="home-wide grid gap-6 lg:grid-cols-[1fr_1.6fr] lg:gap-16">
+			<h2 id="faq-title" class="home-heading">{ say(ctx, "Good to know") }</h2>
+			<div class="divide-y divide-ink-200 border-y border-ink-200">
+				@question(say(ctx, "Do my customers need an app or an account?"), say(ctx, "No. They open your link, pick a time, and type their name and phone number."))
+				@question(say(ctx, "Do you send SMS to my customers?"), say(ctx, "No. Customers keep their slip on their phone. You remind them from your own WhatsApp, with the message already written."))
+				@question(say(ctx, "How do customers pay?"), say(ctx, "They pay you directly at the visit. We don't handle money."))
+				@question(say(ctx, "Can several people work at the same time?"), say(ctx, "Yes. Add each barber, doctor or ground. Customers choose one, or take whoever is free."))
+			</div>
+		</div>
+	</section>
+}
+
+templ question(ask, answer string) {
+	<details class="group">
+		<summary class="flex min-h-15 list-none items-center justify-between gap-4 py-3 text-lg leading-snug font-bold text-ink-950">
+			{ ask }
+			@components.Icon("plus", "size-5 flex-none text-brand-600 transition-transform group-open:rotate-45")
+		</summary>
+		<p class="max-w-prose pb-5 text-ink-700">{ answer }</p>
+	</details>
+}
+
+templ last() {
+	<section class="bg-sun-400 py-14 lg:py-20">
+		<div class="home-wide flex flex-col items-start justify-between gap-6 lg:flex-row lg:items-center">
+			<h2 class="home-heading max-w-xl">{ say(ctx, "Open your page today. The next “Is 5pm free?” can book itself.") }</h2>
+			<a href="/signup" class="btn-primary flex-none bg-ink-950 px-7 text-lg hover:bg-brand-900">{ say(ctx, "Create your booking page") }</a>
+		</div>
+	</section>
+}
+
+templ footer() {
+	<footer class="bg-brand-900 py-9 text-brand-100">
+		<div class="home-wide flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
+			<p class="flex items-center gap-2.5 text-lg font-bold text-white">
+				@components.Mark("size-8 flex-none")
+				{ Brand }
+			</p>
+			<nav class="flex flex-wrap items-center gap-x-5" aria-label={ say(ctx, "Footer") }>
+				@footLink("/login", say(ctx, "Log in"))
+				@footLink("/signup", say(ctx, "Sign up"))
+				@footLink("/privacy", say(ctx, "Privacy"))
+				@footLink("/terms", say(ctx, "Terms"))
+				@components.LanguageSwitch("inline-flex min-h-11 items-center font-semibold text-sun-300 hover:text-white")
+			</nav>
+		</div>
+	</footer>
+}
+
+templ footLink(url, text string) {
+	<a href={ templ.SafeURL(url) } class="inline-flex min-h-11 items-center hover:text-white">{ text }</a>
 }

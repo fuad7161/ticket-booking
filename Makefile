@@ -6,11 +6,8 @@ export
 
 TAILWIND_VERSION := v4.3.5
 HTMX_VERSION     := 2.0.11
-GSAP_VERSION     := 3.15.1
-LENIS_VERSION    := 1.3.32
-INTER_VERSION    := 5.3.2
-VENDOR_JS        := web/static/js/vendor/gsap.min.js web/static/js/vendor/ScrollTrigger.min.js web/static/js/vendor/lenis.min.js
-FONTS            := web/static/fonts/inter-latin-wght-normal.woff2
+ANEK_VERSION     := 5.3.1
+FONTS            := web/static/fonts/anek-latin-latin-wght-normal.woff2 web/static/fonts/anek-bangla-bengali-wght-normal.woff2
 TAILWIND         := bin/tailwindcss
 # templ, sqlc, goose and staticcheck are pinned in tools/go.mod and built into bin/.
 TEMPL            := bin/templ
@@ -27,7 +24,7 @@ help: ## Show this help
 # ---------- setup ----------
 
 .PHONY: setup
-setup: .env tools web/static/js/htmx.min.js $(VENDOR_JS) $(FONTS) db-up generate migrate ## First-time setup: env file, tools, database, generated code
+setup: .env tools web/static/js/htmx.min.js $(FONTS) db-up generate migrate ## First-time setup: env file, tools, database, generated code
 	@echo "Setup done. Run: make dev"
 
 .env:
@@ -53,19 +50,15 @@ $(TAILWIND):
 web/static/js/htmx.min.js:
 	curl -sSL -o $@ https://unpkg.com/htmx.org@$(HTMX_VERSION)/dist/htmx.min.js
 
-# Homepage motion libraries and font (committed; served by our own origin
+# One font family for English and Bangla (committed; served by our own origin
 # because the CSP only allows 'self').
-web/static/js/vendor/gsap.min.js web/static/js/vendor/ScrollTrigger.min.js:
+web/static/fonts/anek-latin-%.woff2:
 	@mkdir -p $(@D)
-	curl -sSLf -o $@ https://unpkg.com/gsap@$(GSAP_VERSION)/dist/$(@F)
+	curl -sSLf -o $@ https://cdn.jsdelivr.net/npm/@fontsource-variable/anek-latin@$(ANEK_VERSION)/files/$(@F)
 
-web/static/js/vendor/lenis.min.js:
+web/static/fonts/anek-bangla-%.woff2:
 	@mkdir -p $(@D)
-	curl -sSLf https://unpkg.com/lenis@$(LENIS_VERSION)/dist/lenis.min.js | sed 's#//\# sourceMappingURL=.*##' > $@
-
-web/static/fonts/inter-latin-wght-normal.woff2:
-	@mkdir -p $(@D)
-	curl -sSLf -o $@ https://cdn.jsdelivr.net/npm/@fontsource-variable/inter@$(INTER_VERSION)/files/$(@F)
+	curl -sSLf -o $@ https://cdn.jsdelivr.net/npm/@fontsource-variable/anek-bangla@$(ANEK_VERSION)/files/$(@F)
 
 # ---------- run ----------
 

@@ -1,0 +1,16 @@
+package components
+
+import "strings"
+
+// StubTime writes "10:00 AM" (or "সকাল ১০:০০") for the narrow stub of a slip:
+// the hour big, the part of the day small, in the order they are read.
+templ StubTime(text string) {
+	for _, p := range strings.Fields(text) {
+		if strings.Contains(p, ":") {
+			<span class="slip-time">{ p }</span>
+		} else {
+			<span class="slip-part">{ p }</span>
+		}
+		{ " " }
+	}
+}

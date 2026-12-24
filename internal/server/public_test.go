@@ -164,11 +164,11 @@ func TestCustomerJourney(t *testing.T) {
 	s.want(s.get(slug), 200, "Haircut", "30 min", "BDT 300", s.serviceURL(svc), "tel:+8801700000000", "https://wa.me/8801700000000")
 	s.want(s.get(s.serviceURL(svc)), 200, "Wednesday, 4 March 2026", "10:00 AM", "12:00 PM", "Dhaka time")
 	page := s.want(s.get(fmt.Sprintf("%s/book?time=%d", s.serviceURL(svc), ten.ID)), 200,
-		"Wed, 4 Mar 2026 at 10:00 AM", "Book this time", `name="key"`)
+		"Wednesday, 4 March", ">10:00</span>", "Book this time", `name="key"`)
 	s.wantNot(page, "How many people", "spots left")
 
 	path := s.book(svc, details(ten))
-	page = s.want(s.get(path+"?new=1"), 200, "You're booked!", "Rahim Uddin", "Confirmed",
+	page = s.want(s.get(path+"?new=1"), 200, "You&#39;re booked!", "Rahim Uddin", "Confirmed",
 		"calendar.ics", "calendar.google.com", "https://wa.me/?text=", "https://book.example"+path, "Move to another time", "Cancel booking")
 	s.wantNot(page, "ticket-qr")
 
@@ -513,15 +513,15 @@ func TestChoosingWho(t *testing.T) {
 	form := details(ten[1])
 	form.Set("with", who(rahim))
 	first := s.book(svc, form)
-	s.want(s.get(first), 200, "Rahim</p>")
+	s.want(s.get(first), 200, "Rahim</dd>")
 	// Rahim is taken now; his alternatives never include Karim's times.
 	form = details(ten[1])
 	form.Set("with", who(rahim))
 	s.want(s.send("POST", s.serviceURL(svc)+"/book", form, true), 422, "just taken", "Rahim has no other free times right now")
 	// Any available still works from an old link to Rahim's time.
-	s.want(s.get(fmt.Sprintf("%s/book?time=%d", s.serviceURL(svc), ten[1].ID)), 200, "Wed, 4 Mar 2026 at 10:00 AM")
+	s.want(s.get(fmt.Sprintf("%s/book?time=%d", s.serviceURL(svc), ten[1].ID)), 200, "Wednesday, 4 March", ">10:00</span>")
 	second := s.book(svc, details(ten[1]))
-	s.want(s.get(second), 200, karim.Name+"</p>")
+	s.want(s.get(second), 200, karim.Name+"</dd>")
 	s.want(s.send("POST", s.serviceURL(svc)+"/book", details(ten[0]), true), 422, "just taken", "12:00 PM")
 
 	// Moving starts with the booked person; "any" opens the others.
@@ -529,7 +529,7 @@ func TestChoosingWho(t *testing.T) {
 	s.want(s.get(first+"/move?with=any"), 200, "12:00 PM", fmt.Sprintf(`value="%d"`, noon.ID))
 	w := s.send("POST", first+"/move", url.Values{"time": {fmt.Sprint(noon.ID)}, "with": {"any"}}, false)
 	s.want(w, http.StatusSeeOther)
-	s.want(s.get(first), 200, "12:00 PM", karim.Name+"</p>")
+	s.want(s.get(first), 200, "12:00 PM", karim.Name+"</dd>")
 }
 
 // A business with one person never sees the choice.
@@ -538,5 +538,5 @@ func TestOnePersonHasNoChoice(t *testing.T) {
 	svc := s.p.Service(t, haircut())
 	slot := s.p.Slot(t, svc, s.at(0, 0))
 	s.wantNot(s.get(s.serviceURL(svc)).Body.String(), "Any preference", "with=")
-	s.wantNot(s.get(s.book(svc, details(slot))).Body.String(), s.p.Resource.Name+"</p>")
+	s.wantNot(s.get(s.book(svc, details(slot))).Body.String(), s.p.Resource.Name+"</dd>")
 }

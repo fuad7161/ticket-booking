@@ -11,6 +11,7 @@ import (
 
 	"bookingapp/internal/booking"
 	businesses "bookingapp/internal/business"
+	"bookingapp/internal/i18n"
 	"bookingapp/internal/platform/money"
 	"bookingapp/internal/platform/phone"
 	"bookingapp/internal/store"
@@ -22,7 +23,14 @@ import (
 // sharing. The rules are in internal/business and internal/booking.
 
 func (o owned) nav(current string) owner.Nav {
-	return owner.Nav{Business: o.Name, Words: owner.WordsFor(o.BusinessType), Current: current}
+	return owner.Nav{Business: o.Name, Path: o.view.URL, Words: owner.WordsFor(o.lang, o.BusinessType), Current: current}
+}
+
+// navOn is the menu on one day's page: "Add booking" starts on that day.
+func (o owned) navOn(d owner.Day) owner.Nav {
+	n := o.nav("today")
+	n.Date = d.Date
+	return n
 }
 
 // ownerError answers what isn't a form problem.
@@ -73,7 +81,7 @@ func (s *Server) showHome(w http.ResponseWriter, r *http.Request, o owned, statu
 		return
 	}
 	if !day.IsToday {
-		s.render(w, r, status, owner.HomePage(owner.Home{Nav: o.nav("today"), Day: day}))
+		s.render(w, r, status, owner.HomePage(owner.Home{Nav: o.navOn(day), Day: day}))
 		return
 	}
 	services, err := s.Queries.ListActiveServices(ctx, o.ID)
@@ -96,7 +104,7 @@ func (s *Server) showHome(w http.ResponseWriter, r *http.Request, o owned, statu
 		s.fail(w, r, err)
 		return
 	}
-	h := owner.Home{Nav: o.nav("today"), Path: o.view.URL, Conflicts: s.bookingLines(o, bookings), Day: day, Code: code, CodeError: codeError}
+	h := owner.Home{Nav: o.navOn(day), Path: o.view.URL, Conflicts: s.bookingLines(o, bookings), Day: day, Code: code, CodeError: codeError}
 	if s.Auth.MailOn() && o.login.ConfirmedAt == nil {
 		h.Confirm, h.Sent = o.login.Email, r.URL.Query().Has("sent")
 	}
@@ -107,10 +115,10 @@ func (s *Server) showHome(w http.ResponseWriter, r *http.Request, o owned, statu
 			hours = fmt.Sprintf("/services/%d/hours?first=1", services[0].ID)
 		}
 		h.Steps = []owner.Step{
-			{Text: "Tell us about your business", URL: "/business", Done: true},
-			{Text: "Add your first " + h.Nav.Words.One, URL: "/services/new", Done: len(services) > 0},
-			{Text: "Set when you're open", URL: hours},
-			{Text: "Share your link", URL: "/share"},
+			{Text: o.lang.T("Tell us about your business"), URL: "/business", Done: true},
+			{Text: o.lang.F("Add your first %s", h.Nav.Words.One), URL: "/services/new", Done: len(services) > 0},
+			{Text: o.lang.T("Set when you're open"), URL: hours},
+			{Text: o.lang.T("Share your link"), URL: "/share"},
 		}
 	}
 	s.render(w, r, status, owner.HomePage(h))
@@ -125,11 +133,11 @@ func (s *Server) publicLink(o owned) (link, text string) {
 func (s *Server) bookingLines(o owned, list []booking.Booking) []owner.BookingLine {
 	out := make([]owner.BookingLine, 0, len(list))
 	for _, b := range list { // confirmed ones, so the phone number is there
-		when := public.DateTime(b.Start.In(o.loc))
+		when := o.lang.DateTime(b.Start.In(o.loc))
 		out = append(out, owner.BookingLine{
 			When: when, Service: b.ServiceName, With: b.ResourceName, Name: b.CustomerName,
 			Phone: phone.Display(b.CustomerPhone), Tel: "tel:" + b.CustomerPhone,
-			WhatsApp: public.WhatsApp(b.CustomerPhone, fmt.Sprintf("Hi %s, this is %s about your booking: %s, %s.", b.CustomerName, o.Name, b.ServiceName, when)),
+			WhatsApp: public.WhatsApp(b.CustomerPhone, o.lang.F("Hi %s, this is %s about your booking: %s, %s.", b.CustomerName, o.Name, b.ServiceName, when)),
 		})
 	}
 	return out
@@ -138,8 +146,8 @@ func (s *Server) bookingLines(o owned, list []booking.Booking) []owner.BookingLi
 func (s *Server) sharePage(w http.ResponseWriter, r *http.Request, o owned) {
 	link, text := s.publicLink(o)
 	s.render(w, r, http.StatusOK, owner.SharePage(owner.Share{
-		Nav: o.nav("home"), New: r.URL.Query().Has("new"), Name: o.Name, Link: link, LinkText: text, Path: o.view.URL,
-		WhatsApp: public.WhatsApp("", "Book "+o.Name+" online: "+link),
+		Nav: o.nav("share"), New: r.URL.Query().Has("new"), Name: o.Name, Link: link, LinkText: text, Path: o.view.URL,
+		WhatsApp: public.WhatsApp("", o.lang.F("Book %s online: %s", o.Name, link)),
 	}))
 }
 
@@ -155,7 +163,7 @@ func (s *Server) posterPage(w http.ResponseWriter, r *http.Request, o owned) {
 
 func (s *Server) businessDetails(w http.ResponseWriter, r *http.Request, o owned) {
 	s.render(w, r, http.StatusOK, owner.BusinessPage(owner.BusinessForm{
-		Nav: o.nav("home"), Name: o.Name, Phone: o.view.Phone, Types: typeOptions(o.BusinessType), Upcoming: strconv.Itoa(int(o.MaxUpcoming)), Saved: r.URL.Query().Has("saved"),
+		Nav: o.nav("business"), Name: o.Name, Phone: o.view.Phone, Types: typeOptions(o.lang, o.BusinessType), Upcoming: strconv.Itoa(int(o.MaxUpcoming)), Saved: r.URL.Query().Has("saved"),
 	}))
 }
 
@@ -178,7 +186,7 @@ func (s *Server) saveBusiness(w http.ResponseWriter, r *http.Request, o owned) {
 	var invalid businesses.Invalid
 	switch {
 	case errors.As(err, &invalid):
-		s.render(w, r, http.StatusUnprocessableEntity, owner.BusinessPage(owner.BusinessForm{Nav: o.nav("home"), Name: name, Phone: tel, Types: typeOptions(kind), Upcoming: r.PostForm.Get("upcoming"), Errors: invalid}))
+		s.render(w, r, http.StatusUnprocessableEntity, owner.BusinessPage(owner.BusinessForm{Nav: o.nav("business"), Name: name, Phone: tel, Types: typeOptions(o.lang, kind), Upcoming: r.PostForm.Get("upcoming"), Errors: invalid.In(o.lang)}))
 	case err != nil:
 		s.ownerError(w, r, err)
 	default:
@@ -186,10 +194,10 @@ func (s *Server) saveBusiness(w http.ResponseWriter, r *http.Request, o owned) {
 	}
 }
 
-func typeOptions(current string) []owner.Option {
+func typeOptions(l i18n.Lang, current string) []owner.Option {
 	out := make([]owner.Option, 0, len(businesses.Types))
 	for _, t := range businesses.Types {
-		out = append(out, owner.Option{Value: t.ID, Text: owner.WordsFor(t.ID).Title, On: t.ID == current})
+		out = append(out, owner.Option{Value: t.ID, Text: owner.WordsFor(l, t.ID).Title, On: t.ID == current})
 	}
 	return out
 }
@@ -211,10 +219,10 @@ func (s *Server) servicesPage(w http.ResponseWriter, r *http.Request, o owned) {
 	for _, svc := range services {
 		row := owner.ServiceRow{
 			Name: svc.Name, URL: fmt.Sprintf("/services/%d", svc.ID), Hidden: svc.ArchivedAt != nil,
-			Details: public.Duration(int(svc.DurationMinutes)) + " · " + public.Money(svc.PriceMinor, o.Currency),
+			Details: public.Duration(o.lang, int(svc.DurationMinutes)) + " · " + public.Money(o.lang, svc.PriceMinor, o.Currency),
 		}
 		if !row.Hidden && !slices.Contains(withTimes, svc.ID) {
-			row.Warning = "No times to book yet"
+			row.Warning = o.lang.T("No times to book yet")
 		}
 		rows = append(rows, row)
 	}
@@ -231,11 +239,11 @@ func (s *Server) serviceForm(r *http.Request, o owned, id int64, in businesses.S
 		Nav: o.nav("services"), New: id == 0, Action: "/services/new", Back: "/services", Group: in.Group,
 		Name: in.Name, Description: in.Description, Price: in.Price, Currency: o.Currency,
 		Words:   o.nav("").Words.For(in.Group),
-		Minutes: options(in.Minutes, public.Duration, 10, 15, 20, 30, 45, 60, 90, 120, 180, 240),
+		Minutes: options(in.Minutes, func(n int) string { return public.Duration(o.lang, n) }, 10, 15, 20, 30, 45, 60, 90, 120, 180, 240),
 		Spots:   typed(in.Spots), Max: typed(in.MaxPerBooking), Buffer: typed(in.BufferMinutes),
-		Notice:  options(in.NoticeMinutes, noticeText, 0, 30, 60, 120, 240, 720, 1440, 2880),
-		Advance: options(in.AdvanceDays, func(n int) string { return public.Notice(n * 1440) }, 7, 14, 30, 60, 90, 180, 365),
-		Cutoff:  options(in.CutoffMinutes, cutoffText, 0, 60, 120, 360, 720, 1440, 2880),
+		Notice:  options(in.NoticeMinutes, func(n int) string { return before(o.lang, n, "No limit") }, 0, 30, 60, 120, 240, 720, 1440, 2880),
+		Advance: options(in.AdvanceDays, func(n int) string { return public.Notice(o.lang, n*1440) }, 7, 14, 30, 60, 90, 180, 365),
+		Cutoff:  options(in.CutoffMinutes, func(n int) string { return before(o.lang, n, "It starts") }, 0, 60, 120, 360, 720, 1440, 2880),
 	}
 	for _, p := range people {
 		f.People = append(f.People, owner.PersonOption{ID: fmt.Sprint(p.ID), Name: p.Name, On: slices.Contains(in.People, p.ID)})
@@ -250,9 +258,9 @@ func (s *Server) serviceForm(r *http.Request, o owned, id int64, in businesses.S
 		return f, nil
 	}
 	f.Action = fmt.Sprintf("/services/%d", id)
-	f.HoursURL, f.HoursLabel = f.Action+"/hours", "Open hours"
+	f.HoursURL, f.HoursLabel = f.Action+"/hours", o.lang.T("Open hours")
 	if in.Group {
-		f.HoursLabel = "Session times"
+		f.HoursLabel = o.lang.T("Session times")
 	}
 	counts, err := s.Queries.CountUpcomingBookings(r.Context(), store.CountUpcomingBookingsParams{ProviderID: o.ID, Now: s.Clock.Now()})
 	for _, c := range counts {
@@ -291,18 +299,12 @@ func typed(n int) string {
 	return strconv.Itoa(n)
 }
 
-func noticeText(n int) string {
-	if n == 0 {
-		return "No limit"
+// before is "2 hours before", or a word for none.
+func before(l i18n.Lang, minutes int, none string) string {
+	if minutes == 0 {
+		return l.T(none)
 	}
-	return public.Notice(n) + " before"
-}
-
-func cutoffText(n int) string {
-	if n == 0 {
-		return "It starts"
-	}
-	return public.Notice(n) + " before"
+	return l.F("%s before", public.Notice(l, minutes))
 }
 
 // options always include the current value, also an unusual one.
@@ -457,7 +459,7 @@ func (s *Server) saveService(w http.ResponseWriter, r *http.Request, o owned) {
 			s.fail(w, r, err)
 			return
 		}
-		f.Errors, f.Hidden, f.UseExisting = invalid, old.ArchivedAt != nil, useExisting
+		f.Errors, f.Hidden, f.UseExisting = invalid.In(o.lang), old.ArchivedAt != nil, useExisting
 		if r.PostForm.Has("count") {
 			f.Count = r.PostForm.Get("count") // as typed
 		}
@@ -518,10 +520,10 @@ func parseClock(v string) (int, bool) {
 	return t.Hour()*60 + t.Minute(), err == nil
 }
 
-func dayRows(zone string, hours []businesses.Hours) []owner.DayHours {
+func dayRows(l i18n.Lang, zone string, hours []businesses.Hours) []owner.DayHours {
 	out := make([]owner.DayHours, 0, 7)
 	for _, d := range week(zone) {
-		row := owner.DayHours{Key: strconv.Itoa(int(d)), Name: d.String()}
+		row := owner.DayHours{Key: strconv.Itoa(int(d)), Name: l.Weekday(d), Short: l.ShortWeekday(d)}
 		for _, h := range hours {
 			if h.Day != d {
 				continue
@@ -542,13 +544,16 @@ func dayRows(zone string, hours []businesses.Hours) []owner.DayHours {
 }
 
 // readDays returns the ticked days, and the rows as they were typed.
-func readDays(r *http.Request, zone string) (hours []businesses.Hours, rows []owner.DayHours, problem string) {
+func readDays(r *http.Request, l i18n.Lang, zone string) (hours []businesses.Hours, rows []owner.DayHours, problem string) {
 	get := r.PostForm.Get
 	for _, d := range week(zone) {
 		k := strconv.Itoa(int(d))
 		row := owner.DayHours{
-			Key: k, Name: d.String(), Open: get("open-"+k) != "",
+			Key: k, Name: l.Weekday(d), Short: l.ShortWeekday(d), Open: get("open-"+k) != "",
 			From: get("from-" + k), To: get("to-" + k), From2: get("from2-" + k), To2: get("to2-" + k),
+		}
+		if get("asks-break") != "" && get("break") == "" {
+			row.From2, row.To2 = "", "" // the break was switched off
 		}
 		rows = append(rows, row)
 		if !row.Open {
@@ -561,7 +566,7 @@ func readDays(r *http.Request, zone string) (hours []businesses.Hours, rows []ow
 			start, ok1 := parseClock(pair[0])
 			end, ok2 := parseClock(pair[1])
 			if !ok1 || !ok2 {
-				problem = "Enter both times for " + d.String() + "."
+				problem = l.F("Enter both times for %s.", d)
 				continue
 			}
 			if end == 0 { // closing at midnight
@@ -573,15 +578,15 @@ func readDays(r *http.Request, zone string) (hours []businesses.Hours, rows []ow
 	return hours, rows, problem
 }
 
-func sessionRow(zone string, day time.Weekday, at string) owner.SessionRow {
+func sessionRow(l i18n.Lang, zone string, day time.Weekday, at string) owner.SessionRow {
 	row := owner.SessionRow{Time: at}
 	for _, d := range week(zone) {
-		row.Days = append(row.Days, owner.Option{Value: strconv.Itoa(int(d)), Text: d.String(), On: d == day})
+		row.Days = append(row.Days, owner.Option{Value: strconv.Itoa(int(d)), Text: l.Weekday(d), On: d == day})
 	}
 	return row
 }
 
-func readSessions(r *http.Request, zone string) (hours []businesses.Hours, rows []owner.SessionRow, problem string) {
+func readSessions(r *http.Request, l i18n.Lang, zone string) (hours []businesses.Hours, rows []owner.SessionRow, problem string) {
 	days, times := r.PostForm["day"], r.PostForm["time"]
 	for i := range min(len(days), len(times)) {
 		if times[i] == "" {
@@ -590,11 +595,11 @@ func readSessions(r *http.Request, zone string) (hours []businesses.Hours, rows 
 		day, err := strconv.Atoi(days[i])
 		start, ok := parseClock(times[i])
 		if err != nil || day < 0 || day > 6 || !ok {
-			problem = "Check the times."
+			problem = l.T("Check the times.")
 			continue
 		}
 		hours = append(hours, businesses.Hours{Day: time.Weekday(day), Start: start})
-		rows = append(rows, sessionRow(zone, time.Weekday(day), times[i]))
+		rows = append(rows, sessionRow(l, zone, time.Weekday(day), times[i]))
 	}
 	return hours, rows, problem
 }
@@ -603,7 +608,7 @@ func readSessions(r *http.Request, zone string) (hours []businesses.Hours, rows 
 func (s *Server) hoursForm(r *http.Request, o owned, svc store.Service, who int64, first bool) (owner.HoursForm, error) {
 	ctx, base := r.Context(), fmt.Sprintf("/services/%d", svc.ID)
 	f := owner.HoursForm{
-		Nav: o.nav("services"), Service: svc.Name, Length: public.Duration(int(svc.DurationMinutes)),
+		Nav: o.nav("services"), Service: svc.Name, Length: public.Duration(o.lang, int(svc.DurationMinutes)),
 		Back: base, Action: base + "/hours", First: first, Group: svc.Preset == "ticket",
 		OneOffAction: base + "/sessions", MinDate: s.Clock.Now().In(o.loc).Format(dateFormat),
 	}
@@ -612,7 +617,7 @@ func (s *Server) hoursForm(r *http.Request, o owned, svc store.Service, who int6
 		return f, err
 	}
 	if len(doing) > 1 {
-		f.Who = []owner.Tab{{URL: f.Action, Name: "Everyone", On: who == 0}}
+		f.Who = []owner.Tab{{URL: f.Action, Name: o.lang.T("Everyone"), On: who == 0}}
 		for _, p := range doing {
 			f.Who = append(f.Who, owner.Tab{URL: fmt.Sprintf("%s?who=%d", f.Action, p.ID), Name: p.Name, On: p.ID == who})
 			f.People = append(f.People, owner.PersonOption{ID: fmt.Sprint(p.ID), Name: p.Name})
@@ -647,7 +652,7 @@ func (s *Server) hoursForm(r *http.Request, o owned, svc store.Service, who int6
 		if len(hours) == 0 && first {
 			hours = usualHours(o.Timezone, businesses.FindType(o.BusinessType))
 		}
-		f.Days = dayRows(o.Timezone, hours)
+		f.Days = dayRows(o.lang, o.Timezone, hours)
 		services, err := s.Queries.ListActiveServices(ctx, o.ID)
 		if err != nil {
 			return f, err
@@ -661,18 +666,18 @@ func (s *Server) hoursForm(r *http.Request, o owned, svc store.Service, who int6
 	for _, d := range week(o.Timezone) {
 		for _, h := range hours {
 			if h.Day == d {
-				f.Sessions = append(f.Sessions, sessionRow(o.Timezone, d, clockValue(h.Start)))
+				f.Sessions = append(f.Sessions, sessionRow(o.lang, o.Timezone, d, clockValue(h.Start)))
 			}
 		}
 	}
-	f.Sessions = blankSessions(o.Timezone, f.Sessions)
+	f.Sessions = blankSessions(o.lang, o.Timezone, f.Sessions)
 	oneOffs, err := s.Queries.ListOneOffSlots(ctx, store.ListOneOffSlotsParams{ProviderID: o.ID, ServiceID: svc.ID, Now: s.Clock.Now()})
 	if err != nil {
 		return f, err
 	}
 	for _, slot := range oneOffs {
 		row := owner.OneOff{
-			When: public.DateTime(slot.StartTime.In(o.loc)), Booked: fmt.Sprintf("%d of %d booked", slot.BookedCount, slot.Capacity),
+			When: o.lang.DateTime(slot.StartTime.In(o.loc)), Booked: o.lang.F("%d of %d booked", slot.BookedCount, slot.Capacity),
 			RemoveURL: fmt.Sprintf("%s/sessions/%d/remove", base, slot.ID),
 		}
 		if len(doing) > 1 {
@@ -684,9 +689,9 @@ func (s *Server) hoursForm(r *http.Request, o owned, svc store.Service, who int6
 }
 
 // blankSessions adds empty lines to fill in.
-func blankSessions(zone string, rows []owner.SessionRow) []owner.SessionRow {
+func blankSessions(l i18n.Lang, zone string, rows []owner.SessionRow) []owner.SessionRow {
 	for range max(1, 3-len(rows)) {
-		rows = append(rows, sessionRow(zone, week(zone)[0], ""))
+		rows = append(rows, sessionRow(l, zone, week(zone)[0], ""))
 	}
 	return rows
 }
@@ -726,16 +731,16 @@ func (s *Server) saveHours(w http.ResponseWriter, r *http.Request, o owned) {
 	switch {
 	case same: // no hours of their own
 	case svc.Preset == "ticket":
-		in.Hours, sessions, problem = readSessions(r, o.Timezone)
+		in.Hours, sessions, problem = readSessions(r, o.lang, o.Timezone)
 	default:
-		in.Hours, days, problem = readDays(r, o.Timezone)
+		in.Hours, days, problem = readDays(r, o.lang, o.Timezone)
 	}
 	if problem == "" && len(in.Hours) == 0 && !same {
 		switch {
 		case who != 0:
-			problem = "Choose at least one day. If they don't do this service, change that on the service instead."
+			problem = o.lang.T("Choose at least one day. If they don't do this service, change that on the service instead.")
 		case first && svc.Preset != "ticket":
-			problem = "Choose at least one day."
+			problem = o.lang.T("Choose at least one day.")
 		}
 	}
 	if problem == "" {
@@ -745,7 +750,7 @@ func (s *Server) saveHours(w http.ResponseWriter, r *http.Request, o owned) {
 			s.ownerError(w, r, err)
 			return
 		}
-		problem = invalid["hours"]
+		problem = invalid["hours"].In(o.lang)
 	}
 	if problem != "" {
 		f, err := s.hoursForm(r, o, svc, who, first)
@@ -755,7 +760,7 @@ func (s *Server) saveHours(w http.ResponseWriter, r *http.Request, o owned) {
 		}
 		f.Error, f.Days = problem, days
 		if f.Group {
-			f.Sessions = blankSessions(o.Timezone, sessions)
+			f.Sessions = blankSessions(o.lang, o.Timezone, sessions)
 		}
 		s.render(w, r, http.StatusUnprocessableEntity, owner.HoursPage(f))
 		return
@@ -809,13 +814,13 @@ func (s *Server) addSession(w http.ResponseWriter, r *http.Request, o owned) {
 	}
 	start, err := time.ParseInLocation(dateFormat+" 15:04", date+" "+at, o.loc)
 	if err != nil {
-		err = businesses.Invalid{"session": "Enter a date and a start time."}
+		err = businesses.Invalid{"session": i18n.Say("Enter a date and a start time.")}
 	} else {
 		err = s.Business.AddSession(r.Context(), o.ID, svc.ID, person, start)
 	}
 	var invalid businesses.Invalid
 	if errors.As(err, &invalid) {
-		f.OneOffError, f.OneOffDate, f.OneOffTime = invalid["session"], date, at
+		f.OneOffError, f.OneOffDate, f.OneOffTime = invalid["session"].In(o.lang), date, at
 		for i := range f.People {
 			f.People[i].On = f.People[i].ID == fmt.Sprint(person)
 		}
@@ -857,7 +862,7 @@ func (s *Server) removeSession(w http.ResponseWriter, r *http.Request, o owned) 
 			s.fail(w, r, err)
 			return
 		}
-		f.OneOffError = "People have booked that session, so it can't be removed."
+		f.OneOffError = o.lang.T("People have booked that session, so it can't be removed.")
 		s.render(w, r, http.StatusUnprocessableEntity, owner.HoursPage(f))
 	case err != nil && !errors.Is(err, booking.ErrSlotCancelled) && !errors.Is(err, booking.ErrAlreadyStarted):
 		s.ownerError(w, r, err)
@@ -895,7 +900,7 @@ func (s *Server) showPeople(w http.ResponseWriter, r *http.Request, o owned, sta
 		s.fail(w, r, err)
 		return
 	}
-	p.Nav = o.nav("home")
+	p.Nav = o.nav("people")
 	active := 0
 	for _, res := range all {
 		row := owner.PersonRow{ID: fmt.Sprint(res.ID), Name: res.Name, Action: fmt.Sprintf("/people/%d", res.ID), Archived: res.ArchivedAt != nil}
@@ -913,7 +918,7 @@ func (s *Server) showPeople(w http.ResponseWriter, r *http.Request, o owned, sta
 		}
 		row.Does = strings.Join(does, ", ")
 		if row.Archived {
-			row.Does = "Not taking bookings"
+			row.Does = o.lang.T("Not taking bookings")
 		} else {
 			active++
 		}
@@ -940,7 +945,7 @@ func (s *Server) addPerson(w http.ResponseWriter, r *http.Request, o owned) {
 	var invalid businesses.Invalid
 	switch {
 	case errors.As(err, &invalid):
-		s.showPeople(w, r, o, http.StatusUnprocessableEntity, owner.People{NewName: name, Error: invalid["name"]}, 0, "", "")
+		s.showPeople(w, r, o, http.StatusUnprocessableEntity, owner.People{NewName: name, Error: invalid["name"].In(o.lang)}, 0, "", "")
 	case err != nil:
 		s.ownerError(w, r, err)
 	default:
@@ -968,7 +973,7 @@ func (s *Server) personSaved(w http.ResponseWriter, r *http.Request, o owned, id
 	var invalid businesses.Invalid
 	switch {
 	case errors.As(err, &invalid):
-		s.showPeople(w, r, o, http.StatusUnprocessableEntity, owner.People{}, id, name, invalid["name"])
+		s.showPeople(w, r, o, http.StatusUnprocessableEntity, owner.People{}, id, name, invalid["name"].In(o.lang))
 	case err != nil:
 		s.ownerError(w, r, err)
 	default:
@@ -1000,7 +1005,7 @@ func (s *Server) showTimeOff(w http.ResponseWriter, r *http.Request, o owned, st
 		}
 	}
 	for _, t := range rows {
-		row := owner.TimeOffRow{When: span(t.StartTime.In(o.loc), t.EndTime.In(o.loc)), Note: t.Note, RemoveURL: fmt.Sprintf("/time-off/%d/remove", t.ID)}
+		row := owner.TimeOffRow{When: span(o.lang, t.StartTime.In(o.loc), t.EndTime.In(o.loc)), Note: t.Note, RemoveURL: fmt.Sprintf("/time-off/%d/remove", t.ID)}
 		if len(people) > 1 {
 			row.Who = t.ResourceName
 		}
@@ -1010,20 +1015,20 @@ func (s *Server) showTimeOff(w http.ResponseWriter, r *http.Request, o owned, st
 }
 
 // span writes time off for people: whole days, or with times.
-func span(from, to time.Time) string {
-	const day = "Mon, 2 Jan 2006"
+func span(l i18n.Lang, from, to time.Time) string {
 	midnight := func(t time.Time) bool { return t.Hour() == 0 && t.Minute() == 0 }
+	same := func(a, b time.Time) bool { return a.Format(dateFormat) == b.Format(dateFormat) }
 	if midnight(from) && midnight(to) {
 		last := to.AddDate(0, 0, -1)
-		if last.Format(day) == from.Format(day) {
-			return from.Format(day)
+		if same(last, from) {
+			return l.ShortDate(from)
 		}
-		return from.Format(day) + " to " + last.Format(day)
+		return l.F("%s to %s", l.ShortDate(from), l.ShortDate(last))
 	}
-	if from.Format(day) == to.Format(day) || (midnight(to) && to.Sub(from) < 24*time.Hour) {
-		return public.DateTime(from) + " to " + public.Clock(to)
+	if same(from, to) || (midnight(to) && to.Sub(from) < 24*time.Hour) {
+		return l.F("%s to %s", l.DateTime(from), l.Clock(to))
 	}
-	return public.DateTime(from) + " to " + public.DateTime(to)
+	return l.F("%s to %s", l.DateTime(from), l.DateTime(to))
 }
 
 func (s *Server) addTimeOff(w http.ResponseWriter, r *http.Request, o owned) {
@@ -1038,7 +1043,7 @@ func (s *Server) addTimeOff(w http.ResponseWriter, r *http.Request, o owned) {
 		problem = "That time has already passed."
 	}
 	if problem != "" {
-		p.Error = problem
+		p.Error = o.lang.T(problem)
 		s.showTimeOff(w, r, o, http.StatusUnprocessableEntity, p, person)
 		return
 	}
@@ -1057,9 +1062,9 @@ func (s *Server) addTimeOff(w http.ResponseWriter, r *http.Request, o owned) {
 	var clash *booking.TimeOffConflictError
 	switch {
 	case errors.As(err, &clash):
-		p.Error = "You already have time off then."
+		p.Error = o.lang.T("You already have time off then.")
 		if len(clash.Bookings) > 0 {
-			p.Error = "Customers have booked then. Contact them first to change the time, then add the time off."
+			p.Error = o.lang.T("Customers have booked then. Contact them first to change the time, then add the time off.")
 			p.Conflicts = s.bookingLines(o, clash.Bookings)
 		}
 		s.showTimeOff(w, r, o, http.StatusUnprocessableEntity, p, person)
@@ -1122,4 +1127,9 @@ func (s *Server) removeTimeOff(w http.ResponseWriter, r *http.Request, o owned) 
 		return
 	}
 	redirect(w, r, "/time-off?saved")
+}
+
+// morePage: GET /more, everything that isn't needed every day.
+func (s *Server) morePage(w http.ResponseWriter, r *http.Request, o owned) {
+	s.render(w, r, http.StatusOK, owner.MorePage(o.nav("more"), o.login.Email))
 }

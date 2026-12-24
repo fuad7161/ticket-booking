@@ -1,21 +1,17 @@
 package public
 
-import (
-	"bookingapp/web/components/landing"
-	"strconv"
-)
+import "bookingapp/web/components"
 
 templ legal(title, contact string) {
 	@shell(title, nil) {
-		<p><a href="/" class="inline-flex min-h-11 items-center font-semibold text-ink-950">{ landing.Brand }</a></p>
 		<h1 class="page-title mt-4">{ title }</h1>
 		<div class="legal">
 			{ children... }
-			<h2>Questions</h2>
+			<h2>{ say(ctx, "Questions") }</h2>
 			if contact != "" {
-				<p>Write to <a href={ templ.SafeURL("mailto:" + contact) }>{ contact }</a>.</p>
+				<p>{ say(ctx, "Write to us:") } <a href={ templ.SafeURL("mailto:" + contact) }>{ contact }</a></p>
 			} else {
-				<p>Ask the business you booked with. Business owners can ask whoever runs this site.</p>
+				<p>{ say(ctx, "Ask the business you booked with. Business owners can ask whoever runs this site.") }</p>
 			}
 		</div>
 	}
@@ -23,39 +19,39 @@ templ legal(title, contact string) {
 
 // PrivacyPage says what the app really does. Keep it true when that changes.
 templ PrivacyPage(contact string, months int) {
-	@legal("Privacy policy", contact) {
-		<p>{ landing.Brand } helps small businesses take bookings. We keep only what a booking needs.</p>
-		<h2>When you book</h2>
-		<p>We store your name, your phone number and your bookings. Only the business you book with sees them, to run your visit and to contact you about it.</p>
-		<p>We don't send you texts or emails, and we don't sell or share your details for advertising.</p>
-		<h2>When you run a business here</h2>
-		<p>We store your email address, your password in a form nobody can read, and your business's details. Your business name, phone number and services are public. We only email you about your account.</p>
-		<h2>On your phone or computer</h2>
-		<p>One cookie keeps business owners logged in. Your own bookings can be saved in your browser so you find them again. If you turn on notifications, we store the address your browser gives us for them until you turn them off. There are no tracking or advertising cookies.</p>
-		<h2>How long we keep it</h2>
+	@legal(say(ctx, "Privacy policy"), contact) {
+		<p>{ sayf(ctx, "%s helps small businesses take bookings. We keep only what a booking needs.", components.Brand) }</p>
+		<h2>{ say(ctx, "When you book") }</h2>
+		<p>{ say(ctx, "We store your name, your phone number and your bookings. Only the business you book with sees them, to run your visit and to contact you about it.") }</p>
+		<p>{ say(ctx, "We don't send you texts or emails, and we don't sell or share your details for advertising.") }</p>
+		<h2>{ say(ctx, "When you run a business here") }</h2>
+		<p>{ say(ctx, "We store your email address, your password in a form nobody can read, and your business's details. Your business name, phone number and services are public. We only email you about your account.") }</p>
+		<h2>{ say(ctx, "On your phone or computer") }</h2>
+		<p>{ say(ctx, "One cookie keeps business owners logged in, and one remembers your language. Your own bookings can be saved in your browser so you find them again. If you turn on notifications, we store the address your browser gives us for them until you turn them off. There are no tracking or advertising cookies.") }</p>
+		<h2>{ say(ctx, "How long we keep it") }</h2>
 		if months > 0 {
-			<p>We delete a customer's name and phone number { strconv.Itoa(months) } months after their last visit. The booking itself stays, without a name.</p>
+			<p>{ sayf(ctx, "We delete a customer's name and phone number %d months after their last visit. The booking itself stays, without a name.", months) }</p>
 		} else {
-			<p>We keep a customer's name and phone number until the business or the customer asks us to delete them.</p>
+			<p>{ say(ctx, "We keep a customer's name and phone number until the business or the customer asks us to delete them.") }</p>
 		}
-		<p>You can ask the business to delete your details sooner. They can do it themselves, right away.</p>
-		<h2>Who helps us</h2>
-		<p>Companies that host our servers and database, and that deliver our emails and notifications, handle this data for us.</p>
+		<p>{ say(ctx, "You can ask the business to delete your details sooner. They can do it themselves, right away.") }</p>
+		<h2>{ say(ctx, "Who helps us") }</h2>
+		<p>{ say(ctx, "Companies that host our servers and database, and that deliver our emails and notifications, handle this data for us.") }</p>
 	}
 }
 
 templ TermsPage(contact string) {
-	@legal("Terms", contact) {
-		<p>By using { landing.Brand } you agree to these rules.</p>
-		<h2>Bookings</h2>
-		<p>A booking is between you and the business. The business is responsible for its services, prices, opening times and changes. You pay the business directly; we don't handle money.</p>
-		<p>Please come on time, or cancel early enough for someone else to take your place.</p>
-		<h2>Businesses</h2>
-		<p>Give correct details, keep your times up to date, and tell your customers when you cancel. Use customers' names and phone numbers only for their bookings.</p>
-		<h2>Fair use</h2>
-		<p>No fake bookings, spam, illegal services, or attempts to break the site or see other people's data. We may close accounts that do this.</p>
-		<h2>The service</h2>
-		<p>We work to keep the site running and your data safe, but we can't promise it is always available or free of mistakes. As far as the law allows, we aren't liable for lost business or other indirect losses.</p>
-		<p>We may change these terms. The current version is always on this page.</p>
+	@legal(say(ctx, "Terms"), contact) {
+		<p>{ sayf(ctx, "By using %s you agree to these rules.", components.Brand) }</p>
+		<h2>{ say(ctx, "Bookings") }</h2>
+		<p>{ say(ctx, "A booking is between you and the business. The business is responsible for its services, prices, opening times and changes. You pay the business directly; we don't handle money.") }</p>
+		<p>{ say(ctx, "Please come on time, or cancel early enough for someone else to take your place.") }</p>
+		<h2>{ say(ctx, "Businesses") }</h2>
+		<p>{ say(ctx, "Give correct details, keep your times up to date, and tell your customers when you cancel. Use customers' names and phone numbers only for their bookings.") }</p>
+		<h2>{ say(ctx, "Fair use") }</h2>
+		<p>{ say(ctx, "No fake bookings, spam, illegal services, or attempts to break the site or see other people's data. We may close accounts that do this.") }</p>
+		<h2>{ say(ctx, "The service") }</h2>
+		<p>{ say(ctx, "We work to keep the site running and your data safe, but we can't promise it is always available or free of mistakes. As far as the law allows, we aren't liable for lost business or other indirect losses.") }</p>
+		<p>{ say(ctx, "We may change these terms. The current version is always on this page.") }</p>
 	}
 }

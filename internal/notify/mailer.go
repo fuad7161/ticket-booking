@@ -2,19 +2,15 @@ package notify
 
 import (
 	"bytes"
+	"cmp"
 	"context"
-	"crypto/rand"
-	"crypto/tls"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
-	"mime"
-	"mime/quotedprintable"
-	"net"
+	"net/http"
 	"net/mail"
-	"net/smtp"
-	"net/textproto"
-	"strings"
+	"slices"
 	"time"
 
 	"bookingapp/internal/platform/config"
@@ -36,98 +32,88 @@ func (c Console) Send(_ context.Context, m Message) error {
 	return err
 }
 
-// SMTP sends through a mail service, always encrypted (STARTTLS).
-type SMTP struct {
-	Host, Port, User, Pass string
-	From                   *mail.Address
-	TLS                    *tls.Config // tests only
+// brevoURL is Brevo's address for sending one email.
+const brevoURL = "https://api.brevo.com/v3/smtp/email"
+
+// Brevo sends through Brevo's web API. (The path says smtp; it is plain HTTPS,
+// so it also works on hosts that block mail ports.)
+type Brevo struct {
+	Key    string
+	From   *mail.Address
+	URL    string       // empty: the real one; tests set it
+	Client *http.Client // nil: a default one
 }
 
-// Send delivers m, or returns an error. One the server calls permanent is
-// a *textproto.Error with a 5xx code.
-func (s SMTP) Send(ctx context.Context, m Message) error {
-	msg, err := s.compose(m, time.Now())
+// BrevoError is an answer other than "accepted".
+type BrevoError struct {
+	Status  int
+	Code    string `json:"code"`
+	Message string `json:"message"`
+}
+
+func (e *BrevoError) Error() string {
+	return fmt.Sprintf("brevo: status %d %s: %s", e.Status, e.Code, e.Message)
+}
+
+// Send delivers m, or returns an error (see permanent).
+func (b Brevo) Send(ctx context.Context, m Message) error {
+	type person struct {
+		Name  string `json:"name,omitempty"`
+		Email string `json:"email"`
+	}
+	body, err := json.Marshal(struct {
+		Sender  person   `json:"sender"`
+		To      []person `json:"to"`
+		Subject string   `json:"subject"`
+		Text    string   `json:"textContent"`
+	}{person{b.From.Name, b.From.Address}, []person{{Email: m.To}}, m.Subject, m.Text})
 	if err != nil {
 		return err
 	}
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
-	conn, err := (&net.Dialer{Timeout: 10 * time.Second}).DialContext(ctx, "tcp", net.JoinHostPort(s.Host, s.Port))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, cmp.Or(b.URL, brevoURL), bytes.NewReader(body))
 	if err != nil {
 		return err
 	}
-	defer conn.Close()
-	deadline, _ := ctx.Deadline()
-	if err := conn.SetDeadline(deadline); err != nil {
-		return err
+	req.Header.Set("api-key", b.Key)
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json")
+	client := b.Client
+	if client == nil {
+		// A redirect would send the key somewhere else.
+		client = &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	}
-	c, err := smtp.NewClient(conn, s.Host)
+	res, err := client.Do(req)
 	if err != nil {
 		return err
 	}
-	conf := &tls.Config{ServerName: s.Host, MinVersion: tls.VersionTLS12}
-	if s.TLS != nil {
-		conf = s.TLS
+	defer res.Body.Close()
+	if res.StatusCode/100 == 2 {
+		return nil
 	}
-	if err := c.StartTLS(conf); err != nil {
-		return fmt.Errorf("starttls: %w", err)
-	}
-	if err := c.Auth(smtp.PlainAuth("", s.User, s.Pass, s.Host)); err != nil {
-		return fmt.Errorf("smtp login: %w", err)
-	}
-	if err := c.Mail(s.From.Address); err != nil {
-		return err
-	}
-	if err := c.Rcpt(m.To); err != nil {
-		return err
-	}
-	w, err := c.Data()
-	if err != nil {
-		return err
-	}
-	if _, err := w.Write(msg); err != nil {
-		return err
-	}
-	if err := w.Close(); err != nil {
-		return err
-	}
-	_ = c.Quit() // accepted already; a failed goodbye must not send it twice
-	return nil
+	e := &BrevoError{}
+	_ = json.NewDecoder(io.LimitReader(res.Body, 4096)).Decode(e) // the status says enough
+	e.Status = res.StatusCode
+	return e
 }
 
-func (s SMTP) compose(m Message, at time.Time) ([]byte, error) {
-	if strings.ContainsAny(m.To+m.Subject, "\r\n") {
-		return nil, errors.New("notify: line break in an email header")
-	}
-	_, domain, _ := strings.Cut(s.From.Address, "@")
-	var b bytes.Buffer
-	for _, h := range [][2]string{
-		{"From", s.From.String()}, {"To", (&mail.Address{Address: m.To}).String()},
-		{"Subject", mime.QEncoding.Encode("utf-8", m.Subject)},
-		{"Date", at.UTC().Format(time.RFC1123Z)}, {"Message-ID", "<" + rand.Text() + "@" + domain + ">"},
-		{"MIME-Version", "1.0"}, {"Content-Type", "text/plain; charset=utf-8"}, {"Content-Transfer-Encoding", "quoted-printable"},
-	} {
-		b.WriteString(h[0] + ": " + h[1] + "\r\n")
-	}
-	b.WriteString("\r\n")
-	q := quotedprintable.NewWriter(&b)
-	if _, err := io.WriteString(q, strings.ReplaceAll(m.Text, "\n", "\r\n")); err != nil {
-		return nil, err
-	}
-	return b.Bytes(), q.Close()
+// Permanent: trying again won't help (wrong key, unknown sender, bad address).
+// Used-up credits (402) and too many requests (429) get better by waiting.
+func (e *BrevoError) Permanent() bool {
+	return e.Status >= 400 && e.Status < 500 && !slices.Contains([]int{402, 408, 429}, e.Status) && e.Code != "not_enough_credits"
 }
 
-// permanent: trying again won't help (unknown address, wrong login).
 func permanent(err error) bool {
-	var p *textproto.Error
-	return errors.As(err, &p) && p.Code >= 500
+	var e *BrevoError
+	return errors.As(err, &e) && e.Permanent()
 }
 
 // NewMailer picks the mailer from the settings; nil when email is off.
 func NewMailer(c config.Mail, out io.Writer) Mailer {
 	switch c.Driver {
-	case config.MailSMTP:
-		return SMTP{Host: c.Host, Port: c.Port, User: c.User, Pass: c.Pass, From: c.From}
+	case config.MailBrevo:
+		return Brevo{Key: c.Key, From: c.From}
 	case config.MailConsole:
 		return Console{Out: out}
 	}

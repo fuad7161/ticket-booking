@@ -1,93 +1,90 @@
 package public
 
-import "strconv"
+import (
+	"bookingapp/internal/i18n"
+	"bookingapp/web/components"
+)
 
 // ManagePage is one booking: the confirmation right after booking, and the
 // page to view, move or cancel it later.
 templ ManagePage(m Manage) {
-	@shell("Your booking: "+m.Business.Name, &m.Business) {
+	@shell(say(ctx, "Your booking")+": "+m.Business.Name, &m.Business) {
 		if m.New {
-			<h1 class="page-title">You're booked!</h1>
-			<p class="mt-2 text-ink-600">See you soon, { m.Name }. Keep this page: we don't send texts or emails.</p>
+			<h1 class="page-title">{ say(ctx, "You're booked!") }</h1>
+			<p class="lead">{ sayf(ctx, "See you soon, %s. Keep this page: we don't send texts or emails.", m.Name) }</p>
 		} else {
-			<h1 class="page-title">Your booking</h1>
+			<h1 class="page-title">{ say(ctx, "Your booking") }</h1>
 		}
-		if len(m.Updates) > 0 {
-			<section class="mt-5 grid gap-2" aria-label="Updates">
-				for _, u := range m.Updates {
-					<div class="update">
-						<p class="font-semibold">{ u.Text }</p>
-						if u.Message != "" {
-							<p class="mt-0.5 break-words">“{ u.Message }”</p>
-						}
-						<p class="mt-0.5 text-sm">{ u.At }</p>
-					</div>
+		for _, u := range m.Updates {
+			<div class="alert mt-3">
+				<p class="font-bold">{ u.Text }</p>
+				if u.Message != "" {
+					<p class="mt-0.5 break-words">“{ u.Message }”</p>
 				}
-			</section>
+				<p class="mt-0.5 text-[0.9375rem] text-ink-700">{ u.At }</p>
+			</div>
 		}
-		<section class="card mt-5" aria-label="Booking details">
-			<div class="flex items-start justify-between gap-3">
-				<div class="min-w-0">
-					<h2 class="font-semibold text-ink-950">{ m.Service }</h2>
-					if m.With != "" {
-						<p class="mt-0.5 font-medium text-ink-800">{ m.With }</p>
-					}
-					<p class="mt-0.5 text-ink-800">{ m.When }</p>
-					<p class="text-sm text-ink-600">{ m.Business.Zone }</p>
+		<section class={ "ticket mt-5", templ.KV("printing", m.New) } aria-label={ say(ctx, "Booking details") }>
+			<div class={ "ticket-head", templ.KV("is-off", m.StatusKind == "cancelled" || m.StatusKind == "no_show") }>
+				<div class="flex items-start justify-between gap-3">
+					<h2 class="min-w-0 text-xl leading-snug font-bold break-words">{ m.Service }</h2>
+					@statusPill(m.StatusKind, m.Status)
 				</div>
-				@statusPill(m.StatusKind, m.Status)
+				<p class={ "ticket-time mt-4", templ.KV("line-through", m.StatusKind == "cancelled") }>{ m.Time }</p>
+				<p class="mt-1.5 text-lg font-semibold">{ m.Date }</p>
+				<p class="text-[0.9375rem] text-brand-100">{ m.Business.Zone }</p>
 			</div>
 			<dl class="details">
-				<div><dt>Name</dt><dd>{ m.Name }</dd></div>
+				if m.With != "" {
+					<div><dt>{ say(ctx, "With") }</dt><dd>{ m.With }</dd></div>
+				}
+				<div><dt>{ say(ctx, "Name") }</dt><dd>{ m.Name }</dd></div>
 				if m.Quantity > 1 {
-					<div><dt>People</dt><dd>{ strconv.Itoa(m.Quantity) }</dd></div>
+					<div><dt>{ say(ctx, "People") }</dt><dd>{ i18n.From(ctx).Int(m.Quantity) }</dd></div>
 				}
 				<div>
-					<dt>Price</dt>
+					<dt>{ say(ctx, "Price") }</dt>
 					<dd>
 						{ m.Total }
-						if m.Upcoming && m.Total != "Free" {
-							<span class="font-normal text-ink-600">(pay at the visit)</span>
+						if m.Upcoming && !m.Free {
+							<span class="block text-[0.9375rem] font-normal text-ink-600">{ say(ctx, "pay at the visit") }</span>
 						}
 					</dd>
 				</div>
 			</dl>
-			<div class="ticket">
-				<p class="text-sm text-ink-600">Booking code</p>
+			<div class="tear"></div>
+			<div class="ticket-stub">
+				<p class="font-semibold">{ say(ctx, "Booking code") }</p>
 				<p class="ticket-code">{ m.Code }</p>
 				if m.QR != "" {
-					<svg class="ticket-qr" viewBox={ QRBox(m.QRSize) } role="img" aria-label="QR code with your booking code" shape-rendering="crispEdges">
+					<svg class="ticket-qr" viewBox={ QRBox(m.QRSize) } role="img" aria-label={ say(ctx, "QR code with your booking code") } shape-rendering="crispEdges">
 						<path d={ m.QR } fill="currentColor"></path>
 					</svg>
 				}
 				if m.Upcoming {
-					<p class="mt-2 text-sm text-ink-600">Show this when you arrive. Tip: take a screenshot.</p>
+					<p class="mt-1">{ say(ctx, "Show this when you arrive. Tip: take a screenshot.") }</p>
 				}
 			</div>
 		</section>
 		if m.Upcoming {
 			<section class="mt-7" aria-labelledby="keep-title">
-				<h2 id="keep-title" class="section-heading">Don't forget it</h2>
-				<div class="mt-3 grid gap-3">
-					<a href={ templ.SafeURL(m.CalendarURL) } class="btn-secondary">
-						@icon("calendar")
-						Add to calendar, with a reminder
+				<h2 id="keep-title" class="section-heading">{ say(ctx, "Don't forget it") }</h2>
+				<div class="kit mt-3">
+					<a href={ templ.SafeURL(m.CalendarURL) } class="kit-item">
+						@components.Icon("calendar", "size-6")
+						{ say(ctx, "Add to calendar") }
 					</a>
-					<a href={ templ.SafeURL(m.GoogleURL) } target="_blank" rel="noopener noreferrer" class="btn-secondary">
-						@icon("calendar")
-						Add to Google Calendar
+					<a href={ templ.SafeURL(m.WhatsAppSelf) } target="_blank" rel="noopener noreferrer" class="kit-item">
+						@components.Icon("chat", "size-6")
+						{ say(ctx, "Send to my WhatsApp") }
 					</a>
-					<a href={ templ.SafeURL(m.WhatsAppSelf) } target="_blank" rel="noopener noreferrer" class="btn-secondary">
-						@icon("chat")
-						Send to myself on WhatsApp
-					</a>
-					<button type="button" class="btn-secondary" data-copy={ m.Link } hidden>
-						@icon("link")
-						<span data-copy-text>Copy booking link</span>
+					<button type="button" class="kit-item" data-copy={ m.Link } hidden>
+						@components.Icon("link", "size-6")
+						<span data-copy-text>{ say(ctx, "Copy booking link") }</span>
 					</button>
 					<button
 						type="button"
-						class="btn-secondary"
+						class="kit-item"
 						data-save-booking
 						data-slug={ m.Business.Slug }
 						data-token={ m.Token }
@@ -98,44 +95,50 @@ templ ManagePage(m Manage) {
 						}
 						hidden
 					>
-						@icon("save")
-						<span data-save-text aria-live="polite">Save to this phone</span>
+						@components.Icon("save", "size-6")
+						<span data-save-text aria-live="polite">{ say(ctx, "Save to this phone") }</span>
 					</button>
-					if m.PushKey != "" {
-						<div data-push data-key={ m.PushKey } data-url={ m.PushURL } hidden>
-							<button type="button" class="btn-secondary w-full" data-push-button data-on="Turn off updates on this phone" data-off="Get updates on this phone">Get updates on this phone</button>
-							<p class="mt-1.5 text-sm text-ink-600" data-push-note aria-live="polite"></p>
-						</div>
-					}
 				</div>
-				<p class="mt-3 text-sm text-ink-600">Anyone with your booking link can change this booking, so share it with care.</p>
+				if m.PushKey != "" {
+					<div class="mt-2" data-push data-key={ m.PushKey } data-url={ m.PushURL } hidden>
+						<button type="button" class="btn-secondary w-full" data-push-button data-on={ say(ctx, "Turn off updates on this phone") } data-off={ say(ctx, "Get updates on this phone") }>{ say(ctx, "Get updates on this phone") }</button>
+						<p class="field-help" data-push-note aria-live="polite"></p>
+					</div>
+				}
+				<p class="mt-3 text-[0.9375rem] text-ink-600">
+					<a href={ templ.SafeURL(m.GoogleURL) } target="_blank" rel="noopener noreferrer" class="text-link">{ say(ctx, "Use Google Calendar?") }</a>
+					{ say(ctx, "Anyone with your booking link can change this booking, so share it with care.") }
+				</p>
 			</section>
 		}
 		if m.MoveURL != "" || m.CanCancel || m.ChangeNote != "" || (m.StatusKind != "confirmed" && m.RebookURL != "") {
 			<section class="mt-7" aria-labelledby="change-title">
 				if m.StatusKind == "confirmed" {
-					<h2 id="change-title" class="section-heading">Change of plans?</h2>
+					<h2 id="change-title" class="section-heading">{ say(ctx, "Change of plans?") }</h2>
 				} else {
-					<h2 id="change-title" class="section-heading">Come again</h2>
+					<h2 id="change-title" class="section-heading">{ say(ctx, "Come again") }</h2>
 				}
 				if m.ChangeNote != "" {
-					<p class="card mt-3 text-ink-700">{ m.ChangeNote }</p>
+					<p class="mt-2 text-ink-700">{ m.ChangeNote }</p>
 				}
-				<div class="mt-3 grid gap-3">
+				<div class="mt-3 grid gap-2.5">
 					if m.MoveURL != "" {
-						<a href={ templ.SafeURL(m.MoveURL) } class="btn-secondary">Move to another time</a>
+						<a href={ templ.SafeURL(m.MoveURL) } class="btn-secondary">
+							@components.Icon("refresh", "size-5 text-brand-600")
+							{ say(ctx, "Move to another time") }
+						</a>
 					}
 					if m.CanCancel {
 						<details class="cancel">
-							<summary class="btn-secondary">Cancel booking</summary>
-							<form method="post" action={ templ.SafeURL(m.CancelURL) } class="card mt-3" data-once>
-								<p class="text-ink-700">Cancel { m.Service } on { m.When }? You can't undo this.</p>
-								<button type="submit" class="btn-danger mt-4 w-full">Yes, cancel it</button>
+							<summary class="btn-secondary text-stop">{ say(ctx, "Cancel booking") }</summary>
+							<form method="post" action={ templ.SafeURL(m.CancelURL) } class="card mt-2" data-once>
+								<p class="text-ink-800">{ sayf(ctx, "Cancel %s on %s? You can't undo this.", m.Service, m.When) }</p>
+								<button type="submit" class="btn-danger mt-4 w-full">{ say(ctx, "Yes, cancel it") }</button>
 							</form>
 						</details>
 					}
 					if m.StatusKind != "confirmed" && m.RebookURL != "" {
-						<a href={ templ.SafeURL(m.RebookURL) } class="btn-primary">Book another time</a>
+						<a href={ templ.SafeURL(m.RebookURL) } class="btn-primary">{ say(ctx, "Book another time") }</a>
 					}
 				</div>
 			</section>

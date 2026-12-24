@@ -31,7 +31,7 @@ func secretPage(w http.ResponseWriter) {
 func (s *Server) verifyPage(w http.ResponseWriter, r *http.Request) {
 	secretPage(w)
 	s.render(w, r, http.StatusOK, owner.ButtonPage(owner.LinkPage{
-		Title: "Confirm your email", Text: "One tap and you're done.", Action: "/verify/" + r.PathValue("token"), Button: "Confirm my email",
+		Title: lang(r).T("Confirm your email"), Text: lang(r).T("One tap and you're done."), Action: "/verify/" + r.PathValue("token"), Button: lang(r).T("Confirm my email"),
 	}))
 }
 
@@ -48,6 +48,7 @@ func (s *Server) verify(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
+	p.Title, p.Text = lang(r).T(p.Title), lang(r).T(p.Text)
 	s.render(w, r, status, owner.ButtonPage(p))
 }
 
@@ -87,24 +88,24 @@ func (s *Server) requestReset(w http.ResponseWriter, r *http.Request) {
 	}
 	p := owner.LinkPage{Email: strings.TrimSpace(r.PostForm.Get("email"))}
 	if r.PostForm.Get("website") != "" || !s.resetByIP.take(s.clientIP(r)) {
-		p.Alert = tooManyTries
+		p.Alert = lang(r).T(tooManyTries)
 		s.showResetRequest(w, r, http.StatusTooManyRequests, p)
 		return
 	}
 	err := s.Auth.RequestReset(r.Context(), p.Email)
 	switch {
 	case errors.Is(err, auth.ErrInvalidEmail):
-		p.Errors = map[string]string{"email": "Enter your email address, like name@example.com."}
+		p.Errors = map[string]string{"email": lang(r).T("Enter your email address, like name@example.com.")}
 		s.showResetRequest(w, r, http.StatusUnprocessableEntity, p)
 	case errors.Is(err, auth.ErrMailBudget), errors.Is(err, auth.ErrMailOff):
-		p.Alert = noEmailNow
+		p.Alert = lang(r).T(noEmailNow)
 		s.showResetRequest(w, r, http.StatusServiceUnavailable, p)
 	case err != nil:
 		s.fail(w, r, err)
 	default:
 		noStore(w)
 		s.message(w, r, http.StatusOK, "Check your email",
-			"If "+p.Email+" has an account, a link to choose a new password is on its way. It works for 1 hour. Check your spam folder too.")
+			lang(r).F("If %s has an account, a link to choose a new password is on its way. It works for 1 hour. Check your spam folder too.", p.Email))
 	}
 }
 
@@ -138,12 +139,12 @@ func (s *Server) newPassword(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, auth.ErrBadLink):
 		s.message(w, r, http.StatusUnprocessableEntity, "This link doesn't work any more", resetLinkOld)
 	case err != nil && passwordProblem(err) != "":
-		s.render(w, r, http.StatusUnprocessableEntity, owner.NewPasswordPage(owner.LinkPage{Action: r.URL.Path, Errors: map[string]string{"password": passwordProblem(err)}}))
+		s.render(w, r, http.StatusUnprocessableEntity, owner.NewPasswordPage(owner.LinkPage{Action: r.URL.Path, Errors: map[string]string{"password": lang(r).T(passwordProblem(err))}}))
 	case err != nil:
 		s.fail(w, r, err)
 	default:
 		s.setSession(w, "")
-		s.render(w, r, http.StatusOK, owner.ButtonPage(owner.LinkPage{Title: "Password saved", Text: "Log in with your new password."}))
+		s.render(w, r, http.StatusOK, owner.ButtonPage(owner.LinkPage{Title: lang(r).T("Password saved"), Text: lang(r).T("Log in with your new password.")}))
 	}
 }
 
@@ -154,7 +155,7 @@ func (s *Server) changeEmail(w http.ResponseWriter, r *http.Request, l login) {
 	}
 	f := owner.PasswordForm{NewEmail: strings.TrimSpace(r.PostForm.Get("email")), Errors: map[string]string{}}
 	if !s.loginByEmail.take(l.Email) {
-		f.Errors["email_password"] = tooManyTries
+		f.Errors["email_password"] = lang(r).T(tooManyTries)
 		s.showAccount(w, r, l, http.StatusTooManyRequests, f)
 		return
 	}
@@ -167,15 +168,15 @@ func (s *Server) changeEmail(w http.ResponseWriter, r *http.Request, l login) {
 		redirect(w, r, "/account?sent")
 		return
 	case errors.Is(err, auth.ErrBadLogin):
-		f.Errors["email_password"] = "That isn't your current password."
+		f.Errors["email_password"] = lang(r).T("That isn't your current password.")
 	case errors.Is(err, auth.ErrInvalidEmail):
-		f.Errors["email"] = "Enter an email address, like name@example.com."
+		f.Errors["email"] = lang(r).T("Enter your email address, like name@example.com.")
 	case errors.Is(err, auth.ErrEmailTaken):
-		f.Errors["email"] = "This email already has an account."
+		f.Errors["email"] = lang(r).T("This email already has an account.")
 	case errors.Is(err, auth.ErrMailSoon):
-		f.Errors["email"] = emailSoon
+		f.Errors["email"] = lang(r).T(emailSoon)
 	case errors.Is(err, auth.ErrMailBudget), errors.Is(err, auth.ErrMailOff):
-		f.Errors["email"] = noEmailNow
+		f.Errors["email"] = lang(r).T(noEmailNow)
 	default:
 		s.fail(w, r, err)
 		return
@@ -213,7 +214,7 @@ func (s *Server) follow(w http.ResponseWriter, r *http.Request, providerID int64
 		return
 	}
 	if !s.pushByIP.take(s.clientIP(r)) {
-		http.Error(w, tooManyTries, http.StatusTooManyRequests)
+		http.Error(w, lang(r).T(tooManyTries), http.StatusTooManyRequests)
 		return
 	}
 	get := r.PostForm.Get
@@ -229,10 +230,10 @@ func (s *Server) follow(w http.ResponseWriter, r *http.Request, providerID int64
 	}
 	switch {
 	case errors.Is(err, notify.ErrBadSubscription):
-		http.Error(w, "This browser can't get notifications from us.", http.StatusUnprocessableEntity)
+		http.Error(w, lang(r).T("This browser can't get notifications from us."), http.StatusUnprocessableEntity)
 	case err != nil:
 		Logger(r.Context()).Error("push subscription failed", "error", err)
-		http.Error(w, "Something went wrong on our side. Please try again.", http.StatusInternalServerError)
+		http.Error(w, lang(r).T(oops), http.StatusInternalServerError)
 	default:
 		w.WriteHeader(http.StatusNoContent)
 	}

@@ -1,22 +1,20 @@
 package notify_test
 
 import (
-	"bufio"
 	"context"
 	"crypto/ecdh"
 	"crypto/rand"
-	"crypto/tls"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/mail"
-	"net/textproto"
 	"net/url"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -96,7 +94,7 @@ func TestEmailBudget(t *testing.T) {
 	if err := w.Work(t.Context(), emailJob(notify.MailReset)); err == nil || err.Error() != "connection lost" {
 		t.Errorf("a passing problem must be tried again: %v", err)
 	}
-	box.fail = &textproto.Error{Code: 550, Msg: "no such user"}
+	box.fail = &notify.BrevoError{Status: 400, Code: "invalid_parameter"}
 	send(notify.MailReset, false)
 	box.fail = nil
 	send(notify.MailReset, true) // failed ones gave their place back
@@ -115,103 +113,48 @@ func TestEmailBudget(t *testing.T) {
 	}
 }
 
-// smtpServer speaks just enough SMTP and returns what it received.
-func smtpServer(t *testing.T, withTLS bool) (addr string, conf *tls.Config, got <-chan string) {
-	t.Helper()
-	cert := httptest.NewTLSServer(nil)
-	t.Cleanup(cert.Close)
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { l.Close() })
-	out := make(chan string, 1)
-	go func() {
-		c, err := l.Accept()
-		if err != nil {
-			return
-		}
-		defer func() { c.Close() }()
-		all, r := "", bufio.NewReader(c)
-		say := func(s string) { _, _ = io.WriteString(c, s+"\r\n") }
-		say("220 hi")
-		for {
-			line, err := r.ReadString('\n')
-			if err != nil {
-				out <- all
-				return
-			}
-			all += line
-			switch cmd, _, _ := strings.Cut(strings.TrimSpace(line), " "); cmd {
-			case "EHLO":
-				if withTLS {
-					say("250-me\r\n250-STARTTLS\r\n250 AUTH PLAIN")
-				} else {
-					say("250-me\r\n250 AUTH PLAIN")
-				}
-			case "STARTTLS":
-				if !withTLS {
-					say("502 no")
-					continue
-				}
-				say("220 go")
-				s := tls.Server(c, cert.TLS)
-				c, r = s, bufio.NewReader(s)
-			case "AUTH":
-				say("235 ok")
-			case "DATA":
-				say("354 go")
-				for !strings.HasSuffix(all, "\r\n.\r\n") {
-					line, err := r.ReadString('\n')
-					if err != nil {
-						break
-					}
-					all += line
-				}
-				say("250 ok")
-			case "QUIT":
-				say("221 bye")
-				out <- all
-				return
-			default:
-				say("250 ok")
-			}
-		}
-	}()
-	pool := cert.Client().Transport.(*http.Transport).TLSClientConfig.RootCAs
-	return l.Addr().String(), &tls.Config{RootCAs: pool, ServerName: "example.com"}, out
-}
-
-func TestSMTP(t *testing.T) {
+func TestBrevo(t *testing.T) {
 	t.Parallel()
-	addr, conf, got := smtpServer(t, true)
-	host, port, _ := net.SplitHostPort(addr)
-	m := notify.SMTP{Host: host, Port: port, User: "u", Pass: "secret", From: &mail.Address{Name: "Site", Address: "no-reply@site.example"}, TLS: conf}
-	msg := notify.Message{To: "a@example.com", Subject: "Héllo", Text: "First line\n.\nhttps://book.example/verify/" + strings.Repeat("x", 90) + "\nশুভ সকাল"}
+	status, answer := 201, `{"messageId":"<1@x>"}`
+	var got map[string]any
+	var key string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		key, got = r.Header.Get("api-key"), nil
+		if err := json.NewDecoder(r.Body).Decode(&got); err != nil {
+			t.Error(err)
+		}
+		w.WriteHeader(status)
+		_, _ = io.WriteString(w, answer)
+	}))
+	defer srv.Close()
+	m := notify.Brevo{Key: "secret-key", From: &mail.Address{Name: "Site", Address: "no-reply@site.example"}, URL: srv.URL}
+	msg := notify.Message{To: "a@example.com", Subject: "ইমেইল", Text: "One\nhttps://book.example/verify/x"}
 	if err := m.Send(t.Context(), msg); err != nil {
 		t.Fatal(err)
 	}
-	all := <-got
-	raw := all[strings.Index(all, "From: "):]
-	parsed, err := mail.ReadMessage(strings.NewReader(strings.ReplaceAll(strings.TrimSuffix(raw[:strings.Index(raw, "\r\n.\r\n")], ""), "\r\n..", "\r\n.")))
-	if err != nil {
-		t.Fatal(err)
+	want := map[string]any{
+		"sender": map[string]any{"name": "Site", "email": "no-reply@site.example"}, "to": []any{map[string]any{"email": "a@example.com"}},
+		"subject": "ইমেইল", "textContent": msg.Text,
 	}
-	if parsed.Header.Get("To") != "<a@example.com>" || parsed.Header.Get("Message-Id") == "" || !strings.Contains(all, "RCPT TO:<a@example.com>") {
-		t.Errorf("headers %v", parsed.Header)
-	}
-	if err := m.Send(t.Context(), notify.Message{To: "a@example.com\r\nBcc: x@example.com"}); err == nil {
-		t.Error("a line break got into a header")
+	if key != "secret-key" || !reflect.DeepEqual(got, want) {
+		t.Errorf("key %q, sent %v", key, got)
 	}
 
-	// Without encryption the password must never leave.
-	addr, _, got = smtpServer(t, false)
-	m.Host, m.Port, _ = net.SplitHostPort(addr)
-	if err := m.Send(t.Context(), msg); err == nil {
-		t.Error("sent without encryption")
-	}
-	if all := <-got; strings.Contains(all, "AUTH") {
-		t.Error("logged in without encryption")
+	// A refused email stops at once; a busy or empty account is tried again.
+	for _, tt := range []struct {
+		status int
+		code   string
+		stop   bool
+	}{{400, "invalid_parameter", true}, {401, "unauthorized", true}, {400, "not_enough_credits", false}, {402, "", false}, {429, "", false}, {500, "", false}} {
+		status, answer = tt.status, fmt.Sprintf(`{"code":%q,"message":"why"}`, tt.code)
+		err := m.Send(t.Context(), msg)
+		if err == nil || !strings.Contains(err.Error(), "why") || strings.Contains(err.Error(), "secret-key") {
+			t.Errorf("status %d: error %v", tt.status, err)
+		}
+		var refused *notify.BrevoError
+		if !errors.As(err, &refused) || refused.Permanent() != tt.stop {
+			t.Errorf("status %d %s: stop = %v, want %v", tt.status, tt.code, !tt.stop, tt.stop)
+		}
 	}
 }
 
@@ -379,7 +322,8 @@ func TestPush(t *testing.T) {
 	}
 	e.work()
 	e.want("owner", "Booking cancelled")
-	if m := e.out.got[host+"rahim"]; len(m) != 1 || !strings.HasPrefix(m[0].URL, "/b/") || strings.Contains(m[0].Body, "towel") {
+	if m := e.out.got[host+"rahim"]; len(m) != 1 || !strings.HasPrefix(m[0].URL, "/b/") || strings.Contains(m[0].Body, "towel") ||
+		m[0].Bangla.Title == "" || m[0].Bangla.Title == m[0].Title {
 		t.Errorf("message push %+v", m)
 	}
 	e.took("rahim")

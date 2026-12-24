@@ -177,7 +177,7 @@ Three plain questions cover every business we support:
 | Notifications (v1) | **In-site only, zero cost:** a `notifications` table + bell icon (HTMX polling every 30s), optional browser **Web Push** (`webpush-go`, VAPID keys, free) | No per-message cost |
 | Contact | `tel:` and `wa.me` click-to-chat links with pre-filled text | Free; uses the user's own phone |
 | Phone numbers | `nyaruka/phonenumbers`, stored in E.164, default country from the provider | Reliable matching and links |
-| Email | **Brevo** free plan (300 emails/day) over SMTP (`smtp-relay.brevo.com:587`, STARTTLS), behind a `Mailer` interface. In dev, `MAIL_DRIVER=console` prints emails to the terminal (no quota used); `MAIL_DRIVER=smtp` sends through the free tier. **Every send goes through an `EmailBudget` guard** (see §6) | Account emails only, kept under the free limit |
+| Email | **Brevo** free plan (300 emails/day) over its web API (`BREVO_API_KEY`), behind a `Mailer` interface. In dev, `MAIL_DRIVER=console` prints emails to the terminal (no quota used); `MAIL_DRIVER=brevo` sends through the free tier. **Every send goes through an `EmailBudget` guard** (see §6) | Account emails only, kept under the free limit |
 | Paid channels (later) | A `Notifier` interface (in-app and push now; customer email/SMS/WhatsApp API later) | Add channels without touching the engine |
 | Time | A `Clock` interface injected everywhere | Testable booking windows, cut-offs, reminders |
 | Deploy | Single binary + Docker + managed Postgres | Easy to run |
@@ -412,9 +412,9 @@ Recommended answers are filled in. Change any you disagree with, then tick it.
 - [x] Notifications: **no SMS, no booking emails in v1.** In-site bell + optional free web push + Call/WhatsApp links. *(decided 2026-12-15)*
 - [x] Email: **free-tier service, provider account emails only** (verify + password reset), protected by the email budget guard (§6). *(decided 2026-12-15)*
 - [x] Email service: **Brevo free plan**, **300 emails/day** for the whole account (resets daily, no rollover). Budget guard set to **280/day** (P2 stops at 224, the rest is reserved for password resets). No separate monthly cap (`EMAIL_MONTHLY_LIMIT=0`). *(decided 2026-12-15)*
-- [ ] Create the Brevo account, generate an **SMTP key** (Settings → SMTP & API), and note the SMTP login shown there
+- [ ] Create the Brevo account, generate an **API key** (`xkeysib-…`)
 - [ ] Optional: a **second Brevo account for development**, so testing real delivery can never use production's 300/day
-- [ ] Authenticate the sending domain in Brevo (SPF/DKIM records + DMARC) and use an address on it as `EMAIL_FROM`; it must not be the SMTP login
+- [ ] Authenticate the sending domain in Brevo (SPF/DKIM records + DMARC) and use an address on it as `EMAIL_FROM`
 - [x] Limit active bookings per phone number per provider: **3 upcoming**, the owner can change it
 - [ ] Payments: **no**, pay at the venue. Price shown for information only
 - [ ] Appointment preset: capacity 1, max 1, start every *duration*, reserves time when booked
@@ -507,11 +507,11 @@ Uses seeded providers; there's no provider UI yet.
 ---
 
 ## M4: Provider self-serve ✅ *(done 2026-12-24)*
-**Email is built but off in production** until `MAIL_DRIVER=smtp` is set (docs/OPERATIONS.md). While it is off, a page is live as soon as it is set up, and a lost password is reset with `app reset-password EMAIL`.
+**Email is built but off in production** until `MAIL_DRIVER=brevo` is set (docs/OPERATIONS.md). While it is off, a page is live as soon as it is set up, and a lost password is reset with `app reset-password EMAIL`.
 
 - [x] **People and places:** add, rename, archive; tick who does each service; own hours and time off for each. Customers and forms show no choice until there is more than one
 - [x] Sign up, log in, log out (bcrypt, sessions, rate-limited)
-- [x] `Mailer` with two drivers: `smtp` (free tier) and `console` (dev/tests, prints the email). `EmailBudget` counts every real send, including from dev, `EmailBudget` guard with P1 reserve, `email_log`, tests for the limits
+- [x] `Mailer` with two drivers: `brevo` (free tier, web API since 2026-12-24) and `console` (dev/tests, prints the email). `EmailBudget` counts every real send, including from dev, `EmailBudget` guard with P1 reserve, `email_log`, tests for the limits
 - [x] Email verification (public page goes live after verifying; "Resend" button with cooldown)
 - [x] Password reset by email (single-use token, expires in 1h, stored hashed; neutral wording)
 - [x] Change password (logs out other devices)
@@ -634,7 +634,7 @@ Deploy:
 - [ ] Calendar sync (Google/Outlook busy times → BusyBlocks; iCal feed for providers)
 - [ ] Embeddable booking widget for providers' own websites
 - [ ] Reports: revenue, peak hours, no-show rate
-- [ ] Multi-language UI
+- [x] Multi-language UI: English and Bangla (2026-12-24, see `internal/i18n`)
 - [ ] Subscription billing for providers (business model)
 - [ ] Marketplace / "find providers near me"
 
@@ -670,3 +670,4 @@ Deploy:
 11. **(2026-12-15) No paid messaging in v1.** Email and SMS are replaced by in-site notifications, optional free web push, and Call/WhatsApp links. Phone number is required and identifies customers. Added "My bookings", "Find my booking", the "Remind" button, the cancellation call list.
 12. **(2026-12-15) Email kept, on a budget.** A free-tier service sends only provider account emails (verify, password reset, security notices). An `EmailBudget` guard enforces daily/monthly limits, keeps 20% for critical emails, and stops abuse. Customer emails moved to "Later".
 13. **(2026-12-16) M2 built.** See the implementation notes under §7. Two M1 test-infrastructure bugs surfaced and were fixed: goose's global settings raced when tests migrated schemas in parallel (now serialized), and `dbtest` put `public` on the test `search_path`, so once CI's migration check left `public` migrated, test schemas silently skipped their migrations (the search path is now the test schema only).
+14. **(2026-12-24) Redesign and Bangla.** Every screen is drawn as a serial slip: a stub with the time, a tear line, one green and one marigold. Owners get a menu at the thumb on a phone and at the side on a computer. The homepage shows Log in and Sign up on every screen size. GSAP, ScrollTrigger and Lenis are gone: the homepage needs one small script. All pages, account emails and notifications are in English and Bangla. Setup starts with 24 cards, one for each type of business (Yoga, Gym and Dance are separate); no migration, the type is free text.

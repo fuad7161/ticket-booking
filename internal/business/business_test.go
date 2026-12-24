@@ -99,7 +99,7 @@ func TestCreate(t *testing.T) {
 	} {
 		_, err := e.svc.Create(e.ctx, b.ID, c.in)
 		var v Invalid
-		if !errors.As(err, &v) || v[c.field] == "" || len(v) != 1 {
+		if !errors.As(err, &v) || v[c.field].Empty() || len(v) != 1 {
 			t.Errorf("%+v: got %v, want a problem with %q only", c.in, err, c.field)
 		}
 	}

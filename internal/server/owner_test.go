@@ -71,7 +71,7 @@ func TestOwnerSignsUp(t *testing.T) {
 	}
 	v.goesTo(v.do("GET", "/dashboard", nil), "/setup")
 	v.goesTo(v.do("GET", "/login", nil), "/dashboard")
-	s.want(v.do("GET", "/setup", nil), 200, "What do you run?", "Turf or sports ground")
+	s.want(v.do("GET", "/setup", nil), 200, "What do you run?", "Football turf", "Yoga", "Gym", "Dance")
 	s.want(v.do("GET", "/setup?type=other", nil), 200, "Bangladesh", "book.example/")
 	s.want(v.do("POST", "/setup", about("Salon", s.p.Provider.Slug)), 422, "already uses that link", `value="Salon"`)
 	s.want(v.do("POST", "/setup", about("Salon", "login")), 422, "Try another one")
@@ -360,6 +360,7 @@ func TestOwnerWordsPerType(t *testing.T) {
 	s := newSite(t)
 	for kind, words := range map[string][]string{
 		"barber": {"New service", "Haircut", "How many barbers do you have?"}, "doctor": {"New visit", "Visit fee (BDT)", "How many doctors do you have?"},
+		"gym": {"New class", "Strength training"}, "dentist": {"New visit", "How many dentists do you have?"}, "badminton": {"New game", "How many courts for this game?"},
 		"yoga":  {"New class", "How many people can join?", "How many people can one customer book for?"},
 		"event": {"New event", "Ticket price (BDT)", "How many tickets?"},
 		"tutor": {"New lesson", "How many teachers do you have?"}, "room": {"New service", "What is it for?", "How many rooms for this?"},

@@ -1,3 +1,12 @@
+> **Replaced on 2026-12-24.** This was the brief for the first homepage. The site now follows the design below, on every page; the rest of this file is kept for history. GSAP, ScrollTrigger and Lenis are no longer used.
+>
+> - **Idea:** the serial slip you get at the counter. A booking is a slip: the time on a stub, a dashed tear line, notches.
+> - **Colours** (`web/styles/input.css`): pale green counter (`paper`), white slips, evergreen (`brand`) for actions, marigold (`sun`) only for "your slip", new things and the owner's + button. Red only for cancelling.
+> - **Type:** Anek Latin + Anek Bangla, one family for both languages. Never below 14px.
+> - **Layout:** one column on a phone. Lists are separate cards, one for each thing, with a fitting picture. Choices are tiles with a colored icon; the color shows what belongs together (`area-*` in `pages.css`). One main button per screen; rare things under "More".
+> - **Motion:** the slip prints once, when a booking is made. Nothing else moves, and nothing moves for people who turned motion off.
+> - **Words:** short, everyday, in both languages (`internal/i18n/bn.go`).
+
 # Premium SaaS Website — Design & Motion Engineering Brief
 
 ## Role

@@ -1,90 +1,114 @@
 @import "tailwindcss";
+@import "./pages.css";
+@import "./slips.css";
 @import "./landing.css";
-@import "./booking.css";
-@import "./owner.css";
 
 @source "../components";
 
 /* ---------- Design tokens ----------
-   One brand colour (evergreen), warm neutrals ("ink" on "paper") and one
-   small warm accent for "new" states. Everything else derives from these. */
+   The idea: a "serial" is the paper slip you get at the counter. Bookings
+   look like slips with a tear line, on a calm green counter. Evergreen is for
+   what you can do, marigold only for your slip and what is new. */
 @theme {
-  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-sans: "Anek Latin", "Anek Bangla", ui-sans-serif, system-ui, -apple-system, "Segoe UI", "Noto Sans Bengali", sans-serif;
 
-  --color-paper: #fafaf7;
+  --color-paper: #e9f0ea;
 
-  --color-ink-950: #0a1014;
-  --color-ink-900: #111a1f;
-  --color-ink-800: #1d282e;
-  --color-ink-700: #2d3940;
-  --color-ink-600: #45525a;
-  --color-ink-500: #5d6a72;
-  --color-ink-400: #88939a;
-  --color-ink-300: #b8c0c5;
-  --color-ink-200: #dde2e4;
-  --color-ink-100: #edf0f0;
-  --color-ink-50: #f5f6f5;
+  --color-ink-950: #0b1f17;
+  --color-ink-900: #142a21;
+  --color-ink-800: #21382e;
+  --color-ink-700: #34493f;
+  --color-ink-600: #4a5e54;
+  --color-ink-500: #64766d;
+  --color-ink-400: #8b9b93;
+  --color-ink-300: #b7c4bd;
+  --color-ink-200: #d5dfd8;
+  --color-ink-100: #e6ede8;
+  --color-ink-50: #f4f8f5;
 
-  --color-brand-50: #edf8f4;
-  --color-brand-100: #d4efe5;
-  --color-brand-200: #a9dfcc;
-  --color-brand-300: #73c8ab;
-  --color-brand-400: #3eab88;
-  --color-brand-500: #17906d;
-  --color-brand-600: #0c7759;
-  --color-brand-700: #0b5f49;
-  --color-brand-800: #0c4b3b;
-  --color-brand-900: #0b3d31;
+  --color-brand-50: #e8f6ef;
+  --color-brand-100: #cdebdd;
+  --color-brand-200: #9fd8be;
+  --color-brand-300: #64bd97;
+  --color-brand-400: #2c9f74;
+  --color-brand-500: #12855d;
+  --color-brand-600: #0a6e4c;
+  --color-brand-700: #085a3e;
+  --color-brand-800: #084732;
+  --color-brand-900: #073325;
 
-  --color-sun-400: #f6b13d;
-  --color-sun-100: #fdf0d6;
+  --color-sun-100: #fff2cc;
+  --color-sun-300: #ffd769;
+  --color-sun-400: #ffc42e;
+  --color-sun-500: #eda900;
+  --color-sun-900: #5c3f00;
+
+  --color-stop: #b3362c;
 
   --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
-  --ease-out-quart: cubic-bezier(0.25, 1, 0.5, 1);
-
-  --shadow-soft: 0 1px 2px rgb(10 16 20 / 0.04), 0 6px 20px -8px rgb(10 16 20 / 0.1);
-  --shadow-lift: 0 2px 4px rgb(10 16 20 / 0.04), 0 18px 40px -16px rgb(10 16 20 / 0.22);
-  --shadow-float: 0 1px 2px rgb(10 16 20 / 0.05), 0 24px 60px -20px rgb(10 16 20 / 0.28);
 }
 
 @font-face {
-  font-family: "Inter";
+  font-family: "Anek Latin";
   font-style: normal;
-  font-weight: 100 900;
+  font-weight: 100 800;
   font-display: swap;
-  src: url("/static/fonts/inter-latin-wght-normal.woff2") format("woff2");
+  src: url("/static/fonts/anek-latin-latin-wght-normal.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Anek Bangla";
+  font-style: normal;
+  font-weight: 100 800;
+  font-display: swap;
+  src: url("/static/fonts/anek-bangla-bengali-wght-normal.woff2") format("woff2");
+  unicode-range: U+0951-0952, U+0964-0965, U+0980-09FE, U+200C-200D, U+25CC;
 }
 
 @layer base {
   html {
-    font-feature-settings: "cv11", "ss01";
     -webkit-tap-highlight-color: transparent;
+    scroll-padding-top: 5rem;
+  }
+  body {
+    @apply bg-paper text-ink-900 antialiased;
+    font-size: 1.0625rem;
+  }
+  /* Bangla letters are taller, with marks above and below. */
+  html:lang(bn) body {
+    line-height: 1.65;
+  }
+  h1, h2, h3 {
+    text-wrap: balance;
   }
   ::selection {
-    background: var(--color-brand-200);
+    background: var(--color-sun-300);
     color: var(--color-ink-950);
   }
   :focus-visible {
-    outline: 2px solid var(--color-brand-500);
-    outline-offset: 3px;
+    outline: 2.5px solid var(--color-brand-500);
+    outline-offset: 2px;
+  }
+  button, summary, [type="checkbox"], [type="radio"], select {
+    cursor: pointer;
   }
 }
 
-@layer components {
-  .btn {
-    @apply inline-flex items-center justify-center rounded-lg bg-ink-900 px-4 py-2.5 text-sm font-medium text-white
-      hover:bg-ink-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink-900
-      disabled:opacity-50;
-  }
-
-  .toast {
-    @apply fixed inset-x-4 bottom-4 z-50 mx-auto max-w-md rounded-lg bg-ink-900 px-4 py-3 text-sm text-white shadow-lg;
-  }
-}
-
-/* While an HTMX request runs, disable the element that triggered it
-   (prevents double submits together with the idempotency key). */
-.htmx-request.btn,
-.htmx-request .btn[type="submit"] {
+/* While an HTMX request runs, a second tap does nothing. */
+.htmx-request button[type="submit"] {
   @apply pointer-events-none opacity-60;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+@media print {
+  .no-print, .skip-link, .tabs, .side {
+    display: none !important;
+  }
 }
