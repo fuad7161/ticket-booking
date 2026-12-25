@@ -199,7 +199,7 @@ func TestNoBareText(t *testing.T) {
 	attr := regexp.MustCompile(`(?:aria-label|placeholder|title|alt)="([^"]+)"`)
 	word := regexp.MustCompile(`[A-Za-z]{2,}`)
 	attribute := regexp.MustCompile(`^ (open|checked|selected|autofocus|data-[a-z-]+)$`)
-	same := []string{"WhatsApp", "SMS", "English", "K7QX 3MWD", "karims-barber"}
+	same := []string{"WhatsApp", "SMS", "English", "K7QX 3MWD", "9BC4XK72LM", "karims-barber"}
 	walk(t, "web/components", "_templ.go", func(path string) {
 		file, err := parser.ParseFile(token.NewFileSet(), path, nil, 0)
 		if err != nil {

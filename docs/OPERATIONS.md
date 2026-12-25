@@ -58,6 +58,22 @@ It signs up test businesses, so never point it at production.
 | `app reset-password EMAIL` | New random password |
 | `app email-usage` | Emails today and this month |
 | `app check` | Checks that all bookings add up |
+| `app payments` | Subscription payments waiting to be checked |
+| `app confirm-payment N` / `reject-payment N` | The money arrived / it didn't |
 
-## 8. Customer data
+## 8. Subscriptions
+Off until you set `SUBSCRIPTION_PAY_TO`, the number shown to owners, such as `01711-000000 (bKash, Nagad: Send Money)`. While it is off nobody pays, nothing closes, and owners can't add a second business. `SUBSCRIPTION_PRICE` is whole taka a month for each business (default 200).
+
+**Set it well before the first owner's 3 free months end.** The months count from sign-up (for owners from before migration 8: from the day it ran), also while it is off. A page whose months and 7 extra days are over closes the moment you turn it on.
+
+When an owner pays, an alert says so (section 4; without a webhook, look at `app payments` every day). Then:
+1. Find the transaction in your bKash or Nagad app. **Check the amount too:** owners type only the ID.
+2. `app confirm-payment N`, or `reject-payment N` if it isn't there. The owner sees the answer on their Subscription page.
+
+Do it the same day: a new business stays closed until you confirm. Render's free plan has no shell, so run the command on your computer with the production `DATABASE_URL`.
+
+## 9. QR codes and the address
+A QR code holds the full address, such as `https://bookmyserial.com/dbox`. Set the final domain (`BASE_URL`) **before** owners print codes. If the domain ever changes, keep the old one and redirect it, or every printed code stops working.
+
+## 10. Customer data
 A customer's name and phone number are removed 24 months after their last visit (`RETENTION_MONTHS`, 0 = never), or at once with "Delete this customer's data" on a booking. Backups keep them until the backup file is deleted. Have a lawyer read `/privacy` and `/terms` before you rely on them.

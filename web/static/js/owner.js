@@ -4,16 +4,23 @@
   var name = document.querySelector("[data-link-from]");
   var link = document.querySelector("[data-link]");
   if (name && link) {
-    var preview = document.querySelector("[data-link-preview]");
     var own = link.value !== "";
+    var check = function () { link.dispatchEvent(new Event("link:changed")); }; // asks the server
     var slug = function (s) {
       return s.toLowerCase().replace(/['’.]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+/, "").slice(0, 50).replace(/-+$/, "");
     };
-    var show = function () { if (preview) preview.textContent = link.value; };
     name.addEventListener("input", function () {
-      if (!own) { link.value = slug(name.value); show(); }
+      if (!own) { link.value = slug(name.value); check(); }
     });
-    link.addEventListener("input", function () { own = link.value !== ""; show(); });
+    link.addEventListener("input", function () { own = link.value !== ""; });
+    document.addEventListener("click", function (e) { // a free link instead of a taken one
+      var use = e.target.closest("[data-use-link]");
+      if (!use) return;
+      link.value = use.dataset.useLink;
+      own = true;
+      check();
+      link.focus();
+    });
   }
 
   // Start with the place that has the browser's timezone.
@@ -53,7 +60,7 @@
       if (!open.length) return;
       var from = open[0].querySelectorAll("input[type=time]");
       open.slice(1).forEach(function (d) {
-        d.querySelectorAll("input[type=time]").forEach(function (input, i) { input.value = from[i].value; });
+        d.querySelectorAll("input[type=time]").forEach(function (input, i) { input.value = from[i].value; input.dispatchEvent(new Event("pick:refresh", { bubbles: true })); });
       });
     });
   }
@@ -67,6 +74,7 @@
       var row = list.lastElementChild.cloneNode(true);
       row.querySelector("input").value = "";
       list.appendChild(row);
+      row.querySelector("input").dispatchEvent(new Event("pick:refresh", { bubbles: true }));
       row.querySelector("select").focus();
     });
   }
@@ -133,6 +141,21 @@
         }).catch(stop);
       });
     });
+  }
+
+  // Say which business a form is about: another one may be open in this
+  // browser since. Before other listeners, so HTMX sends it too.
+  var business = document.querySelector("[data-business]");
+  if (business) {
+    document.addEventListener("submit", function (e) {
+      var form = e.target;
+      if (form.method !== "post" || form.querySelector("[name=open_business]")) return;
+      var input = document.createElement("input");
+      input.type = "hidden";
+      input.name = "open_business";
+      input.value = business.dataset.business;
+      form.appendChild(input);
+    }, true);
   }
 
   // One tap, one request.

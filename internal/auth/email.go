@@ -266,7 +266,7 @@ func (s *Service) audit(ctx context.Context, q *store.Queries, a store.Account, 
 }
 
 // SetDisabled turns an account off (abuse) or on again: no login, and its
-// public page is gone. Bookings stay. For the operator's command line only.
+// public pages are gone. Bookings stay. For the operator's command line only.
 func (s *Service) SetDisabled(ctx context.Context, email string, off bool) error {
 	a, err := s.find(ctx, email)
 	if err != nil {
@@ -286,12 +286,18 @@ func (s *Service) SetDisabled(ctx context.Context, email string, off bool) error
 		if err := q.SetAccountDisabled(ctx, store.SetAccountDisabledParams{ID: a.ID, DisabledAt: at}); err != nil {
 			return err
 		}
-		if a.ProviderID == nil {
-			return nil
-		}
-		if err := q.SetProviderArchived(ctx, store.SetProviderArchivedParams{ID: *a.ProviderID, ArchivedAt: at}); err != nil {
+		all, err := q.ListAccountProviders(ctx, a.ID)
+		if err != nil {
 			return err
 		}
-		return booking.AuditTx(ctx, q, *a.ProviderID, booking.System, action, "account", a.ID, nil, nil)
+		for _, p := range all {
+			if err := q.SetProviderArchived(ctx, store.SetProviderArchivedParams{ID: p.ID, ArchivedAt: at}); err != nil {
+				return err
+			}
+			if err := booking.AuditTx(ctx, q, p.ID, booking.System, action, "account", a.ID, nil, nil); err != nil {
+				return err
+			}
+		}
+		return nil
 	})
 }

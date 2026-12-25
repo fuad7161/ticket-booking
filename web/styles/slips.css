@@ -173,6 +173,108 @@
   }
 }
 
+/* ---------- choosing a date or a time (pick.js) ---------- */
+@layer components {
+  .pick-field {
+    @apply pointer-events-none absolute size-px overflow-hidden border-0 p-0 opacity-0;
+  }
+  .pick-button {
+    @apply cursor-pointer truncate text-left font-semibold tabular-nums hover:border-brand-600;
+  }
+  .pick-button.is-empty {
+    @apply font-normal text-ink-600;
+  }
+  .pick-date {
+    @apply bg-no-repeat pr-10 pl-3.5;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%230b6e4a' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='4' width='18' height='18' rx='2'/%3E%3Cpath d='M16 2v4M8 2v4M3 10h18'/%3E%3C/svg%3E");
+    background-position: right 0.625rem center;
+    background-size: 1.25rem;
+  }
+  .pick-button.input-time {
+    @apply text-center;
+  }
+  html:lang(bn) .pick-button.input-time {
+    @apply text-[0.9375rem];
+  }
+  /* At the thumb on a phone, in the middle on a computer. */
+  .pick-sheet {
+    @apply m-0 mt-auto max-h-[92dvh] w-full max-w-none overflow-y-auto rounded-t-3xl bg-white p-4 pb-6 text-ink-950 sm:m-auto sm:max-w-sm sm:rounded-3xl sm:p-5;
+  }
+  .pick-sheet::backdrop {
+    background: rgb(10 30 22 / 0.5);
+  }
+  .pick-head, .pick-bar {
+    @apply flex items-center justify-between gap-3;
+  }
+  .pick-title {
+    @apply min-w-0 text-lg leading-snug font-bold;
+  }
+  .pick-close, .pick-step {
+    @apply grid size-11 flex-none place-items-center rounded-xl text-2xl leading-none text-ink-900 hover:bg-brand-50 disabled:invisible;
+  }
+  .pick-quick {
+    @apply mt-2 flex flex-wrap gap-2;
+  }
+  .pick-quick .choice {
+    @apply px-3;
+  }
+  .pick-bar {
+    @apply mt-3;
+  }
+  .pick-month {
+    @apply text-lg font-bold;
+  }
+  .pick-days {
+    @apply mt-1 grid grid-cols-7 justify-items-center gap-y-1;
+  }
+  .pick-weekday {
+    @apply py-1 text-sm text-ink-600;
+  }
+  .pick-day {
+    @apply relative grid size-11 place-items-center rounded-full text-[1.0625rem] font-semibold tabular-nums hover:bg-brand-50 disabled:font-normal disabled:text-ink-400 disabled:hover:bg-transparent;
+  }
+  .pick-day.is-today {
+    @apply ring-[1.5px] ring-brand-600 ring-inset;
+  }
+  .pick-day.is-free::after {
+    @apply absolute bottom-1 size-1.5 rounded-full bg-brand-600;
+    content: "";
+  }
+  .pick-day.is-on, .pick-sheet .time.is-on {
+    @apply bg-brand-700 text-white ring-brand-700;
+  }
+  .pick-day.is-on::after {
+    @apply bg-white;
+  }
+  .pick-note {
+    @apply mt-3 text-[0.9375rem] text-ink-600;
+  }
+  .pick-clock {
+    @apply mt-1 text-center text-3xl font-bold tabular-nums;
+  }
+  .pick-half {
+    @apply mt-3 grid grid-cols-2 gap-2;
+  }
+  .pick-half .choice {
+    @apply justify-center;
+  }
+  .pick-sheet .part {
+    @apply mt-3;
+  }
+  .pick-hours, .pick-minutes {
+    @apply mt-1.5 grid grid-cols-6 gap-1.5;
+  }
+  .pick-sheet .time {
+    @apply min-h-11 py-1;
+  }
+  .pick-foot {
+    @apply mt-5 flex gap-2.5;
+  }
+  .pick-foot > * {
+    @apply flex-1;
+  }
+}
+
 @keyframes print {
   from {
     clip-path: inset(0 0 100% 0);

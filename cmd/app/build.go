@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"strconv"
 	"text/tabwriter"
 	"time"
 
@@ -17,6 +18,7 @@ import (
 	"github.com/riverqueue/river/riverdriver/riverpgxv5"
 
 	"bookingapp/internal/auth"
+	"bookingapp/internal/billing"
 	"bookingapp/internal/booking"
 	"bookingapp/internal/business"
 	"bookingapp/internal/maintenance"
@@ -66,7 +68,7 @@ func build(cfg config.Config, logger *slog.Logger, pool *pgxpool.Pool, clk clock
 	}
 	deps := server.Deps{
 		Config: cfg, Logger: logger, Clock: clk, DB: pool, Queries: store.New(pool), Bookings: engine,
-		Business: business.New(pool, clk, gen),
+		Business: business.New(pool, clk, gen), Billing: subscriptions(cfg, logger, pool, clk),
 	}
 	// These jobs stay registered with push off: some may still be waiting.
 	sender := &notify.Sender{DB: pool, Clock: clk, Engine: engine, Pusher: noPush{}}
@@ -120,6 +122,10 @@ func emailBudget(cfg config.Config, logger *slog.Logger, pool *pgxpool.Pool, clk
 	return &notify.Budget{DB: pool, Clock: clk, Log: logger, Daily: cfg.Mail.DailyLimit, Monthly: cfg.Mail.MonthlyLimit}
 }
 
+func subscriptions(cfg config.Config, logger *slog.Logger, pool *pgxpool.Pool, clk clock.Clock) *billing.Service {
+	return &billing.Service{DB: pool, Clock: clk, Log: logger, PayTo: cfg.SubscriptionPayTo, Price: int64(cfg.SubscriptionPrice) * 100}
+}
+
 // vapidKeys prints a new key pair for web push. It needs no settings.
 func vapidKeys() error {
 	private, public, err := webpush.GenerateVAPIDKeys()
@@ -145,7 +151,7 @@ func admin(ctx context.Context, cfg config.Config, logger *slog.Logger, cmd stri
 			return err
 		}
 		w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
-		fmt.Fprintln(w, "EMAIL\tBUSINESS\tLINK\tBOOKINGS\tJOINED\tSTATE")
+		fmt.Fprintln(w, "EMAIL\tBUSINESS\tLINK\tBOOKINGS\tJOINED\tPLAN\tSTATE")
 		for _, r := range rows {
 			state := "ok"
 			switch {
@@ -154,7 +160,11 @@ func admin(ctx context.Context, cfg config.Config, logger *slog.Logger, cmd stri
 			case r.ConfirmedAt == nil:
 				state = "email not confirmed"
 			}
-			fmt.Fprintf(w, "%s\t%s\t/%s\t%d\t%s\t%s\n", r.Email, r.Business, r.Slug, r.Bookings, r.CreatedAt.Format("2006-01-02"), state)
+			plan := r.Plan
+			if r.OpenUntil != nil {
+				plan += " until " + r.OpenUntil.Format("2006-01-02")
+			}
+			fmt.Fprintf(w, "%s\t%s\t/%s\t%d\t%s\t%s\t%s\n", r.Email, r.Business, r.Slug, r.Bookings, r.CreatedAt.Format("2006-01-02"), plan, state)
 		}
 		return w.Flush()
 	case "disable", "enable":
@@ -169,6 +179,43 @@ func admin(ctx context.Context, cfg config.Config, logger *slog.Logger, cmd stri
 			return err
 		}
 		fmt.Printf("%s: %sd\n", args[0], cmd)
+	case "payments":
+		rows, err := store.New(pool).ListPendingPayments(ctx)
+		if err != nil {
+			return err
+		}
+		if len(rows) == 0 {
+			fmt.Println("No payment is waiting.")
+			return nil
+		}
+		w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
+		fmt.Fprintln(w, "PAYMENT\tTRANSACTION\tAMOUNT\tMONTHS\tBUSINESS\tLINK\tPHONE\tSENT")
+		for _, r := range rows {
+			fmt.Fprintf(w, "%d\t%s\t%s %d\t%d\t%s\t/%s\t%s\t%s\n", r.ID, r.Reference, r.Currency, r.AmountMinor/100, r.Months, r.Business, r.Slug, r.Phone, r.CreatedAt.Format("2006-01-02 15:04"))
+		}
+		return w.Flush()
+	case "confirm-payment", "reject-payment":
+		if len(args) != 1 {
+			return fmt.Errorf("use: app %s NUMBER (see app payments)", cmd)
+		}
+		id, err := strconv.ParseInt(args[0], 10, 64)
+		if err != nil {
+			return fmt.Errorf("%q isn't a payment number (see app payments)", args[0])
+		}
+		subs := subscriptions(cfg, logger, pool, clock.Real{})
+		if cmd == "reject-payment" {
+			p, err := subs.Reject(ctx, id)
+			if err != nil {
+				return err
+			}
+			fmt.Printf("Payment %d refused. %s is asked to check the transaction ID.\n", id, p.Name)
+			return nil
+		}
+		p, err := subs.Confirm(ctx, id)
+		if err != nil {
+			return err
+		}
+		fmt.Printf("Payment %d confirmed. %s is paid until %s.\n", id, p.Name, p.OpenUntil.Format("2006-01-02"))
 	case "email-usage":
 		u, err := emailBudget(cfg, logger, pool, clock.Real{}).Usage(ctx)
 		if err != nil {

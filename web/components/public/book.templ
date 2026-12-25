@@ -81,7 +81,7 @@ templ TimePicker(p Picker) {
 						<input type="hidden" name="with" value={ p.With }/>
 					}
 					<label for="date" class="sr-only">{ say(ctx, "Another date") }</label>
-					<input id="date" type="date" name="date" value={ p.Date } min={ p.Min } max={ p.Max } class="input h-11 w-39 px-2.5 text-base" title={ say(ctx, "Another date") }/>
+					<input id="date" type="date" name="date" value={ p.Date } min={ p.Min } max={ p.Max } data-free={ p.Free } data-today={ p.Min } data-text={ say(ctx, "Another date") } required class="input h-11 w-auto pr-10 pl-3 text-base" title={ say(ctx, "Another date") }/>
 					<noscript><button type="submit" class="btn-secondary btn-sm">{ say(ctx, "Show") }</button></noscript>
 				</form>
 			</div>

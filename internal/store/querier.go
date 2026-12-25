@@ -42,6 +42,7 @@ type Querier interface {
 	CreateResource(ctx context.Context, arg CreateResourceParams) (Resource, error)
 	CreateService(ctx context.Context, arg CreateServiceParams) (Service, error)
 	CreateSession(ctx context.Context, arg CreateSessionParams) error
+	DecideSubscriptionPayment(ctx context.Context, arg DecideSubscriptionPaymentParams) (int64, error)
 	DeleteAvailabilityRule(ctx context.Context, arg DeleteAvailabilityRuleParams) (int64, error)
 	DeleteCustomerPush(ctx context.Context, arg DeleteCustomerPushParams) error
 	DeleteExpiredSessions(ctx context.Context, now time.Time) error
@@ -80,8 +81,11 @@ type Querier interface {
 	GetProvider(ctx context.Context, id int64) (Provider, error)
 	GetProviderBySlug(ctx context.Context, slug string) (Provider, error)
 	GetService(ctx context.Context, arg GetServiceParams) (Service, error)
+	// open_provider_id is the business this browser has open; NULL: the first one.
 	GetSessionAccount(ctx context.Context, arg GetSessionAccountParams) (GetSessionAccountRow, error)
 	GetSlot(ctx context.Context, arg GetSlotParams) (Slot, error)
+	// For the operator's command line.
+	GetSubscriptionPayment(ctx context.Context, id int64) (SubscriptionPayment, error)
 	GetTimeOff(ctx context.Context, arg GetTimeOffParams) (GetTimeOffRow, error)
 	InsertAuditLog(ctx context.Context, arg InsertAuditLogParams) error
 	InsertBooking(ctx context.Context, arg InsertBookingParams) (int64, error)
@@ -100,10 +104,14 @@ type Querier interface {
 	InsertSlotBusyBlock(ctx context.Context, arg InsertSlotBusyBlockParams) error
 	// Overlaps with busy time are skipped (busy_blocks_no_overlap), not errors.
 	InsertSlotBusyBlocks(ctx context.Context, arg InsertSlotBusyBlocksParams) (int64, error)
+	InsertSubscriptionPayment(ctx context.Context, arg InsertSubscriptionPaymentParams) (SubscriptionPayment, error)
 	InsertTimeOff(ctx context.Context, arg InsertTimeOffParams) (int64, error)
 	IsPhoneBlocked(ctx context.Context, arg IsPhoneBlockedParams) (bool, error)
 	// This person or place does this service.
 	LinkServiceResource(ctx context.Context, arg LinkServiceResourceParams) error
+	// Subscriptions: which businesses an owner has, and what they paid.
+	// Every business of an owner, the first one first.
+	ListAccountProviders(ctx context.Context, accountID int64) ([]Provider, error)
 	ListAccountTokenTimes(ctx context.Context, arg ListAccountTokenTimesParams) ([]time.Time, error)
 	// For the operator's command line.
 	ListAccountsForAdmin(ctx context.Context) ([]ListAccountsForAdminRow, error)
@@ -133,6 +141,8 @@ type Querier interface {
 	// ignore_slot_id: a block to look past, because the booking being moved is
 	// the only one holding it.
 	ListOpenSlots(ctx context.Context, arg ListOpenSlotsParams) ([]ListOpenSlotsRow, error)
+	// For the operator's command line: what has to be checked, oldest first.
+	ListPendingPayments(ctx context.Context) ([]ListPendingPaymentsRow, error)
 	ListProviderNews(ctx context.Context, providerID int64) ([]ListProviderNewsRow, error)
 	ListProviderPush(ctx context.Context, providerID int64) ([]PushSubscription, error)
 	// Everyone and everything that can be booked, archived ones included.
@@ -149,6 +159,10 @@ type Querier interface {
 	ListServices(ctx context.Context, providerID int64) ([]Service, error)
 	// Services that have at least one future time customers could see.
 	ListServicesWithTimes(ctx context.Context, arg ListServicesWithTimesParams) ([]int64, error)
+	// One business's payments, newest first.
+	ListSubscriptionPayments(ctx context.Context, providerID int64) ([]SubscriptionPayment, error)
+	// Which of these links some business has already.
+	ListTakenSlugs(ctx context.Context, slugs []string) ([]string, error)
 	ListTimeOff(ctx context.Context, arg ListTimeOffParams) ([]ListTimeOffRow, error)
 	// Open sessions that should hold their time but don't, because of time off.
 	ListUnblockedSessionsIn(ctx context.Context, arg ListUnblockedSessionsInParams) ([]int64, error)
@@ -193,10 +207,14 @@ type Querier interface {
 	SetEmailStatus(ctx context.Context, arg SetEmailStatusParams) error
 	SetManageTokenHash(ctx context.Context, arg SetManageTokenHashParams) error
 	SetProviderArchived(ctx context.Context, arg SetProviderArchivedParams) error
+	SetProviderPlan(ctx context.Context, arg SetProviderPlanParams) error
 	SetResourceArchived(ctx context.Context, arg SetResourceArchivedParams) (int64, error)
 	// A group service has one session per rule: end = start + duration.
 	SetRulesOneSession(ctx context.Context, arg SetRulesOneSessionParams) error
 	SetServiceArchived(ctx context.Context, arg SetServiceArchivedParams) (int64, error)
+	// Opens another business in one browser, only when it is the owner's own.
+	SetSessionProvider(ctx context.Context, arg SetSessionProviderParams) (int64, error)
+	SetShownTogether(ctx context.Context, arg SetShownTogetherParams) error
 	SetSlotStatus(ctx context.Context, arg SetSlotStatusParams) error
 	SlotHasBusyBlock(ctx context.Context, arg SlotHasBusyBlockParams) (bool, error)
 	UnblockPhone(ctx context.Context, arg UnblockPhoneParams) (int64, error)

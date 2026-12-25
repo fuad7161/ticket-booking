@@ -1,8 +1,10 @@
 package server
 
 import (
+	"cmp"
 	"errors"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/jackc/pgx/v5"
@@ -20,6 +22,7 @@ import (
 type owned struct {
 	business
 	login login
+	pays  bool // subscriptions are on
 }
 
 // login is the logged-in visitor.
@@ -84,6 +87,10 @@ func (s *Server) ownerOf(next func(http.ResponseWriter, *http.Request, owned)) h
 			redirect(w, r, "/setup")
 			return
 		}
+		if !s.rightBusiness(w, r, l) {
+			return
+		}
+		r = r.WithContext(owner.WithBusiness(r.Context(), *l.ProviderID))
 		p, err := s.Queries.GetProvider(r.Context(), *l.ProviderID)
 		if err != nil {
 			s.fail(w, r, err)
@@ -94,8 +101,42 @@ func (s *Server) ownerOf(next func(http.ResponseWriter, *http.Request, owned)) h
 			s.fail(w, r, err)
 			return
 		}
-		next(w, r, owned{b, l})
+		next(w, r, owned{b, l, s.Billing.On()})
 	})
+}
+
+// rightBusiness is for owners of several. ?business=7 opens that one first:
+// the list of businesses and notifications link like this. A form that was
+// made for another one than is open now is refused. When it returns false the
+// response is written.
+func (s *Server) rightBusiness(w http.ResponseWriter, r *http.Request, l login) bool {
+	if r.Method == http.MethodPost {
+		if !s.parseForm(w, r) {
+			return false
+		}
+		if made := r.PostForm.Get("open_business"); made != "" && made != strconv.FormatInt(*l.ProviderID, 10) {
+			s.message(w, r, http.StatusConflict, "Nothing was changed",
+				"You opened another of your businesses in the meantime. Switch back under Your businesses, then try again.")
+			return false
+		}
+		return true
+	}
+	u := *r.URL
+	q := u.Query()
+	if !q.Has("business") {
+		return true
+	}
+	if id, err := strconv.ParseInt(q.Get("business"), 10, 64); err == nil && id != *l.ProviderID {
+		// Someone else's changes nothing: the page then shows the open one.
+		if _, err := s.Auth.OpenBusiness(r.Context(), l.token, id); err != nil {
+			s.fail(w, r, err)
+			return false
+		}
+	}
+	q.Del("business")
+	u.RawQuery = q.Encode()
+	redirect(w, r, u.RequestURI())
+	return false
 }
 
 // guest is for sign up and log in: someone already logged in goes on.
@@ -211,7 +252,7 @@ func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
 
 // ownerNav is empty before setup.
 func (s *Server) ownerNav(r *http.Request, l login, current string) (owner.Nav, error) {
-	n := owner.Nav{Current: current}
+	n := owner.Nav{Current: current, Pays: s.Billing.On()}
 	if l.ProviderID != nil {
 		p, err := s.Queries.GetProvider(r.Context(), *l.ProviderID)
 		if err != nil {
@@ -274,7 +315,10 @@ func (s *Server) changePassword(w http.ResponseWriter, r *http.Request, l login)
 }
 
 func (s *Server) setupForm(l i18n.Lang, f owner.SetupForm) owner.SetupForm {
-	f.Host = s.Config.BaseURL.Host + "/"
+	f.Check.Host = s.Config.BaseURL.Host + "/"
+	if f.Action == addURL {
+		f.Price = s.monthly(l)
+	}
 	for _, p := range businesses.Places {
 		f.Places = append(f.Places, owner.PlaceOption{Zone: p.Zone, Name: l.T(p.Name)})
 	}
@@ -286,37 +330,58 @@ func (s *Server) setupPage(w http.ResponseWriter, r *http.Request, l login) {
 		redirect(w, r, "/dashboard")
 		return
 	}
+	s.showSetup(w, r, "/setup")
+}
+
+// showSetup asks for the type, then about the business. action is the page's
+// address: the first business, or one more.
+func (s *Server) showSetup(w http.ResponseWriter, r *http.Request, action string) {
 	kind := r.URL.Query().Get("type")
 	if kind == "" {
-		s.render(w, r, http.StatusOK, owner.TypePage(owner.AllWords(lang(r))))
+		s.render(w, r, http.StatusOK, owner.TypePage(owner.AllWords(lang(r)), action))
 		return
 	}
-	s.render(w, r, http.StatusOK, owner.SetupPage(s.setupForm(lang(r), owner.SetupForm{Words: owner.WordsFor(lang(r), kind), Fresh: true})))
+	s.render(w, r, http.StatusOK, owner.SetupPage(s.setupForm(lang(r), owner.SetupForm{Action: action, Words: owner.WordsFor(lang(r), kind), Fresh: true})))
 }
 
 func (s *Server) setup(w http.ResponseWriter, r *http.Request, l login) {
-	if !s.parseForm(w, r) {
+	in, ok := s.setupInput(w, r)
+	if !ok {
 		return
 	}
-	in := businesses.Input{
+	if _, err := s.Business.Create(r.Context(), l.ID, in); err != nil {
+		s.setupError(w, r, "/setup", in, err)
+		return
+	}
+	redirect(w, r, "/services/new")
+}
+
+func (s *Server) setupInput(w http.ResponseWriter, r *http.Request) (businesses.Input, bool) {
+	if !s.parseForm(w, r) {
+		return businesses.Input{}, false
+	}
+	return businesses.Input{
 		Name: r.PostForm.Get("name"), Phone: r.PostForm.Get("phone"),
 		Link: r.PostForm.Get("link"), Zone: r.PostForm.Get("zone"),
 		Type: r.PostForm.Get("type"), People: r.PostForm.Get("people"),
-	}
-	_, err := s.Business.Create(r.Context(), l.ID, in)
+	}, true
+}
+
+func (s *Server) setupError(w http.ResponseWriter, r *http.Request, action string, in businesses.Input, err error) {
 	var invalid businesses.Invalid
 	if errors.As(err, &invalid) {
+		check, err := s.linkCheck(r, cmp.Or(in.Link, businesses.Slug(in.Name)), in.Zone, in.Type)
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
 		s.render(w, r, http.StatusUnprocessableEntity, owner.SetupPage(s.setupForm(lang(r), owner.SetupForm{
-			Name: in.Name, Phone: in.Phone, Link: in.Link, Zone: in.Zone, People: in.People,
+			Action: action, Check: check, Name: in.Name, Phone: in.Phone, Link: in.Link, Zone: in.Zone, People: in.People,
 			Words: owner.WordsFor(lang(r), in.Type), Errors: invalid.In(lang(r)),
 		})))
 		return
 	}
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	redirect(w, r, "/services/new")
+	s.fail(w, r, err)
 }
 
 func isNoRows(err error) bool { return errors.Is(err, pgx.ErrNoRows) }

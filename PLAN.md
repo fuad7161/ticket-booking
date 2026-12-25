@@ -36,7 +36,7 @@ Small service businesses (barbers, tutors, therapists, yoga teachers, small even
 6. **Mobile first.** Both providers and customers mostly use phones.
 
 ### Non-goals for v1
-Online payments, separate staff logins, customer accounts, marketplace or search, **SMS/WhatsApp messages and booking emails to customers (cost or free-tier limits)**, native apps, and billing providers for using the platform.
+Online payments, separate staff logins, customer accounts, marketplace or search, **SMS/WhatsApp messages and booking emails to customers (cost or free-tier limits)**, and native apps. *(Billing owners for the site was on this list until 2026-12-25; see M6.5.)*
 
 ### How we'll know it works (success metrics)
 | Metric | Target |
@@ -212,6 +212,8 @@ Provider ── Resource (one or more: a person or a place)
 - **AuditLog**: actor, action, entity, before/after JSON, timestamp
 - **Notification** (in-site inbox): recipient (provider, or a booking for the customer), kind (`new_booking | cancelled | rescheduled | reminder…`), booking_id, message, read_at, created_at
 - **PushSubscription**: provider_id or booking_id, endpoint, keys, created_at (deleted when the browser rejects it)
+- **Provider** also has account_id (an owner can have several), plan (`none | unpaid | trial | paid`) and open_until
+- **SubscriptionPayment**: provider_id, months, amount, reference (the bKash/Nagad transaction ID), status (`pending | confirmed | rejected`). Money an owner says they sent; the operator decides
 - **EmailLog**: to (hashed), kind (`verify | reset | …`), priority, status (`sent | failed | skipped_budget`), sent_at. Used to count today's and this month's sends
 
 ---
@@ -610,6 +612,38 @@ Deploy:
 
 **Exit check:** restore yesterday's backup into staging and everything works. A release can go out with zero downtime.
 
+## M6.5: Subscriptions *(code done 2026-12-25; price and number open)*
+**What an owner pays for:** one business = one type (yoga, turf…) = one page = one subscription. Services, people and bookings inside it are unlimited.
+
+| | Rule |
+|---|---|
+| First business | Free for 3 months, then the monthly price |
+| Every other business | The monthly price from the start. Its page opens after the first payment; it can be set up meanwhile |
+| Price | The same for each, `SUBSCRIPTION_PRICE` (default BDT 200). Pay for 1, 3, 6 or 12 months |
+| Reminder | A card on Today from 14 days before the end |
+| Not paid | The page stays open 7 more days, then closes: no new bookings, online or by hand. Old bookings can still be seen, moved and cancelled, by the owner and by customers |
+| Paying early or in the 7 days | The new time starts at the old end. After closing it starts when the payment is confirmed |
+
+**How they pay, at no cost to us:** the owner sends bKash/Nagad money and types in the transaction ID. We get an alert, check the money arrived, and run `app confirm-payment`. No gateway, contract or fee. Replace it with a gateway when checking by hand takes too long.
+
+- [x] Several businesses per owner, each browser has its own one open; a form from another tab is refused
+- [x] Plans, free months, 7 extra days, closing and opening again (`internal/billing`, tested)
+- [x] Subscription page, payment list, "Your businesses", price on the homepage and in the terms
+- [x] Operator commands: `payments`, `confirm-payment`, `reject-payment`
+- [ ] Decide the price and set `SUBSCRIPTION_PAY_TO` (until then nobody pays and nothing closes)
+- [ ] Ask pilot owners whether the price is right
+- [ ] Later: automatic payments (bKash merchant or SSLCommerz), a reminder when the owner doesn't open the site
+
+**Known limits:** someone can sign up with a second email for another 3 free months, or offer two kinds of service in one business. Not worth fighting at this size.
+
+## M6.6: One QR code *(done 2026-12-25)*
+- [x] The QR code is on the Share page: on screen, as a picture (`/share/qr.png`) and on the poster, which lists the services
+- [x] It opens `/{link}`, which shows the business's services **and the owner's other open businesses**. A switch on the Share page keeps a business apart (`providers.shown_together`, both sides must have it on)
+- [x] The link is the unique name: checked while typing, with free ones to tap when it is taken (`dbox-turf`, `dbox-dhaka`, `dbox-bd`)
+- [ ] **Buy the domain before owners print QR codes.** A code holds the whole address, so printed ones stop working if the address changes
+
+**Why not the owner's email in the link:** it would publish the address, it can change, and its first part isn't unique either.
+
 ## M7: Pilot
 - [ ] Onboard 5–10 real providers (a mix of appointment and class/ticket style)
 - [ ] Watch 2–3 of them set up in person (or over a call) and note every hesitation
@@ -635,7 +669,7 @@ Deploy:
 - [ ] Embeddable booking widget for providers' own websites
 - [ ] Reports: revenue, peak hours, no-show rate
 - [x] Multi-language UI: English and Bangla (2026-12-24, see `internal/i18n`)
-- [ ] Subscription billing for providers (business model)
+- [x] Subscription billing for providers (business model): M6.5
 - [ ] Marketplace / "find providers near me"
 
 ---
@@ -677,3 +711,4 @@ Deploy:
     - **Back in:** logging in continues to the page that was asked for (own paths only). Log out, confirm and reset all end on the log in page with one line that says what happened. After a reset people log in themselves, on purpose.
     - **Log out** is one component: in the setup header, under "You" in More, and in the side menu. It also turns off notifications on that phone, from every page.
     - **More** is grouped: your booking page, your business, you. Today keeps only what the day needs. Notifications are switched on in News only.
+16. **(2026-12-25) Subscriptions.** The unit is the business, not the service: a second type of business is a second provider with its own page, so the engine didn't change at all. `accounts.provider_id` stays the first business; `sessions.provider_id` is the one open in a browser, so the tablet at the turf and the phone at the studio don't disturb each other. See M6.5.

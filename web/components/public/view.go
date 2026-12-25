@@ -12,6 +12,13 @@ type Business struct {
 	Tel      string // tel: link
 	WhatsApp string // wa.me link
 	Zone     string // "Dhaka time"
+	Closed   bool   // the subscription ended: no new bookings
+}
+
+// OtherBusiness is another business of the same owner, on the business page.
+type OtherBusiness struct {
+	Name, URL string
+	Services  []ServiceInfo
 }
 
 // ServiceInfo is one service, on the business page and as a page header.
@@ -34,6 +41,7 @@ type Picker struct {
 	Date     string // chosen day, 2006-01-02
 	DateText string
 	Min, Max string // limits for the date input
+	Free     string // every day with a free time, for the calendar
 	Times    []TimeOption
 	Zone     string
 	NextDay  *Day     // the next day with free times, when the chosen day has none

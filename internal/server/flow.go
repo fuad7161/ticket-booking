@@ -16,6 +16,8 @@ import (
 //
 //	1 type → 2 business → 3 first service → 4 times → 5 page open
 //
+// An extra business (billing.go) goes the same way, with paying after 2.
+//
 // Every page asks nextStep what is left instead of deciding for itself, so
 // leaving and coming back always leads to the same place.
 
@@ -23,7 +25,8 @@ import (
 const lastStep = "/share?new"
 
 // nextStep is what still keeps customers from booking; nil: nothing.
-func (s *Server) nextStep(ctx context.Context, o owned) (*owner.Next, error) {
+func (s *Server) nextStep(r *http.Request, o owned) (*owner.Next, error) {
+	ctx := r.Context()
 	services, err := s.Queries.ListActiveServices(ctx, o.ID)
 	if err != nil {
 		return nil, err
@@ -40,6 +43,9 @@ func (s *Server) nextStep(ctx context.Context, o owned) (*owner.Next, error) {
 	}
 	if s.unconfirmed(o.login) {
 		return &owner.Next{Title: o.lang.T("Confirm your email"), Text: o.lang.T("Your page opens for customers after that."), URL: lastStep, Confirm: o.login.Email}, nil
+	}
+	if !s.open(o.Provider) {
+		return s.payNext(r, o)
 	}
 	return nil, nil
 }

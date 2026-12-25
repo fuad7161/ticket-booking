@@ -155,7 +155,8 @@ func (s *Service) LogIn(ctx context.Context, email, password string) (token stri
 	return s.startSession(ctx, q, id)
 }
 
-// Account returns who a session belongs to, or ErrNoSession. A session in
+// Account returns who a session belongs to, or ErrNoSession. Its ProviderID
+// is the business open in this browser. A session in
 // use is extended (at most once a day). renewed tells the caller to send the
 // cookie again with a new lifetime.
 func (s *Service) Account(ctx context.Context, token string) (a store.Account, renewed bool, err error) {
@@ -180,7 +181,21 @@ func (s *Service) Account(ctx context.Context, token string) (a store.Account, r
 		}
 		renewed = true
 	}
+	if row.OpenProviderID != nil {
+		row.Account.ProviderID = row.OpenProviderID
+	}
 	return row.Account, renewed, nil
+}
+
+// OpenBusiness shows another of the owner's businesses in this browser only.
+// It reports false for one that isn't theirs.
+func (s *Service) OpenBusiness(ctx context.Context, token string, providerID int64) (bool, error) {
+	hash, ok := hashToken(token)
+	if !ok {
+		return false, ErrNoSession
+	}
+	n, err := store.New(s.db).SetSessionProvider(ctx, store.SetSessionProviderParams{ProviderID: providerID, TokenHash: hash})
+	return n == 1, err
 }
 
 // LogOut ends one session. An unknown token is fine.
@@ -248,8 +263,12 @@ func (s *Service) storePassword(ctx context.Context, tx pgx.Tx, a store.Account,
 			return err
 		}
 	}
-	if a.ProviderID != nil { // the owner's own browser signs up again by itself
-		if err := q.DeleteProviderPush(ctx, *a.ProviderID); err != nil {
+	all, err := q.ListAccountProviders(ctx, a.ID)
+	if err != nil {
+		return err
+	}
+	for _, p := range all { // the owner's own browser signs up again by itself
+		if err := q.DeleteProviderPush(ctx, p.ID); err != nil {
 			return err
 		}
 	}

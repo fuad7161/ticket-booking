@@ -97,6 +97,10 @@ func (s *Server) findService(w http.ResponseWriter, r *http.Request) (business, 
 	if !ok {
 		return b, store.Service{}, false
 	}
+	if !s.open(b.Provider) {
+		s.message(w, r, http.StatusNotFound, "Online booking is closed", "This business isn't taking online bookings right now. Please contact it directly.")
+		return b, store.Service{}, false
+	}
 	id, err := strconv.ParseInt(r.PathValue("service"), 10, 64)
 	if err != nil {
 		s.notFound(w, r)
@@ -140,16 +144,18 @@ func (s *Server) businessPage(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	services, err := s.Queries.ListActiveServices(r.Context(), b.ID)
+	b.view.Closed = !s.open(b.Provider)
+	services, err := s.offers(r.Context(), b)
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	infos := make([]public.ServiceInfo, 0, len(services))
-	for _, svc := range services {
-		infos = append(infos, serviceInfo(b, svc))
+	others, err := s.together(r.Context(), b)
+	if err != nil {
+		s.fail(w, r, err)
+		return
 	}
-	s.render(w, r, http.StatusOK, public.BusinessPage(b.view, infos))
+	s.render(w, r, http.StatusOK, public.BusinessPage(b.view, services, others))
 }
 
 // who is the people or places that do a service, and the one the customer
@@ -265,7 +271,7 @@ func (s *Server) picker(b business, svc store.Service, who who, times []booking.
 			date = dayKeys[0]
 		}
 	}
-	p.Date = date
+	p.Date, p.Free = date, strings.Join(dayKeys, " ")
 	if len(who.all) > 1 {
 		// "any" is spelled out: the move page starts on the booked person.
 		p.Choices = append(p.Choices, public.Choice{ID: "with-any", Name: b.lang.T("Any available"), URL: pickerURL(pageURL, date, "any"), Selected: with == ""})
@@ -283,9 +289,13 @@ func (s *Server) picker(b business, svc store.Service, who who, times []booking.
 
 	day := func(k string) public.Day {
 		d, _ := time.Parse(dateFormat, k)
+		weekday := b.lang.ShortWeekday(d.Weekday())
+		if k == p.Min {
+			weekday = b.lang.T("Today")
+		}
 		return public.Day{
 			ID: "day-" + k, URL: pickerURL(pageURL, k, with), Selected: k == date,
-			Weekday: b.lang.ShortWeekday(d.Weekday()), Number: b.lang.Int(d.Day()), Month: b.lang.ShortMonth(d.Month()), Full: b.lang.Date(d),
+			Weekday: weekday, Number: b.lang.Int(d.Day()), Month: b.lang.ShortMonth(d.Month()), Full: b.lang.Date(d),
 		}
 	}
 	// Show the first days, or start from the chosen day when it is later.

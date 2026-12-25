@@ -180,17 +180,21 @@ type Notification struct {
 }
 
 type Provider struct {
-	ID           int64
-	Slug         string
-	Name         string
-	Timezone     string
-	Currency     string
-	Phone        string
-	CreatedAt    time.Time
-	UpdatedAt    time.Time
-	ArchivedAt   *time.Time
-	BusinessType string
-	MaxUpcoming  int32
+	ID            int64
+	Slug          string
+	Name          string
+	Timezone      string
+	Currency      string
+	Phone         string
+	CreatedAt     time.Time
+	UpdatedAt     time.Time
+	ArchivedAt    *time.Time
+	BusinessType  string
+	MaxUpcoming   int32
+	AccountID     *int64
+	Plan          string
+	OpenUntil     *time.Time
+	ShownTogether bool
 }
 
 type PushSubscription struct {
@@ -283,10 +287,11 @@ type ServiceResource struct {
 }
 
 type Session struct {
-	TokenHash []byte
-	AccountID int64
-	ExpiresAt time.Time
-	CreatedAt time.Time
+	TokenHash  []byte
+	AccountID  int64
+	ExpiresAt  time.Time
+	CreatedAt  time.Time
+	ProviderID *int64
 }
 
 type Slot struct {
@@ -305,4 +310,16 @@ type Slot struct {
 	CancelReason *string
 	CreatedAt    time.Time
 	UpdatedAt    time.Time
+}
+
+type SubscriptionPayment struct {
+	ID          int64
+	ProviderID  int64
+	Months      int32
+	AmountMinor int64
+	Currency    string
+	Reference   string
+	Status      string
+	CreatedAt   time.Time
+	DecidedAt   *time.Time
 }

@@ -2,6 +2,11 @@
 // and the dashboard.
 package owner
 
+import (
+	"context"
+	"strconv"
+)
+
 // Nav is what every logged-in page shows.
 type Nav struct {
 	Business string // empty before setup
@@ -9,6 +14,7 @@ type Nav struct {
 	Path     string // the public page: /{slug}
 	Current  string // "today", "week", "services" or anything else, which is under "more"
 	Date     string // the day on the screen, for "Add booking"
+	Pays     bool   // subscriptions are on: show them, and the other businesses
 }
 
 // LoginForm is used by both sign up and log in.
@@ -29,10 +35,21 @@ type SetupForm struct {
 	Words                   Words // of the chosen type
 	Name, Phone, Link, Zone string
 	People                  string
-	Host                    string // "book.example/"
+	Check                   LinkCheck
+	Action                  string // this page: the first business, or one more
+	Price                   string // a month, for one more; empty: the first
 	Places                  []PlaceOption
 	Fresh                   bool // first visit: the browser may pick the place
 	Errors                  map[string]string
+}
+
+// LinkCheck says whether a booking link can still be had.
+type LinkCheck struct {
+	Host    string // "book.example/"
+	Link    string // empty: nothing typed yet
+	OK      bool
+	Problem string
+	Free    []string // similar links nobody has
 }
 
 // PasswordForm is the account page.
@@ -65,6 +82,7 @@ type LinkPage struct {
 type Home struct {
 	Nav       Nav
 	Next      *Next // what still keeps customers from booking; nil: nothing
+	Pay       *Next // the subscription ends soon; nil: nothing to do
 	Conflicts []BookingLine
 	Day       Day
 	CodeError string
@@ -364,6 +382,9 @@ type Share struct {
 	Name, Link, LinkText, Path string
 	WhatsApp                   string
 	QR, QRBox                  string
+	Offers                     []string // what customers can book, on the poster
+	Several                    bool     // the owner has other businesses
+	Together, Saved            bool     // they are listed on each other's pages
 }
 
 // BusinessForm edits the name and phone number.
@@ -374,4 +395,54 @@ type BusinessForm struct {
 	Upcoming    string // most upcoming bookings per customer
 	Saved       bool
 	Errors      map[string]string
+}
+
+// Subscription is what one business pays.
+type Subscription struct {
+	Nav       Nav
+	Free      bool   // never has to pay
+	Status    string // "Free until 2 March 2026"
+	Open      bool   // customers can book
+	Price     string // a month
+	PayTo     string
+	Options   []Option // how long to pay for
+	Months    int
+	Reference string // as typed
+	Fresh     bool   // the business was just added
+	Waiting   string // transaction being checked
+	Refused   string // the last one, when it wasn't found
+	Payments  []PaymentLine
+	Errors    map[string]string // "months", "reference"
+}
+
+// PaymentLine is one payment of the subscription.
+type PaymentLine struct{ Amount, At, Reference, Status string }
+
+// Businesses is the list of an owner's businesses.
+type Businesses struct {
+	Nav    Nav
+	List   []BusinessLine
+	Price  string // a month
+	CanAdd bool
+	Unpaid string // the one to pay for before adding another
+}
+
+// BusinessLine is one of them.
+type BusinessLine struct {
+	Name, Kind, Status, URL string
+	Type, Area              string // for the picture
+	On                      bool   // open in this browser
+}
+
+type businessKey struct{}
+
+// WithBusiness says which business a page is about. Every page carries it, so
+// a form left open in one tab can't change the business opened in another.
+func WithBusiness(ctx context.Context, id int64) context.Context {
+	return context.WithValue(ctx, businessKey{}, strconv.FormatInt(id, 10))
+}
+
+func openBusiness(ctx context.Context) string {
+	id, _ := ctx.Value(businessKey{}).(string)
+	return id
 }

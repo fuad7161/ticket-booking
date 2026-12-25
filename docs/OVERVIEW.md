@@ -18,7 +18,7 @@ A booking page for small businesses (barbers, tutors, therapists, yoga teachers,
 - **Zero messaging cost in v1:** no SMS and no customer emails. Updates appear in the site, through optional web push, and through Call/WhatsApp links. Email is used only for provider account mail (Brevo free plan, budget-guarded).
 
 ### Not in v1
-Online payments, separate staff logins, customer accounts, marketplace, SMS/WhatsApp API, customer emails, native apps, platform billing.
+Online payments, separate staff logins, customer accounts, marketplace, SMS/WhatsApp API, customer emails, native apps.
 
 ### Success metrics
 | Metric | Target |
@@ -138,6 +138,7 @@ Reschedule is not a status: it moves the booking to another slot of the same ser
 - ⬜ Authenticate sending domain (SPF/DKIM/DMARC)
 - ✅ Max upcoming bookings per phone per provider: 3, the owner can change it
 - ⬜ Payments: none, pay at venue
+- ✅ Owners pay a monthly subscription per business; the first is free for 3 months (PLAN.md M6.5)
 - ⬜ Confirm presets: Appointment (cap 1, max 1) / Ticket (cap 20, max 5)
 - ⬜ Defaults: min notice 2h, max advance 60 days, cancel cut-off 24h, buffer 0
 - ⬜ Group tickets: one code per booking
@@ -256,7 +257,7 @@ Reschedule is not a status: it moves the booking to another slot of the same ser
 - ⬜ Decide v2 priorities; ask about paying for automatic reminders
 
 ### Later (v2+)
-Customer emails (opt-in) · provider daily summary · paid SMS/WhatsApp add-on · OTP phone verification · payments & deposits · waitlist · per-ticket codes · walk-in queue · customer accounts · recurring bookings · calendar sync · embeddable widget · reports · multi-language · subscription billing · marketplace
+Customer emails (opt-in) · provider daily summary · paid SMS/WhatsApp add-on · OTP phone verification · payments & deposits · waitlist · per-ticket codes · walk-in queue · customer accounts · recurring bookings · calendar sync · embeddable widget · reports · multi-language · marketplace
 
 ---
 

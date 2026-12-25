@@ -25,7 +25,7 @@ templ PrivacyPage(contact string, months int) {
 		<p>{ say(ctx, "We store your name, your phone number and your bookings. Only the business you book with sees them, to run your visit and to contact you about it.") }</p>
 		<p>{ say(ctx, "We don't send you texts or emails, and we don't sell or share your details for advertising.") }</p>
 		<h2>{ say(ctx, "When you run a business here") }</h2>
-		<p>{ say(ctx, "We store your email address, your password in a form nobody can read, and your business's details. Your business name, phone number and services are public. We only email you about your account.") }</p>
+		<p>{ say(ctx, "We store your email address, your password in a form nobody can read, your business's details, and the transaction IDs of payments you make to us. Your business name, phone number and services are public. We only email you about your account.") }</p>
 		<h2>{ say(ctx, "On your phone or computer") }</h2>
 		<p>{ say(ctx, "One cookie keeps business owners logged in, and one remembers your language. Your own bookings can be saved in your browser so you find them again. If you turn on notifications, we store the address your browser gives us for them until you turn them off. There are no tracking or advertising cookies.") }</p>
 		<h2>{ say(ctx, "How long we keep it") }</h2>
@@ -40,7 +40,8 @@ templ PrivacyPage(contact string, months int) {
 	}
 }
 
-templ TermsPage(contact string) {
+// TermsPage: pays is whether owners need a subscription.
+templ TermsPage(contact string, pays bool) {
 	@legal(say(ctx, "Terms"), contact) {
 		<p>{ sayf(ctx, "By using %s you agree to these rules.", components.Brand) }</p>
 		<h2>{ say(ctx, "Bookings") }</h2>
@@ -48,6 +49,9 @@ templ TermsPage(contact string) {
 		<p>{ say(ctx, "Please come on time, or cancel early enough for someone else to take your place.") }</p>
 		<h2>{ say(ctx, "Businesses") }</h2>
 		<p>{ say(ctx, "Give correct details, keep your times up to date, and tell your customers when you cancel. Use customers' names and phone numbers only for their bookings.") }</p>
+		if pays {
+			<p>{ say(ctx, "Your first business is free for 3 months. After that, and for every extra business, you pay each month to keep its booking page open. If you stop paying, the page closes 7 days later. Your bookings stay, and you can still see them.") }</p>
+		}
 		<h2>{ say(ctx, "Fair use") }</h2>
 		<p>{ say(ctx, "No fake bookings, spam, illegal services, or attempts to break the site or see other people's data. We may close accounts that do this.") }</p>
 		<h2>{ say(ctx, "The service") }</h2>

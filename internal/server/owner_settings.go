@@ -23,7 +23,7 @@ import (
 // sharing. The rules are in internal/business and internal/booking.
 
 func (o owned) nav(current string) owner.Nav {
-	return owner.Nav{Business: o.Name, Path: o.view.URL, Words: owner.WordsFor(o.lang, o.BusinessType), Current: current}
+	return owner.Nav{Business: o.Name, Path: o.view.URL, Words: owner.WordsFor(o.lang, o.BusinessType), Current: current, Pays: o.pays}
 }
 
 // navOn is the menu on one day's page: "Add booking" starts on that day.
@@ -93,10 +93,18 @@ func (s *Server) showHome(w http.ResponseWriter, r *http.Request, o owned, statu
 		s.render(w, r, status, owner.HomePage(owner.Home{Nav: o.navOn(day), Day: day}))
 		return
 	}
-	next, err := s.nextStep(ctx, o)
+	next, err := s.nextStep(r, o)
 	if err != nil {
 		s.fail(w, r, err)
 		return
+	}
+	pay, err := s.payNext(r, o)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if pay != nil && next != nil && next.URL == pay.URL {
+		pay = nil // the same card
 	}
 	outside, err := s.Business.Conflicts(ctx, o.ID)
 	if err != nil {
@@ -108,7 +116,7 @@ func (s *Server) showHome(w http.ResponseWriter, r *http.Request, o owned, statu
 		s.fail(w, r, err)
 		return
 	}
-	s.render(w, r, status, owner.HomePage(owner.Home{Nav: o.navOn(day), Next: next, Conflicts: s.bookingLines(o, bookings), Day: day, Code: code, CodeError: codeError}))
+	s.render(w, r, status, owner.HomePage(owner.Home{Nav: o.navOn(day), Next: next, Pay: pay, Conflicts: s.bookingLines(o, bookings), Day: day, Code: code, CodeError: codeError}))
 }
 
 func (s *Server) publicLink(o owned) (link, text string) {
@@ -131,12 +139,22 @@ func (s *Server) bookingLines(o owned, list []booking.Booking) []owner.BookingLi
 }
 
 func (s *Server) sharePage(w http.ResponseWriter, r *http.Request, o owned) {
-	next, err := s.nextStep(r.Context(), o)
+	next, err := s.nextStep(r, o)
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
 	link, text := s.publicLink(o)
+	path, size, err := qrPath(link)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	all, err := s.Queries.ListAccountProviders(r.Context(), o.login.ID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
 	mail, sent := "", false
 	switch r.URL.Query().Get("mail") {
 	case "sent":
@@ -148,18 +166,9 @@ func (s *Server) sharePage(w http.ResponseWriter, r *http.Request, o owned) {
 	}
 	s.render(w, r, http.StatusOK, owner.SharePage(owner.Share{
 		Nav: o.nav("share"), Next: next, Mail: mail, MailSent: sent, New: r.URL.Query().Has("new"), Name: o.Name, Link: link, LinkText: text, Path: o.view.URL,
+		QR: path, QRBox: public.QRBox(size), Several: len(all) > 1, Together: o.ShownTogether, Saved: r.URL.Query().Has("saved"),
 		WhatsApp: public.WhatsApp("", o.lang.F("Book %s online: %s", o.Name, link)),
 	}))
-}
-
-func (s *Server) posterPage(w http.ResponseWriter, r *http.Request, o owned) {
-	link, text := s.publicLink(o)
-	path, size, err := qrPath(link)
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	s.render(w, r, http.StatusOK, owner.PosterPage(owner.Share{Name: o.Name, LinkText: text, QR: path, QRBox: public.QRBox(size)}))
 }
 
 func (s *Server) businessDetails(w http.ResponseWriter, r *http.Request, o owned) {

@@ -26,7 +26,8 @@ UPDATE accounts SET provider_id = @provider_id::bigint, updated_at = now() WHERE
 INSERT INTO sessions (token_hash, account_id, expires_at) VALUES (@token_hash, @account_id, @expires_at);
 
 -- name: GetSessionAccount :one
-SELECT sqlc.embed(accounts), sessions.expires_at
+-- open_provider_id is the business this browser has open; NULL: the first one.
+SELECT sqlc.embed(accounts), sessions.expires_at, sessions.provider_id AS open_provider_id
 FROM sessions JOIN accounts ON accounts.id = sessions.account_id
 WHERE sessions.token_hash = @token_hash AND sessions.expires_at > @now;
 
@@ -45,7 +46,8 @@ DELETE FROM sessions WHERE account_id = @account_id AND token_hash <> @keep_hash
 DELETE FROM sessions WHERE expires_at <= @now;
 
 -- name: GetAccountByProvider :one
-SELECT * FROM accounts WHERE provider_id = @provider_id::bigint;
+SELECT a.* FROM accounts a WHERE a.provider_id = @provider_id::bigint
+   OR a.id = (SELECT p.account_id FROM providers p WHERE p.id = @provider_id::bigint);
 
 -- name: ConfirmAccount :exec
 UPDATE accounts SET confirmed_at = coalesce(confirmed_at, @at::timestamptz), updated_at = now() WHERE id = @id;
@@ -75,9 +77,9 @@ DELETE FROM account_tokens WHERE created_at < @before AND expires_at < @before;
 
 -- name: ListAccountsForAdmin :many
 -- For the operator's command line.
-SELECT a.email, a.created_at, a.confirmed_at, a.disabled_at, coalesce(p.name, '')::text AS business, coalesce(p.slug, '')::text AS slug,
+SELECT a.email, a.created_at, a.confirmed_at, a.disabled_at, coalesce(p.plan, '')::text AS plan, p.open_until, coalesce(p.name, '')::text AS business, coalesce(p.slug, '')::text AS slug,
        (SELECT count(*) FROM bookings b WHERE b.provider_id = p.id) AS bookings
-FROM accounts a LEFT JOIN providers p ON p.id = a.provider_id ORDER BY a.id;
+FROM accounts a LEFT JOIN providers p ON p.account_id = a.id OR p.id = a.provider_id ORDER BY a.id, p.id;
 
 -- name: LockEmailBudget :exec
 SELECT pg_advisory_xact_lock(727002);

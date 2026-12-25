@@ -128,7 +128,7 @@ func shell(title string, b *Business) templ.Component {
 		templ_7745c5c3_Err = components.Document(components.DocOptions{
 			Manifest: "/static/booking.webmanifest",
 			Title:    title,
-			Scripts:  []string{"/static/js/booking.js", "/static/js/push.js"},
+			Scripts:  []string{"/static/js/booking.js", "/static/js/pick.js", "/static/js/push.js"},
 		}).Render(templ.WithChildren(ctx, templ_7745c5c3_Var2), templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err

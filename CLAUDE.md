@@ -10,7 +10,7 @@ Go + HTMX booking system for small businesses. **PLAN.md is the source of truth*
 - `make test-stress`: engine + generator with `-race -count=50` (~35 min; required before closing a milestone)
 - `make seed`: demo data (Karim's Barber, Sunrise Yoga Studio, Two Chairs Salon, Goal Box Turf) + slots; safe to re-run
 - `go run ./cmd/app reset-password EMAIL`: new random password for an owner
-- `go run ./cmd/app accounts | disable EMAIL | enable EMAIL | email-usage | check | vapid-keys`: operator commands (`docs/OPERATIONS.md`)
+- `go run ./cmd/app accounts | disable EMAIL | enable EMAIL | payments | confirm-payment N | reject-payment N | email-usage | check | vapid-keys`: operator commands (`docs/OPERATIONS.md`)
 - `make e2e`: Playwright golden paths at 360px against `E2E_BASE_URL` (creates data: local or staging only)
 - `make migration name=add_x`, then `make migrate`
 - DB tests need `TEST_DATABASE_URL` (in `.env`); `make` loads `.env` automatically
@@ -22,9 +22,10 @@ Toolchain: Go 1.25 (system). Dev tools are pinned in `tools/go.mod` and built in
 - `internal/booking`: **the engine**. The only code that writes bookings, `slots.booked_count` and `busy_blocks` (the generator uses its exported `LockResourceTx` / `ReserveSlotTx` / `ReleaseSlotTx`)
 - `internal/schedule`: rules → slots (wall-clock, DST-safe, idempotent)
 - `internal/auth`: accounts and sessions. `internal/business`: owner settings (services, hours, people); reserved link names live here. Business types: `types.go` here + their words in `web/components/owner/words.go`
+- `internal/billing`: subscriptions, one per business (PLAN.md M6.5). Off without `SUBSCRIPTION_PAY_TO`. An owner may have several businesses; `ownerOf` gives the one open in this browser
 - `internal/notify`: web push, reminders, budgeted email. Jobs go in the caller's transaction, on a queue per `APP_ENV`. The in-site news itself is written by the engine
 - `internal/maintenance`: nightly check, clean-up and anonymizing. `internal/platform/alert`: errors to a webhook
-- `internal/server`: HTTP handlers + middleware (thin: parse → call domain → render). `day.go`: the owner's bookings; `account.go`: email links, push, legal; `flow.go`: the setup steps and "what is next", ask it instead of deciding in a page
+- `internal/server`: HTTP handlers + middleware (thin: parse → call domain → render). `day.go`: the owner's bookings; `account.go`: email links, push, legal; `share.go`: QR codes, and one page for all of an owner's businesses; `flow.go`: the setup steps and "what is next", ask it instead of deciding in a page
 - `internal/i18n`: English and Bangla. The English text is the key; the Bangla is in `bn.go` (scripts: `web/static/js/bn.js`). Dates, times and digits too
 - `internal/store`: sqlc output; queries in `internal/store/queries/*.sql`
 - `internal/platform/{config,clock,phone,db}`: plumbing; `db/dbtest` gives tests an isolated migrated schema
@@ -53,6 +54,7 @@ Toolchain: Go 1.25 (system). Dev tools are pinned in `tools/go.mod` and built in
 - CSRF is handled by Go's `http.CrossOriginProtection` (Sec-Fetch-Site/Origin). Forms need no token.
 - Mobile first: check every screen at 360px width, in both languages.
 - **Every text goes through** `say(ctx, "…")` / `sayf(ctx, "…%s", x)` in templates, `lang(r).T/F` in handlers, `i18n.Say` in domain packages and `say("…")` in scripts, with its Bangla added in the same change. Tests in `internal/i18n` fail otherwise. Only `%s` and `%d`; Bangla may reorder with `%[2]s`.
+- Dates and times: a plain `<input type="date">` or `"time"` is enough, `web/static/js/pick.js` turns it into the tap-friendly picker. A script that sets its value dispatches `pick:refresh`.
 - Look: `docs/design.md` (top). Shared parts are in `web/styles/pages.css` and `slips.css`; use them before adding classes.
 
 ## Testing

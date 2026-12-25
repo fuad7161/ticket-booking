@@ -568,7 +568,7 @@ templ TimeOffPage(p TimeOff) {
 				</div>
 				<div class="min-w-0">
 					<label for="to" class="label">{ say(ctx, "Last day") }</label>
-					<input id="to" type="date" name="to" value={ p.To } min={ p.Min } class="input"/>
+					<input id="to" type="date" name="to" value={ p.To } min={ p.Min } data-after="from" class="input"/>
 				</div>
 			</div>
 			<details class="more" open?={ p.Start != "" || p.End != "" }>

@@ -299,6 +299,9 @@ func (s *Sender) send(ctx context.Context, to string, providerID, bookingID int6
 	if msg.Title == "" {
 		return nil
 	}
+	if to == toProvider { // an owner may have another business open
+		msg.URL += fmt.Sprintf("?business=%d", providerID)
+	}
 	if to == toCustomer {
 		token, err := s.Engine.CurrentToken(ctx, providerID, bookingID)
 		if err != nil {

@@ -2,8 +2,9 @@ package public
 
 import "bookingapp/web/components"
 
-// BusinessPage is a business's public page: /{slug}.
-templ BusinessPage(b Business, services []ServiceInfo) {
+// BusinessPage is a business's public page: /{slug}. The QR code opens it, so
+// it shows everything the owner offers.
+templ BusinessPage(b Business, services []ServiceInfo, others []OtherBusiness) {
 	@shell(sayf(ctx, "%s: book online", b.Name), &b) {
 		<div class="rounded-3xl bg-brand-700 px-5 py-7 text-white sm:px-7">
 			<h1 class="text-[2rem] leading-tight font-bold break-words sm:text-4xl">{ b.Name }</h1>
@@ -15,37 +16,49 @@ templ BusinessPage(b Business, services []ServiceInfo) {
 		</section>
 		<section class="mt-7" aria-labelledby="services-title">
 			<h2 id="services-title" class="section-heading">{ say(ctx, "What would you like to book?") }</h2>
-			if len(services) == 0 {
+			if b.Closed {
+				<p class="card mt-3 text-ink-700">{ sayf(ctx, "Online booking is closed right now. Please contact %s directly.", b.Name) }</p>
+			} else if len(services) == 0 {
 				<p class="card mt-3 text-ink-700">{ sayf(ctx, "Nothing to book here yet. Please contact %s directly.", b.Name) }</p>
 			}
-			<ul class="mt-3 grid gap-2.5">
-				for _, s := range services {
-					<li>
-						<a href={ templ.SafeURL(s.URL) } class="slip slip-end min-h-24">
-							<span class="slip-body self-center">
-								<span class="slip-name block">{ s.Name }</span>
-								if s.Description != "" {
-									<span class="mt-0.5 line-clamp-2 text-[0.9375rem] leading-snug text-ink-600">{ s.Description }</span>
-								}
-								<span class="mt-1 flex items-center gap-1.5 text-[0.9375rem] text-ink-600">
-									@components.Icon("clock", "size-4 flex-none text-brand-600")
-									{ s.Duration }
-								</span>
-							</span>
-							<span class="slip-stub gap-1.5">
-								<span class="font-bold text-ink-950">{ s.Price }</span>
-								<span class="rounded-lg bg-brand-600 px-2.5 py-1.5 whitespace-nowrap leading-tight font-semibold text-white" aria-hidden="true">{ s.ListButton }</span>
-							</span>
-						</a>
-					</li>
-				}
-			</ul>
+			@serviceList(services)
 		</section>
+		for _, o := range others {
+			<section class="mt-7" aria-label={ o.Name }>
+				<h2 class="section-heading break-words"><a href={ templ.SafeURL(o.URL) } class="hover:underline">{ o.Name }</a></h2>
+				@serviceList(o.Services)
+			</section>
+		}
 		<p class="mt-6 text-ink-700">
 			{ say(ctx, "Already booked?") }
 			<a href={ templ.SafeURL(b.URL + "/find") } class="text-link">{ say(ctx, "Find my booking") }</a>
 		</p>
 	}
+}
+
+templ serviceList(services []ServiceInfo) {
+	<ul class="mt-3 grid gap-2.5">
+		for _, s := range services {
+			<li>
+				<a href={ templ.SafeURL(s.URL) } class="slip slip-end min-h-24">
+					<span class="slip-body self-center">
+						<span class="slip-name block">{ s.Name }</span>
+						if s.Description != "" {
+							<span class="mt-0.5 line-clamp-2 text-[0.9375rem] leading-snug text-ink-600">{ s.Description }</span>
+						}
+						<span class="mt-1 flex items-center gap-1.5 text-[0.9375rem] text-ink-600">
+							@components.Icon("clock", "size-4 flex-none text-brand-600")
+							{ s.Duration }
+						</span>
+					</span>
+					<span class="slip-stub gap-1.5">
+						<span class="font-bold text-ink-950">{ s.Price }</span>
+						<span class="rounded-lg bg-brand-600 px-2.5 py-1.5 whitespace-nowrap leading-tight font-semibold text-white" aria-hidden="true">{ s.ListButton }</span>
+					</span>
+				</a>
+			</li>
+		}
+	</ul>
 }
 
 // MyBookings is the list saved on this phone, with current statuses.

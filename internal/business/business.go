@@ -16,6 +16,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"bookingapp/internal/billing"
 	"bookingapp/internal/booking"
 	"bookingapp/internal/i18n"
 	"bookingapp/internal/platform/clock"
@@ -24,8 +25,13 @@ import (
 	"bookingapp/internal/store"
 )
 
-// ErrNotFound also covers other businesses' data.
-var ErrNotFound = errors.New("business: not found")
+var (
+	// ErrNotFound also covers other businesses' data.
+	ErrNotFound = errors.New("business: not found")
+	// ErrUnpaid: the owner already has an extra business that was never paid
+	// for. Without this, one account could take any number of links.
+	ErrUnpaid = errors.New("business: pay for the last new business first")
+)
 
 // Invalid is a form's problems: field name to a message for the owner.
 type Invalid map[string]i18n.Text
@@ -132,19 +138,28 @@ func (in Input) check(v Invalid) (name, number string, place Place) {
 	return name, number, place
 }
 
-// Create sets up the account's business and who or what can be booked. A second try (double tap) returns the business already made.
+// Create sets up the account's first business, which starts with free months,
+// and who or what can be booked. A second try (double tap) returns the
+// business already made.
 func (s *Service) Create(ctx context.Context, accountID int64, in Input) (store.Provider, error) {
+	return s.create(ctx, accountID, in, false)
+}
+
+// Add sets up another business for an owner who has one. Its page stays
+// closed until it is paid for. A second try returns the one already made.
+func (s *Service) Add(ctx context.Context, accountID int64, in Input) (store.Provider, error) {
+	return s.create(ctx, accountID, in, true)
+}
+
+func (s *Service) create(ctx context.Context, accountID int64, in Input, extra bool) (store.Provider, error) {
 	v := Invalid{}
 	name, number, place := in.check(v)
 	slug := strings.ToLower(strings.TrimSpace(in.Link))
 	if slug == "" {
 		slug = Slug(name)
 	}
-	switch {
-	case !slugFormat.MatchString(slug):
-		v["link"] = i18n.Say("Use 3 to 50 English letters, numbers or dashes.")
-	case slices.Contains(reserved, slug):
-		v["link"] = i18n.Say("That link is used by this site. Try another one.")
+	if problem := linkProblem(slug); !problem.Empty() {
+		v["link"] = problem
 	}
 	people := splitNames(in.People, name, v)
 	kind := FindType(in.Type).ID
@@ -158,15 +173,33 @@ func (s *Service) Create(ctx context.Context, accountID int64, in Input) (store.
 		if err != nil {
 			return notFound(err)
 		}
-		if a.ProviderID != nil {
-			p, err = q.GetProvider(ctx, *a.ProviderID)
+		all, err := q.ListAccountProviders(ctx, a.ID)
+		if err != nil {
 			return err
+		}
+		plan, until := billing.Trial, s.clock.Now().AddDate(0, billing.TrialMonths, 0)
+		openUntil := &until
+		if extra && len(all) > 0 {
+			plan, openUntil = billing.Unpaid, nil
+			for _, other := range all {
+				if other.Slug == slug {
+					p = other
+					return nil
+				}
+			}
+			if slices.ContainsFunc(all, func(o store.Provider) bool { return o.Plan == billing.Unpaid }) {
+				return ErrUnpaid
+			}
+		} else if len(all) > 0 {
+			p = all[0]
+			return nil
 		}
 		p, err = q.CreateProvider(ctx, store.CreateProviderParams{
 			Slug: slug, Name: name, Timezone: place.Zone, Currency: place.Currency, Phone: number, BusinessType: kind,
+			AccountID: &a.ID, Plan: plan, OpenUntil: openUntil,
 		})
 		if isUnique(err) {
-			return Invalid{"link": i18n.Say("Someone already uses that link. Try adding your area, like %s.", trimTo(slug, 43)+"-dhaka")}
+			return Invalid{"link": i18n.Say(linkTaken)}
 		}
 		if err != nil {
 			return err
@@ -176,11 +209,13 @@ func (s *Service) Create(ctx context.Context, accountID int64, in Input) (store.
 				return err
 			}
 		}
-		if err := q.SetAccountProvider(ctx, store.SetAccountProviderParams{ID: accountID, ProviderID: p.ID}); err != nil {
-			return err
+		if len(all) == 0 {
+			if err := q.SetAccountProvider(ctx, store.SetAccountProviderParams{ID: accountID, ProviderID: p.ID}); err != nil {
+				return err
+			}
 		}
 		return booking.AuditTx(ctx, q, p.ID, booking.Provider, "provider.create", "provider", p.ID, nil,
-			map[string]any{"slug": slug, "name": name, "phone": number, "timezone": place.Zone, "type": kind, "people": people})
+			map[string]any{"slug": slug, "name": name, "phone": number, "timezone": place.Zone, "type": kind, "people": people, "plan": plan})
 	})
 	return p, err
 }

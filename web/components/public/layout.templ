@@ -7,7 +7,7 @@ templ shell(title string, b *Business) {
 	@components.Document(components.DocOptions{
 		Manifest: "/static/booking.webmanifest",
 		Title:    title,
-		Scripts:  []string{"/static/js/booking.js", "/static/js/push.js"},
+		Scripts:  []string{"/static/js/booking.js", "/static/js/pick.js", "/static/js/push.js"},
 	}) {
 		@components.SkipLink()
 		<div class="mx-auto flex min-h-screen max-w-xl flex-col px-4 pb-6">

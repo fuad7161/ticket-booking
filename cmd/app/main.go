@@ -6,6 +6,8 @@
 //	app reset-password EMAIL  give an owner a new random password
 //	app accounts   list owners and their businesses
 //	app disable EMAIL | enable EMAIL  turn an owner's account and page off or on
+//	app payments   subscription payments waiting to be checked
+//	app confirm-payment N | reject-payment N  the money arrived, or it didn't
 //	app email-usage  emails sent, compared to the limits
 //	app check      check that all bookings are consistent (also after a restore)
 //	app vapid-keys  make a key pair for web push
@@ -66,10 +68,10 @@ func run(args []string) error {
 		return resetPassword(ctx, cfg, args)
 	case "seed":
 		return seed(ctx, cfg, logger)
-	case "accounts", "disable", "enable", "email-usage", "check":
+	case "accounts", "disable", "enable", "email-usage", "check", "payments", "confirm-payment", "reject-payment":
 		return admin(ctx, cfg, logger, cmd, args)
 	default:
-		return fmt.Errorf("unknown command %q (use serve, migrate, seed, reset-password, accounts, disable, enable, email-usage, check or vapid-keys)", cmd)
+		return fmt.Errorf("unknown command %q (use serve, migrate, seed, reset-password, accounts, disable, enable, payments, confirm-payment, reject-payment, email-usage, check or vapid-keys)", cmd)
 	}
 }
 

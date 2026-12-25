@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"bookingapp/internal/auth"
+	"bookingapp/internal/billing"
 	"bookingapp/internal/booking"
 	businesses "bookingapp/internal/business"
 	"bookingapp/internal/notify"
@@ -34,6 +35,7 @@ type Deps struct {
 	Bookings *booking.Engine
 	Auth     *auth.Service
 	Business *businesses.Service
+	Billing  *billing.Service      // nil: nobody pays
 	Push     *notify.Subscriptions // nil: web push is off
 }
 
@@ -103,14 +105,20 @@ func New(d Deps) http.Handler {
 	mux.HandleFunc("POST /reset/{token}", s.newPassword)
 	mux.HandleFunc("GET /setup", s.loggedIn(s.setupPage))
 	mux.HandleFunc("POST /setup", s.loggedIn(s.setup))
+	mux.HandleFunc("GET /setup/link", s.loggedIn(s.checkLink))
 	mux.HandleFunc("GET /setup/waiting", s.loggedIn(s.waiting))
+	mux.HandleFunc("GET /businesses", s.ownerOf(s.businessesPage))
+	mux.HandleFunc("GET /businesses/new", s.loggedIn(s.addBusinessPage))
+	mux.HandleFunc("POST /businesses/new", s.loggedIn(s.addBusiness))
+	mux.HandleFunc("GET /business/subscription", s.ownerOf(s.subscriptionPage))
+	mux.HandleFunc("POST /business/subscription", s.ownerOf(s.paySubscription))
 	mux.HandleFunc("GET /dashboard", s.ownerOf(s.dashboard))
 	mux.HandleFunc("GET /dashboard/bell", s.ownerOf(s.bell))
 	mux.HandleFunc("GET /dashboard/news", s.ownerOf(s.newsPage))
 	mux.HandleFunc("POST /dashboard/news", s.ownerOf(s.readNews))
 	mux.HandleFunc("GET /bookings", s.ownerOf(s.weekPage))
-	mux.HandleFunc("GET /bookings/new", s.ownerOf(s.addBookingPage))
-	mux.HandleFunc("POST /bookings/new", s.ownerOf(s.addBooking))
+	mux.HandleFunc("GET /bookings/new", s.ownerOf(s.whileOpen(s.addBookingPage)))
+	mux.HandleFunc("POST /bookings/new", s.ownerOf(s.whileOpen(s.addBooking)))
 	mux.HandleFunc("GET /bookings/export.csv", s.ownerOf(s.exportBookings))
 	mux.HandleFunc("GET /bookings/reminders", s.ownerOf(s.remindersPage))
 	mux.HandleFunc("GET /bookings/calls", s.ownerOf(s.callsPage))
@@ -124,6 +132,8 @@ func New(d Deps) http.Handler {
 	mux.HandleFunc("POST /bookings/{booking}/move", s.ownerOf(s.moveBooking))
 	mux.HandleFunc("POST /bookings/{booking}/{action}", s.ownerOf(s.bookingAction))
 	mux.HandleFunc("GET /share", s.ownerOf(s.sharePage))
+	mux.HandleFunc("GET /share/qr.png", s.ownerOf(s.qrPicture))
+	mux.HandleFunc("POST /share/together", s.ownerOf(s.saveTogether))
 	mux.HandleFunc("GET /share/poster", s.ownerOf(s.posterPage))
 	mux.HandleFunc("GET /more", s.ownerOf(s.morePage))
 	mux.HandleFunc("GET /business", s.ownerOf(s.businessDetails))

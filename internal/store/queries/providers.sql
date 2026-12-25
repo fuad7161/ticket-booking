@@ -4,8 +4,9 @@
 -- that walk all providers (ListActiveProviderIDs).
 
 -- name: CreateProvider :one
-INSERT INTO providers (slug, name, timezone, currency, phone, business_type)
-VALUES (@slug, @name, @timezone, @currency, @phone, coalesce(nullif(@business_type::text, ''), 'other'))
+INSERT INTO providers (slug, name, timezone, currency, phone, business_type, account_id, plan, open_until)
+VALUES (@slug, @name, @timezone, @currency, @phone, coalesce(nullif(@business_type::text, ''), 'other'),
+        sqlc.narg(account_id), coalesce(nullif(@plan::text, ''), 'none'), sqlc.narg(open_until))
 RETURNING *;
 
 -- name: GetProvider :one
@@ -151,3 +152,10 @@ WHERE provider_id = @provider_id AND service_id = @service_id;
 
 -- name: CountRules :one
 SELECT count(*) FROM availability_rules WHERE provider_id = @provider_id;
+
+-- name: ListTakenSlugs :many
+-- Which of these links some business has already.
+SELECT slug FROM providers WHERE slug = ANY(@slugs::text[]);
+
+-- name: SetShownTogether :exec
+UPDATE providers SET shown_together = @shown_together, updated_at = now() WHERE id = @id;

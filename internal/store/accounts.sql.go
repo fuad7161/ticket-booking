@@ -235,7 +235,8 @@ func (q *Queries) GetAccountByEmail(ctx context.Context, email string) (Account,
 }
 
 const getAccountByProvider = `-- name: GetAccountByProvider :one
-SELECT id, email, password_hash, provider_id, created_at, updated_at, confirmed_at, disabled_at FROM accounts WHERE provider_id = $1::bigint
+SELECT a.id, a.email, a.password_hash, a.provider_id, a.created_at, a.updated_at, a.confirmed_at, a.disabled_at FROM accounts a WHERE a.provider_id = $1::bigint
+   OR a.id = (SELECT p.account_id FROM providers p WHERE p.id = $1::bigint)
 `
 
 func (q *Queries) GetAccountByProvider(ctx context.Context, providerID int64) (Account, error) {
@@ -280,7 +281,7 @@ func (q *Queries) GetAccountToken(ctx context.Context, arg GetAccountTokenParams
 }
 
 const getSessionAccount = `-- name: GetSessionAccount :one
-SELECT accounts.id, accounts.email, accounts.password_hash, accounts.provider_id, accounts.created_at, accounts.updated_at, accounts.confirmed_at, accounts.disabled_at, sessions.expires_at
+SELECT accounts.id, accounts.email, accounts.password_hash, accounts.provider_id, accounts.created_at, accounts.updated_at, accounts.confirmed_at, accounts.disabled_at, sessions.expires_at, sessions.provider_id AS open_provider_id
 FROM sessions JOIN accounts ON accounts.id = sessions.account_id
 WHERE sessions.token_hash = $1 AND sessions.expires_at > $2
 `
@@ -291,10 +292,12 @@ type GetSessionAccountParams struct {
 }
 
 type GetSessionAccountRow struct {
-	Account   Account
-	ExpiresAt time.Time
+	Account        Account
+	ExpiresAt      time.Time
+	OpenProviderID *int64
 }
 
+// open_provider_id is the business this browser has open; NULL: the first one.
 func (q *Queries) GetSessionAccount(ctx context.Context, arg GetSessionAccountParams) (GetSessionAccountRow, error) {
 	row := q.db.QueryRow(ctx, getSessionAccount, arg.TokenHash, arg.Now)
 	var i GetSessionAccountRow
@@ -308,6 +311,7 @@ func (q *Queries) GetSessionAccount(ctx context.Context, arg GetSessionAccountPa
 		&i.Account.ConfirmedAt,
 		&i.Account.DisabledAt,
 		&i.ExpiresAt,
+		&i.OpenProviderID,
 	)
 	return i, err
 }
@@ -368,9 +372,9 @@ func (q *Queries) ListAccountTokenTimes(ctx context.Context, arg ListAccountToke
 }
 
 const listAccountsForAdmin = `-- name: ListAccountsForAdmin :many
-SELECT a.email, a.created_at, a.confirmed_at, a.disabled_at, coalesce(p.name, '')::text AS business, coalesce(p.slug, '')::text AS slug,
+SELECT a.email, a.created_at, a.confirmed_at, a.disabled_at, coalesce(p.plan, '')::text AS plan, p.open_until, coalesce(p.name, '')::text AS business, coalesce(p.slug, '')::text AS slug,
        (SELECT count(*) FROM bookings b WHERE b.provider_id = p.id) AS bookings
-FROM accounts a LEFT JOIN providers p ON p.id = a.provider_id ORDER BY a.id
+FROM accounts a LEFT JOIN providers p ON p.account_id = a.id OR p.id = a.provider_id ORDER BY a.id, p.id
 `
 
 type ListAccountsForAdminRow struct {
@@ -378,6 +382,8 @@ type ListAccountsForAdminRow struct {
 	CreatedAt   time.Time
 	ConfirmedAt *time.Time
 	DisabledAt  *time.Time
+	Plan        string
+	OpenUntil   *time.Time
 	Business    string
 	Slug        string
 	Bookings    int64
@@ -398,6 +404,8 @@ func (q *Queries) ListAccountsForAdmin(ctx context.Context) ([]ListAccountsForAd
 			&i.CreatedAt,
 			&i.ConfirmedAt,
 			&i.DisabledAt,
+			&i.Plan,
+			&i.OpenUntil,
 			&i.Business,
 			&i.Slug,
 			&i.Bookings,

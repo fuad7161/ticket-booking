@@ -1,0 +1,121 @@
+package owner
+
+import "bookingapp/web/components"
+
+// SubscriptionPage is what one business costs, how to pay, and what was paid.
+templ SubscriptionPage(p Subscription) {
+	@shell(say(ctx, "Subscription"), p.Nav) {
+		@back("/more", say(ctx, "More"))
+		<h1 class="page-title">{ say(ctx, "Subscription") }</h1>
+		if p.Free {
+			<p class="card mt-5 text-ink-800">{ say(ctx, "This business is free. There is nothing to pay.") }</p>
+		} else {
+			<p class="lead">{ sayf(ctx, "%s: %s a month.", p.Nav.Business, p.Price) }</p>
+			<p class={ "alert", templ.KV("alert-ok", p.Open) } role="status">{ p.Status }</p>
+			if p.Waiting != "" {
+				<div class="card mt-5">
+					<h2 class="section-heading">{ say(ctx, "We're checking your payment") }</h2>
+					<p class="mt-2 text-ink-700">{ sayf(ctx, "Transaction ID: %s", p.Waiting) }</p>
+					if p.Open {
+						<p class="mt-2 text-ink-700">{ say(ctx, "Your page stays open. There is nothing else to do.") }</p>
+					} else {
+						<p class="mt-2 text-ink-700">{ say(ctx, "Your page opens once we've found it. You can set everything up now.") }</p>
+						<a href="/dashboard" class="btn-primary mt-4 w-full">{ say(ctx, "Continue") }</a>
+					}
+				</div>
+			} else {
+				if p.Refused != "" {
+					<p class="alert" role="alert">{ sayf(ctx, "We couldn't find the payment %s. Check the transaction ID and send it again.", p.Refused) }</p>
+				}
+				@payForm(p)
+			}
+			if len(p.Payments) > 0 {
+				<section class="mt-7" aria-labelledby="payments-title">
+					<h2 id="payments-title" class="section-heading">{ say(ctx, "Your payments") }</h2>
+					<ul class="cards mt-2.5">
+						for _, l := range p.Payments {
+							<li class="flex items-center justify-between gap-3 px-4 py-3">
+								<span class="min-w-0">
+									<span class="block font-bold text-ink-950">{ l.Amount }</span>
+									<span class="block text-[0.9375rem] wrap-anywhere text-ink-600">{ l.At } · { l.Reference }</span>
+								</span>
+								<span class="flex-none font-semibold text-ink-700">{ l.Status }</span>
+							</li>
+						}
+					</ul>
+				</section>
+			}
+		}
+	}
+}
+
+templ payForm(p Subscription) {
+	<form method="post" action="/business/subscription" class="card mt-5 grid gap-5" data-once novalidate>
+		@selectField("months", say(ctx, "1. Choose how long"), "", p.Options, p.Errors)
+		<div>
+			<p class="label">{ say(ctx, "2. Send the money to") }</p>
+			<p class="text-xl font-bold wrap-anywhere text-ink-950">{ p.PayTo }</p>
+		</div>
+		<div>
+			<label for="reference" class="label">{ say(ctx, "3. Type the transaction ID") }</label>
+			<input id="reference" name="reference" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" required maxlength="30" placeholder="9BC4XK72LM" class="input" value={ p.Reference } { describe("reference", p.Errors, "reference-help")... }/>
+			if p.Errors["reference"] == "" {
+				<p id="reference-help" class="field-help">{ say(ctx, "It is in the message you get after sending. We check it by hand.") }</p>
+			}
+			@fieldError("reference", p.Errors)
+		</div>
+		<button type="submit" class="btn-primary w-full">{ say(ctx, "I've paid") }</button>
+	</form>
+	if p.Fresh {
+		@toToday(say(ctx, "Do this later"))
+	}
+}
+
+// BusinessesPage switches between the owner's businesses and adds one.
+templ BusinessesPage(p Businesses) {
+	@shell(say(ctx, "Your businesses"), p.Nav) {
+		@back("/more", say(ctx, "More"))
+		<h1 class="page-title">{ say(ctx, "Your businesses") }</h1>
+		<p class="lead">{ say(ctx, "Each one has its own page, bookings and settings.") }</p>
+		<ul class="cards mt-5">
+			for _, b := range p.List {
+				<li>
+					<a
+						href={ templ.SafeURL(b.URL) }
+						class="row"
+						if b.On {
+							aria-current="true"
+						}
+					>
+						<span class={ "type-icon size-12", "area-" + b.Area }>
+							@components.Icon(TypeIcon(b.Type), "size-6")
+						</span>
+						<span class="min-w-0 flex-1">
+							<span class="block font-semibold break-words">{ b.Name }</span>
+							<span class="block text-[0.9375rem] text-ink-600">
+								{ b.Kind }
+								if b.Status != "" {
+									· { b.Status }
+								}
+							</span>
+						</span>
+						if b.On {
+							<span class="flex-none text-[0.9375rem] font-semibold text-brand-700">{ say(ctx, "Selected") }</span>
+						} else {
+							@chevron()
+						}
+					</a>
+				</li>
+			}
+		</ul>
+		if p.CanAdd {
+			<a href="/businesses/new" class="btn-primary mt-5 w-full">
+				@components.Icon("plus", "size-5")
+				{ say(ctx, "Add another business") }
+			</a>
+			<p class="field-help">{ sayf(ctx, "It costs %s a month from the start. Its page opens once you've paid.", p.Price) }</p>
+		} else if p.Unpaid != "" {
+			<p class="mt-5 text-ink-700">{ sayf(ctx, "Pay for %s first. Then you can add another business.", p.Unpaid) }</p>
+		}
+	}
+}

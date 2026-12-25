@@ -75,9 +75,10 @@ func (q *Queries) CreateAvailabilityRule(ctx context.Context, arg CreateAvailabi
 
 const createProvider = `-- name: CreateProvider :one
 
-INSERT INTO providers (slug, name, timezone, currency, phone, business_type)
-VALUES ($1, $2, $3, $4, $5, coalesce(nullif($6::text, ''), 'other'))
-RETURNING id, slug, name, timezone, currency, phone, created_at, updated_at, archived_at, business_type, max_upcoming
+INSERT INTO providers (slug, name, timezone, currency, phone, business_type, account_id, plan, open_until)
+VALUES ($1, $2, $3, $4, $5, coalesce(nullif($6::text, ''), 'other'),
+        $7, coalesce(nullif($8::text, ''), 'none'), $9)
+RETURNING id, slug, name, timezone, currency, phone, created_at, updated_at, archived_at, business_type, max_upcoming, account_id, plan, open_until, shown_together
 `
 
 type CreateProviderParams struct {
@@ -87,6 +88,9 @@ type CreateProviderParams struct {
 	Currency     string
 	Phone        string
 	BusinessType string
+	AccountID    *int64
+	Plan         string
+	OpenUntil    *time.Time
 }
 
 // Providers, resources, services and availability rules.
@@ -101,6 +105,9 @@ func (q *Queries) CreateProvider(ctx context.Context, arg CreateProviderParams) 
 		arg.Currency,
 		arg.Phone,
 		arg.BusinessType,
+		arg.AccountID,
+		arg.Plan,
+		arg.OpenUntil,
 	)
 	var i Provider
 	err := row.Scan(
@@ -115,6 +122,10 @@ func (q *Queries) CreateProvider(ctx context.Context, arg CreateProviderParams) 
 		&i.ArchivedAt,
 		&i.BusinessType,
 		&i.MaxUpcoming,
+		&i.AccountID,
+		&i.Plan,
+		&i.OpenUntil,
+		&i.ShownTogether,
 	)
 	return i, err
 }
@@ -247,7 +258,7 @@ func (q *Queries) DeleteServiceHours(ctx context.Context, arg DeleteServiceHours
 }
 
 const getProvider = `-- name: GetProvider :one
-SELECT id, slug, name, timezone, currency, phone, created_at, updated_at, archived_at, business_type, max_upcoming FROM providers WHERE id = $1
+SELECT id, slug, name, timezone, currency, phone, created_at, updated_at, archived_at, business_type, max_upcoming, account_id, plan, open_until, shown_together FROM providers WHERE id = $1
 `
 
 func (q *Queries) GetProvider(ctx context.Context, id int64) (Provider, error) {
@@ -265,12 +276,16 @@ func (q *Queries) GetProvider(ctx context.Context, id int64) (Provider, error) {
 		&i.ArchivedAt,
 		&i.BusinessType,
 		&i.MaxUpcoming,
+		&i.AccountID,
+		&i.Plan,
+		&i.OpenUntil,
+		&i.ShownTogether,
 	)
 	return i, err
 }
 
 const getProviderBySlug = `-- name: GetProviderBySlug :one
-SELECT id, slug, name, timezone, currency, phone, created_at, updated_at, archived_at, business_type, max_upcoming FROM providers WHERE slug = $1
+SELECT id, slug, name, timezone, currency, phone, created_at, updated_at, archived_at, business_type, max_upcoming, account_id, plan, open_until, shown_together FROM providers WHERE slug = $1
 `
 
 func (q *Queries) GetProviderBySlug(ctx context.Context, slug string) (Provider, error) {
@@ -288,6 +303,10 @@ func (q *Queries) GetProviderBySlug(ctx context.Context, slug string) (Provider,
 		&i.ArchivedAt,
 		&i.BusinessType,
 		&i.MaxUpcoming,
+		&i.AccountID,
+		&i.Plan,
+		&i.OpenUntil,
+		&i.ShownTogether,
 	)
 	return i, err
 }
@@ -598,8 +617,33 @@ func (q *Queries) ListServices(ctx context.Context, providerID int64) ([]Service
 	return items, nil
 }
 
+const listTakenSlugs = `-- name: ListTakenSlugs :many
+SELECT slug FROM providers WHERE slug = ANY($1::text[])
+`
+
+// Which of these links some business has already.
+func (q *Queries) ListTakenSlugs(ctx context.Context, slugs []string) ([]string, error) {
+	rows, err := q.db.Query(ctx, listTakenSlugs, slugs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var slug string
+		if err := rows.Scan(&slug); err != nil {
+			return nil, err
+		}
+		items = append(items, slug)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockProvider = `-- name: LockProvider :one
-SELECT id, slug, name, timezone, currency, phone, created_at, updated_at, archived_at, business_type, max_upcoming FROM providers WHERE id = $1 FOR NO KEY UPDATE
+SELECT id, slug, name, timezone, currency, phone, created_at, updated_at, archived_at, business_type, max_upcoming, account_id, plan, open_until, shown_together FROM providers WHERE id = $1 FOR NO KEY UPDATE
 `
 
 // One settings change at a time per business. NO KEY UPDATE, so bookings
@@ -619,6 +663,10 @@ func (q *Queries) LockProvider(ctx context.Context, id int64) (Provider, error) 
 		&i.ArchivedAt,
 		&i.BusinessType,
 		&i.MaxUpcoming,
+		&i.AccountID,
+		&i.Plan,
+		&i.OpenUntil,
+		&i.ShownTogether,
 	)
 	return i, err
 }
@@ -737,6 +785,20 @@ func (q *Queries) SetServiceArchived(ctx context.Context, arg SetServiceArchived
 	return result.RowsAffected(), nil
 }
 
+const setShownTogether = `-- name: SetShownTogether :exec
+UPDATE providers SET shown_together = $1, updated_at = now() WHERE id = $2
+`
+
+type SetShownTogetherParams struct {
+	ShownTogether bool
+	ID            int64
+}
+
+func (q *Queries) SetShownTogether(ctx context.Context, arg SetShownTogetherParams) error {
+	_, err := q.db.Exec(ctx, setShownTogether, arg.ShownTogether, arg.ID)
+	return err
+}
+
 const unlinkServiceResource = `-- name: UnlinkServiceResource :execrows
 DELETE FROM service_resources
 WHERE provider_id = $1 AND service_id = $2 AND resource_id = $3
@@ -774,7 +836,7 @@ const updateProvider = `-- name: UpdateProvider :one
 UPDATE providers
 SET name = $1, phone = $2, timezone = $3, currency = $4, business_type = $5, max_upcoming = $6, updated_at = now()
 WHERE id = $7
-RETURNING id, slug, name, timezone, currency, phone, created_at, updated_at, archived_at, business_type, max_upcoming
+RETURNING id, slug, name, timezone, currency, phone, created_at, updated_at, archived_at, business_type, max_upcoming, account_id, plan, open_until, shown_together
 `
 
 type UpdateProviderParams struct {
@@ -810,6 +872,10 @@ func (q *Queries) UpdateProvider(ctx context.Context, arg UpdateProviderParams) 
 		&i.ArchivedAt,
 		&i.BusinessType,
 		&i.MaxUpcoming,
+		&i.AccountID,
+		&i.Plan,
+		&i.OpenUntil,
+		&i.ShownTogether,
 	)
 	return i, err
 }

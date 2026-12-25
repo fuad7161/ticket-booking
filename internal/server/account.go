@@ -215,18 +215,28 @@ func (s *Server) ownerPush() owner.Push {
 }
 
 func (s *Server) ownerFollows(w http.ResponseWriter, r *http.Request, o owned) {
-	s.follow(w, r, o.ID, nil)
+	all, err := s.Queries.ListAccountProviders(r.Context(), o.login.ID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	ids := make([]int64, 0, len(all))
+	for _, p := range all {
+		ids = append(ids, p.ID)
+	}
+	s.follow(w, r, nil, ids...)
 }
 
 // customerFollows: POST /b/{token}/push
 func (s *Server) customerFollows(w http.ResponseWriter, r *http.Request) {
 	if m, ok := s.findManaged(w, r); ok {
-		s.follow(w, r, m.ProviderID, &m.Booking)
+		s.follow(w, r, &m.Booking, m.ProviderID)
 	}
 }
 
-// follow turns notifications on, or off with stop=1, for one browser.
-func (s *Server) follow(w http.ResponseWriter, r *http.Request, providerID int64, b *booking.Booking) {
+// follow turns notifications on, or off with stop=1, for one browser: about
+// a booking, or (b nil) about all of the owner's businesses.
+func (s *Server) follow(w http.ResponseWriter, r *http.Request, b *booking.Booking, providers ...int64) {
 	if !s.parseForm(w, r) {
 		return
 	}
@@ -240,14 +250,19 @@ func (s *Server) follow(w http.ResponseWriter, r *http.Request, providerID int64
 	}
 	get := r.PostForm.Get
 	var err error
-	if get("stop") == "1" {
-		var id *int64
-		if b != nil {
-			id = &b.ID
+	var id *int64
+	if b != nil {
+		id = &b.ID
+	}
+	for _, p := range providers {
+		if get("stop") == "1" {
+			err = s.Push.Unfollow(r.Context(), p, id, get("endpoint"))
+		} else {
+			err = s.Push.Follow(r.Context(), p, b, get("endpoint"), get("p256dh"), get("auth"))
 		}
-		err = s.Push.Unfollow(r.Context(), providerID, id, get("endpoint"))
-	} else {
-		err = s.Push.Follow(r.Context(), providerID, b, get("endpoint"), get("p256dh"), get("auth"))
+		if err != nil {
+			break
+		}
 	}
 	switch {
 	case errors.Is(err, notify.ErrBadSubscription):
@@ -267,5 +282,5 @@ func (s *Server) privacyPage(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) termsPage(w http.ResponseWriter, r *http.Request) {
-	s.render(w, r, http.StatusOK, public.TermsPage(s.Config.ContactEmail))
+	s.render(w, r, http.StatusOK, public.TermsPage(s.Config.ContactEmail, s.Billing.On()))
 }

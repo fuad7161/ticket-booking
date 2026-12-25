@@ -42,6 +42,11 @@ type Config struct {
 	AlertWebhookURL string // errors are posted here (Slack, Discord); may be empty
 	RetentionMonths int    // customers without a visit for this long are anonymized; 0: never
 
+	// What a subscription costs and where owners send the money. An empty
+	// SubscriptionPayTo means nobody has to pay and nothing closes.
+	SubscriptionPayTo string
+	SubscriptionPrice int // whole taka a month, for each business
+
 	RequestTimeout  time.Duration
 	ShutdownTimeout time.Duration
 }
@@ -118,6 +123,11 @@ func LoadFrom(getenv func(string) string) (Config, error) {
 	}
 	if cfg.RetentionMonths = r.int("RETENTION_MONTHS", 24); cfg.RetentionMonths != 0 && cfg.RetentionMonths < 3 {
 		r.fail("RETENTION_MONTHS must be 0 (never) or at least 3")
+	}
+
+	cfg.SubscriptionPayTo = strings.Trim(r.str("SUBSCRIPTION_PAY_TO", ""), `"`) // make keeps the quotes
+	if cfg.SubscriptionPrice = r.int("SUBSCRIPTION_PRICE", 200); cfg.SubscriptionPrice < 1 || cfg.SubscriptionPrice > 1_000_000 {
+		r.fail("SUBSCRIPTION_PRICE must be a price in taka, at least 1")
 	}
 
 	if len(r.errs) > 0 {

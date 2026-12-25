@@ -7,7 +7,8 @@ import (
 )
 
 // Page is the public homepage. member: the visitor seems to be logged in.
-templ Page(member bool) {
+// price is a month's subscription; empty: nobody pays.
+templ Page(member bool, price string) {
 	@components.Document(components.DocOptions{
 		Title:       sayf(ctx, "%s: online booking for small businesses", Brand),
 		Description: say(ctx, "A booking page for your business in about 5 minutes. Customers book in under a minute, with no account and no app, and you're never double-booked."),
@@ -20,7 +21,7 @@ templ Page(member bool) {
 			@how()
 			@day()
 			@who(owner.AllWords(i18n.From(ctx)))
-			@questions()
+			@questions(price)
 			@last()
 		</main>
 		@footer()
@@ -65,7 +66,7 @@ templ hero() {
 				<p class="mt-5 max-w-lg text-xl leading-relaxed text-brand-100">{ say(ctx, "Get a booking page for your shop, clinic, ground or class. Customers pick a free time and get their serial. No app, no account.") }</p>
 				<div class="mt-7 flex flex-wrap items-center gap-x-6 gap-y-3">
 					<a href="/signup" class="btn-sun px-7 text-lg">{ say(ctx, "Create your booking page") }</a>
-					<p class="font-semibold text-white">{ say(ctx, "Free, and ready in about 5 minutes.") }</p>
+					<p class="font-semibold text-white">{ say(ctx, "Free for 3 months. Ready in about 5 minutes.") }</p>
 				</div>
 			</div>
 			@machine()
@@ -209,13 +210,16 @@ templ who(types []owner.Words) {
 	</section>
 }
 
-templ questions() {
+templ questions(price string) {
 	<section class="bg-white py-14 lg:py-20" aria-labelledby="faq-title">
 		<div class="home-wide grid gap-6 lg:grid-cols-[1fr_1.6fr] lg:gap-16">
 			<h2 id="faq-title" class="home-heading">{ say(ctx, "Good to know") }</h2>
 			<div class="divide-y divide-ink-200 border-y border-ink-200">
 				@question(say(ctx, "Do my customers need an app or an account?"), say(ctx, "No. They open your link, pick a time, and type their name and phone number."))
 				@question(say(ctx, "Do you send SMS to my customers?"), say(ctx, "No. Customers keep their slip on their phone. You remind them from your own WhatsApp, with the message already written."))
+				if price != "" {
+					@question(say(ctx, "What does it cost?"), sayf(ctx, "Your first business is free for 3 months, then %s a month. Each extra business is %s a month from the start.", price, price))
+				}
 				@question(say(ctx, "How do customers pay?"), say(ctx, "They pay you directly at the visit. We don't handle money."))
 				@question(say(ctx, "Can several people work at the same time?"), say(ctx, "Yes. Add each barber, doctor or ground. Customers choose one, or take whoever is free."))
 			</div>

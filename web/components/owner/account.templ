@@ -51,7 +51,7 @@ templ frontSlip(time, name, service string) {
 templ SignupPage(f LoginForm) {
 	@front(say(ctx, "Create your booking page")) {
 		<h1 class="page-title">{ say(ctx, "Create your booking page") }</h1>
-		<p class="lead">{ say(ctx, "Free, and ready in about 5 minutes.") }</p>
+		<p class="lead">{ say(ctx, "Free for 3 months. Ready in about 5 minutes.") }</p>
 		@alert(f.Alert)
 		<form method="post" action="/signup" class="mt-6 grid gap-4" data-once novalidate>
 			@email(f)

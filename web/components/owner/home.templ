@@ -7,14 +7,14 @@ import (
 )
 
 // TypePage is the first step: it decides the words on every page after it.
-templ TypePage(types []Words) {
+templ TypePage(types []Words, action string) {
 	@setup(say(ctx, "What do you run?"), stepType, "max-w-2xl") {
 		<h1 class="page-title">{ say(ctx, "What do you run?") }</h1>
 		<p class="lead">{ say(ctx, "We'll set things up to fit. You can change it later.") }</p>
 		<ul class="types mt-5">
 			for _, w := range types {
 				<li>
-					@TypeCard("/setup?type="+w.Type, w)
+					@TypeCard(action+"?type="+w.Type, w)
 				</li>
 			}
 		</ul>
@@ -33,13 +33,16 @@ templ TypeCard(url string, w Words) {
 
 templ SetupPage(f SetupForm) {
 	@setup(say(ctx, "About your business"), stepBusiness, "max-w-lg") {
-		@back("/setup", f.Words.Title)
+		@back(f.Action, f.Words.Title)
 		<h1 class="page-title">{ say(ctx, "About your business") }</h1>
 		<p class="lead">{ say(ctx, "Customers see this on your booking page.") }</p>
+		if f.Price != "" {
+			<p class="mt-2 text-ink-700">{ sayf(ctx, "It costs %s a month from the start. Its page opens once you've paid.", f.Price) }</p>
+		}
 		if len(f.Errors) > 0 {
 			@alert(say(ctx, "Please check the marked fields."))
 		}
-		<form method="post" action="/setup" class="card mt-5 grid gap-5" data-once novalidate>
+		<form method="post" action={ templ.SafeURL(f.Action) } class="card mt-5 grid gap-5" data-once novalidate>
 			<input type="hidden" name="type" value={ f.Words.Type }/>
 			<div>
 				<label for="name" class="label">{ f.Words.Business }</label>
@@ -78,14 +81,58 @@ templ SetupPage(f SetupForm) {
 			</div>
 			<div>
 				<label for="link" class="label">{ say(ctx, "Your booking link") }</label>
-				<input id="link" name="link" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="50" placeholder="karims-barber" class="input" value={ f.Link } data-link { describe("link", f.Errors, "link-help")... }/>
-				if f.Errors["link"] == "" {
-					<p id="link-help" class="field-help break-words">{ f.Host }<strong data-link-preview>{ f.Link }</strong><br/>{ say(ctx, "In English letters. You can't change this later.") }</p>
-				}
-				@fieldError("link", f.Errors)
+				<input
+					id="link"
+					name="link"
+					type="text"
+					autocomplete="off"
+					autocapitalize="none"
+					spellcheck="false"
+					maxlength="50"
+					placeholder="karims-barber"
+					class="input"
+					value={ f.Link }
+					data-link
+					hx-get="/setup/link"
+					hx-trigger="input delay:400ms, link:changed delay:400ms"
+					hx-include="#zone, [name=type]"
+					hx-target="#link-check"
+					hx-swap="innerHTML"
+					hx-sync="this:replace"
+					aria-describedby="link-check link-help"
+					if f.Errors["link"] != "" {
+						aria-invalid="true"
+					}
+				/>
+				<div id="link-check" aria-live="polite">
+					@LinkHelp(f.Check)
+				</div>
+				<p id="link-help" class="field-help">{ say(ctx, "Only you can have this link. It is on your QR code, so you can't change it later.") }</p>
 			</div>
 			<button type="submit" class="btn-primary w-full">{ say(ctx, "Continue") }</button>
 		</form>
+	}
+}
+
+// LinkHelp says whether the link is free, and offers similar ones when not.
+templ LinkHelp(c LinkCheck) {
+	if c.Problem != "" {
+		<p class="field-error">{ c.Problem }</p>
+		if len(c.Free) > 0 {
+			<p class="field-help">{ say(ctx, "These are available:") }</p>
+			<div class="mt-1.5 flex flex-wrap gap-2">
+				for _, link := range c.Free {
+					<button type="button" class="choice" data-use-link={ link }>{ link }</button>
+				}
+			</div>
+		}
+	} else if c.Link == "" {
+		<p class="field-help">{ c.Host }…</p>
+	} else if c.OK {
+		<p class="mt-1.5 flex items-start gap-1.5 font-semibold text-brand-700">
+			@components.Icon("check", "mt-0.5 size-5 flex-none")
+			<span class="min-w-0 wrap-anywhere">{ sayf(ctx, "%s is available.", c.Host+c.Link) }</span>
+		</p>
 	}
 }
 
@@ -94,6 +141,9 @@ templ HomePage(h Home) {
 	@shell(h.Day.Title+": "+h.Nav.Business, h.Nav) {
 		if h.Next != nil {
 			@nextCard(*h.Next)
+		}
+		if h.Pay != nil {
+			@nextCard(*h.Pay)
 		}
 		@dayHeader(h.Day)
 		if len(h.Conflicts) > 0 {
@@ -243,6 +293,7 @@ templ shareBody(p Share) {
 		<p class="lead">{ say(ctx, "Customers can book now. Send them your link.") }</p>
 	} else {
 		<h1 class="page-title">{ say(ctx, "Share your page") }</h1>
+		@saved(p.Saved, say(ctx, "Saved."))
 	}
 	<div class={ "ticket mt-5", templ.KV("printing", p.New) }>
 		<div class="ticket-head">
@@ -251,6 +302,12 @@ templ shareBody(p Share) {
 		</div>
 		<div class="tear"></div>
 		<div class="grid gap-2.5 p-5">
+			<svg viewBox={ p.QRBox } class="mx-auto w-full max-w-52 rounded-xl bg-white text-black" role="img" aria-label={ say(ctx, "QR code with the booking link") } shape-rendering="crispEdges"><path d={ p.QR } fill="currentColor"></path></svg>
+			<p class="mb-1.5 text-center text-ink-700">{ say(ctx, "Customers scan this, see everything you offer, and book.") }</p>
+			<a href="/share/qr.png" class="btn-secondary" download>
+				@components.Icon("save", "size-5 text-brand-600")
+				{ say(ctx, "Download the QR code") }
+			</a>
 			<a href={ templ.SafeURL(p.WhatsApp) } target="_blank" rel="noopener noreferrer" class="btn-primary">
 				@components.Icon("chat", "size-5")
 				{ say(ctx, "Share on WhatsApp") }
@@ -271,6 +328,18 @@ templ shareBody(p Share) {
 			</div>
 		</div>
 	</div>
+	if p.Several {
+		<form method="post" action="/share/together" class="card mt-4 grid gap-4" data-once>
+			<label class="check justify-between">
+				<span>
+					<span class="block font-semibold">{ say(ctx, "One QR code for all my businesses") }</span>
+					<span class="block text-[0.9375rem] leading-snug text-ink-600">{ say(ctx, "This page also lists your other businesses, and their pages list this one.") }</span>
+				</span>
+				<input type="checkbox" class="switch" name="together" value="1" checked?={ p.Together }/>
+			</label>
+			<button type="submit" class="btn-secondary w-full">{ say(ctx, "Save") }</button>
+		</form>
+	}
 	if p.New {
 		<a href="/dashboard" class="btn-secondary mt-4 w-full">{ say(ctx, "Go to my dashboard") }</a>
 	}
@@ -288,6 +357,9 @@ templ PosterPage(p Share) {
 				<div class="px-7 pt-9 pb-7">
 					<h1 class="text-4xl leading-tight font-bold break-words text-ink-950">{ p.Name }</h1>
 					<p class="mt-2 text-2xl text-ink-700">{ say(ctx, "Scan to book online") }</p>
+					if len(p.Offers) > 0 {
+						<p class="mt-2 text-lg leading-snug font-semibold break-words text-brand-700">{ strings.Join(p.Offers, " · ") }</p>
+					}
 					<svg viewBox={ p.QRBox } class="mx-auto mt-5 w-full max-w-72 bg-white text-black" role="img" aria-label={ say(ctx, "QR code with the booking link") } shape-rendering="crispEdges"><path d={ p.QR } fill="currentColor"></path></svg>
 				</div>
 				<div class="border-t-2 border-dashed border-ink-300 px-5 py-5">
