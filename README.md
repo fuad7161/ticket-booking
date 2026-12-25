@@ -29,7 +29,7 @@ You don't need to set `PORT`, `BASE_URL` or `SESSION_SECRET`: the app reads Rend
 
 In Supabase, turn off **Project Settings → Data API**, so tables in `public` are not exposed through its REST API.
 
-Email, push notifications, alerts, backups and staging: see [docs/OPERATIONS.md](docs/OPERATIONS.md). In development, emails are printed to the terminal.
+Email, push notifications, alerts, backups and staging: see [docs/OPERATIONS.md](docs/OPERATIONS.md). Testing every feature by hand: [docs/TESTING.md](docs/TESTING.md). Social media accounts and promotion: [docs/Media.md](docs/Media.md). In development, emails are printed to the terminal.
 
 | Service | URL |
 |---|---|
