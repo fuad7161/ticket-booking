@@ -2,25 +2,17 @@ package owner
 
 import (
 	"context"
+	"strings"
 
 	"bookingapp/web/components"
 )
 
 templ dayHeader(d Day) {
-	<div class="flex items-start justify-between gap-3">
-		<div class="min-w-0">
-			<h1 class="page-title">{ d.Title }</h1>
-			<p class="mt-0.5 text-ink-600">
-				{ d.Full }
-				if d.Summary != "" {
-					· <strong class="whitespace-nowrap text-ink-950">{ d.Summary }</strong>
-				}
-			</p>
-		</div>
+	@head(d.Title, d.line()) {
+		if !d.IsToday {
+			<a href="/dashboard" class="btn-secondary btn-sm">{ say(ctx, "Go to today") }</a>
+		}
 		@steps(d.Prev, d.Next, say(ctx, "Day before"), say(ctx, "Next day"))
-	</div>
-	if !d.IsToday {
-		<p><a href="/dashboard" class="text-link inline-flex min-h-11 items-center">{ say(ctx, "Go to today") }</a></p>
 	}
 }
 
@@ -39,50 +31,71 @@ templ steps(prev, next, before, after string) {
 // dayGroups lists a day's bookings. share: an empty day also offers to share
 // the page, which is what brings bookings.
 templ dayGroups(d Day, share bool) {
-	<section class="mt-5" aria-label={ say(ctx, "Bookings") }>
+	<section class="grid gap-4" aria-label={ say(ctx, "Bookings") }>
 		if len(d.Groups) == 0 {
-			<div class="rounded-2xl border-2 border-dashed border-ink-300 px-5 py-8 text-center">
-				<p class="text-lg font-bold text-ink-950">{ say(ctx, "No bookings yet.") }</p>
-				<p class="mt-1 text-ink-600">{ say(ctx, "New bookings show up here by themselves. Someone called? Add it yourself.") }</p>
-				<div class="mt-4 flex flex-wrap justify-center gap-2">
-					<a href={ templ.SafeURL("/bookings/new?date=" + d.Date) } class="btn-primary">
-						@components.Icon("plus", "size-5")
-						{ say(ctx, "Add booking") }
+			@empty("calendar", say(ctx, "No bookings yet."), say(ctx, "New bookings show up here by themselves. Someone called? Add it yourself.")) {
+				<a href={ templ.SafeURL("/bookings/new?date=" + d.Date) } class="btn-primary">
+					@components.Icon("plus", "size-5")
+					{ say(ctx, "Add booking") }
+				</a>
+				if share {
+					<a href="/share" class="btn-secondary">
+						@components.Icon("share", "size-5 text-brand-600")
+						{ say(ctx, "Share your page") }
 					</a>
-					if share {
-						<a href="/share" class="btn-secondary">
-							@components.Icon("share", "size-5 text-brand-600")
-							{ say(ctx, "Share your page") }
-						</a>
-					}
-				</div>
-			</div>
+				}
+			}
 		} else {
-			for _, g := range d.Groups {
-				if g.People != "" {
-					<div class="mt-5 mb-2 flex items-end justify-between gap-3 first:mt-0">
-						<div class="min-w-0">
-							<h2 class="section-heading break-words">{ g.Time } · { g.Service }</h2>
-							<p class="text-ink-600">
-								{ g.People }
-								if g.With != "" {
-									· { g.With }
-								}
-							</p>
+			for _, part := range together(d.Groups) {
+				if g := part[0]; g.People != "" {
+					<div class="agenda">
+						<div class="flex items-center justify-between gap-3 border-b border-ink-200 bg-ink-50 px-4 py-3 sm:px-5">
+							<div class="min-w-0">
+								<h2 class="card-title break-words">{ g.Time } · { g.Service }</h2>
+								<p class="text-[0.9375rem] text-ink-600">
+									{ g.People }
+									if g.With != "" {
+										· { g.With }
+									}
+								</p>
+							</div>
+							if g.CancelURL != "" {
+								<a href={ templ.SafeURL(g.CancelURL) } class="text-link inline-flex min-h-11 flex-none items-center">{ say(ctx, "Cancel all") }</a>
+							}
 						</div>
-						if g.CancelURL != "" {
-							<a href={ templ.SafeURL(g.CancelURL) } class="text-link inline-flex min-h-11 flex-none items-center">{ say(ctx, "Cancel all") }</a>
-						}
+						@agenda(part, d.Date)
+					</div>
+				} else {
+					<div class="agenda">
+						@agenda(part, d.Date)
 					</div>
 				}
-				<ul class="mt-2.5 grid gap-2.5">
-					for _, b := range g.Rows {
-						@bookingRow(b, d.Date)
-					}
-				</ul>
 			}
 		}
 	</section>
+}
+
+templ agenda(groups []Group, day string) {
+	<ul class="divide-y divide-ink-200">
+		for _, g := range groups {
+			for _, b := range g.Rows {
+				@bookingRow(b, day)
+			}
+		}
+	</ul>
+}
+
+// together puts single visits that follow each other on one sheet. A session
+// with many people keeps its own.
+func together(groups []Group) [][]Group {
+	var out [][]Group
+	for i, g := range groups {
+		if i == 0 || g.People != "" || groups[i-1].People != "" {
+			out = append(out, nil)
+		}
+		out[len(out)-1] = append(out[len(out)-1], g)
+	}
+	return out
 }
 
 templ pill(b BookingRow) {
@@ -107,42 +120,40 @@ templ rowDetails(b BookingRow) {
 // bookingRow is a booking on a day, as a slip. day is where its buttons lead
 // back to.
 templ bookingRow(b BookingRow, day string) {
-	<li id={ "b-" + b.ID } class={ "slip", templ.KV("is-past", b.StatusKind == "cancelled") }>
-		<div class="slip-stub">
+	<li id={ "b-" + b.ID } class={ "agenda-row", templ.KV("is-past", b.StatusKind == "cancelled") }>
+		<div class="agenda-time">
 			@components.StubTime(b.Time)
 		</div>
-		<div class="slip-body">
-			<div class="flex items-start justify-between gap-2">
+		<div class="min-w-0">
+			<div class="flex flex-wrap items-center gap-x-2.5 gap-y-1">
 				<a href={ templ.SafeURL(b.URL) } class="slip-name">{ b.Name }</a>
 				if b.StatusKind != "confirmed" {
 					@pill(b)
 				}
 			</div>
 			@rowDetails(b)
-			if b.StatusKind == "confirmed" && b.Phone != "" {
-				<div class="mt-2.5 flex flex-wrap items-center gap-1.5">
+		</div>
+		if (b.StatusKind == "confirmed" && b.Phone != "") || b.CanAttend || b.CanMiss {
+			<div class="agenda-actions">
+				if b.StatusKind == "confirmed" && b.Phone != "" {
 					@reach(b.Tel, b.WhatsApp)
 					if b.Remind != "" {
 						@RemindButton(b)
 					}
-				</div>
-			}
-			@attendance(b, day)
-		</div>
+				}
+				@attendance(b, day)
+			</div>
+		}
 	</li>
 }
 
 // attendance has the buttons that are possible now.
 templ attendance(b BookingRow, day string) {
-	if b.CanAttend || b.CanMiss {
-		<div class="mt-2.5 flex flex-wrap gap-2">
-			if b.CanAttend {
-				@postButton(b.URL+"/attended", day, say(ctx, "Check in"), "btn-primary btn-sm")
-			}
-			if b.CanMiss {
-				@postButton(b.URL+"/no-show", day, say(ctx, "No-show"), "btn-secondary btn-sm")
-			}
-		</div>
+	if b.CanAttend {
+		@postButton(b.URL+"/attended", day, say(ctx, "Check in"), "btn-primary btn-sm")
+	}
+	if b.CanMiss {
+		@postButton(b.URL+"/no-show", day, say(ctx, "No-show"), "btn-secondary btn-sm")
 	}
 }
 
@@ -172,56 +183,102 @@ templ RemindButton(b BookingRow) {
 // WeekPage is the week at a glance, and search.
 templ WeekPage(w Week) {
 	@shell(say(ctx, "Week")+": "+w.Nav.Business, w.Nav) {
-		<form method="get" action="/bookings" role="search" class="flex gap-2">
+		<form method="get" action="/bookings" role="search" class="relative mb-6 max-w-xl">
 			<label for="q" class="sr-only">{ say(ctx, "Find a booking") }</label>
-			<input id="q" name="q" type="search" maxlength="100" placeholder={ say(ctx, "Name, phone or code") } class="input min-w-0 flex-1" value={ w.Query }/>
-			<button type="submit" class="btn-secondary flex-none px-4">
+			<input id="q" name="q" type="search" maxlength="100" placeholder={ say(ctx, "Name, phone or code") } class="input pr-14" value={ w.Query }/>
+			<button type="submit" class="absolute inset-y-1 right-1 grid w-11 place-items-center rounded-lg text-ink-700 hover:bg-ink-100">
 				@components.Icon("search", "size-5")
 				<span class="sr-only">{ say(ctx, "Find") }</span>
 			</button>
 		</form>
 		if w.Query != "" {
-			<h1 class="page-title mt-6 break-words">“{ w.Query }”</h1>
-			<p><a href="/bookings" class="text-link inline-flex min-h-11 items-center">{ say(ctx, "Back to the week") }</a></p>
+			@head("“"+w.Query+"”", "") {
+				<a href="/bookings" class="btn-secondary btn-sm">{ say(ctx, "Back to the week") }</a>
+			}
 			if len(w.Results) == 0 {
-				<p class="card mt-3 text-ink-700">{ say(ctx, "Nothing found. Try part of the name, or the last digits of the phone number.") }</p>
+				@empty("search", say(ctx, "Nothing found."), say(ctx, "Try part of the name, or the last digits of the phone number."))
 			} else {
-				<ul class="cards mt-3">
+				<ul class="sheet">
 					for _, b := range w.Results {
 						@shortRow(b, b.When)
 					}
 				</ul>
 			}
 		} else {
-			<div class="mt-6 flex items-center justify-between gap-3">
-				<h1 class="page-title">{ w.Title }</h1>
+			@head(w.Title, "") {
 				@steps(w.Prev, w.Next, say(ctx, "Week before"), say(ctx, "Next week"))
-			</div>
-			<div class="mt-4 grid gap-2.5">
+			}
+			<div class="week">
 				for _, d := range w.Days {
-					<section class="sheet">
-						<h2>
-							<a href={ templ.SafeURL("/dashboard?date=" + d.Date) } class={ "row min-h-12 py-2", templ.KV("bg-brand-50", d.IsToday) }>
-								<span class="flex-1 font-bold">{ d.Title }</span>
-								<span class={ "text-[0.9375rem]", templ.KV("font-semibold text-brand-700", len(d.Groups) > 0), templ.KV("text-ink-600", len(d.Groups) == 0) }>{ d.Summary }</span>
-								@chevron()
-							</a>
-						</h2>
-						if len(d.Groups) > 0 {
-							<ul class="divide-y divide-ink-100">
-								for _, g := range d.Groups {
-									for _, b := range g.Rows {
-										@shortRow(b, b.Time)
-									}
-								}
-							</ul>
-						}
-					</section>
+					@weekDay(d)
 				}
 			</div>
-			<p class="mt-6 text-center"><a href="/bookings/export.csv" class="text-link inline-flex min-h-11 items-center" download>{ say(ctx, "Download all bookings (for Excel)") }</a></p>
+			<a href="/bookings/export.csv" class="btn-secondary btn-sm mt-5" download>
+				@components.Icon("save", "size-4 text-brand-600")
+				{ say(ctx, "Download all bookings (for Excel)") }
+			</a>
 		}
 	}
+}
+
+templ weekDay(d Day) {
+	<section class={ "week-day", templ.KV("is-today", d.IsToday) }>
+		<h2>
+			<a href={ templ.SafeURL("/dashboard?date=" + d.Date) } class="week-head">
+				<span class="min-w-0 max-xl:flex-1">
+					<span class="font-bold xl:block xl:text-sm xl:font-medium xl:text-ink-600">{ weekday(d.Title) }<span class="xl:hidden">,</span></span>
+					<span class="week-date">{ dayMonth(d.Title) }</span>
+				</span>
+				<span class={ "text-[0.9375rem] xl:text-sm", templ.KV("font-semibold text-brand-700", len(d.Groups) > 0), templ.KV("text-ink-500", len(d.Groups) == 0) }>{ d.Summary }</span>
+				<span class="xl:hidden">
+					@chevron()
+				</span>
+			</a>
+		</h2>
+		if len(d.Groups) > 0 {
+			<ul class="week-list">
+				for _, g := range d.Groups {
+					for _, b := range g.Rows {
+						@weekRow(b)
+					}
+				}
+			</ul>
+		}
+	</section>
+}
+
+templ weekRow(b BookingRow) {
+	<li>
+		<a href={ templ.SafeURL(b.URL) } class={ "week-item", templ.KV("is-off", b.StatusKind != "confirmed") }>
+			<span class="block w-23 flex-none text-[0.9375rem] font-semibold whitespace-nowrap text-ink-950 tabular-nums xl:w-auto xl:text-sm">{ b.Time }</span>
+			<span class="min-w-0 max-xl:flex-1">
+				<span class={ "block font-semibold break-words xl:text-[0.9375rem] xl:leading-snug", templ.KV("text-ink-500 line-through", b.StatusKind == "cancelled") }>{ b.Name }</span>
+				<span class="block text-[0.9375rem] break-words text-ink-600 xl:text-sm xl:leading-snug">
+					{ b.Service }
+					if b.With != "" {
+						· { b.With }
+					}
+					if b.Quantity != "" {
+						· { b.Quantity }
+					}
+				</span>
+			</span>
+			if b.StatusKind != "confirmed" {
+				@pill(b)
+			}
+		</a>
+	</li>
+}
+
+// weekday and dayMonth are the two parts of "Tuesday, 29 Dec".
+func weekday(title string) string {
+	day, _, _ := strings.Cut(title, ", ")
+	return day
+}
+
+func dayMonth(title string) string {
+	_, date, _ := strings.Cut(title, ", ")
+	return date
 }
 
 templ shortRow(b BookingRow, time string) {
@@ -250,127 +307,135 @@ templ shortRow(b BookingRow, time string) {
 templ OneBookingPage(p BookingPage) {
 	@shell(p.Row.Name+": "+p.Nav.Business, p.Nav) {
 		@back(p.Back, say(ctx, "Back to the day"))
-		@alert(p.Alert)
-		@saved(p.Done != "", p.Done)
-		<section class="ticket mt-3" aria-label={ say(ctx, "Booking details") }>
-			<div class={ "ticket-head", templ.KV("is-off", p.Row.StatusKind == "cancelled" || p.Row.StatusKind == "no_show") }>
-				<div class="flex items-start justify-between gap-3">
-					<h1 class="min-w-0 text-[1.75rem] leading-tight font-bold break-words">{ p.Row.Name }</h1>
-					@pill(p.Row)
-				</div>
-				<p class="mt-1 text-lg font-semibold">{ p.Row.When }</p>
-			</div>
-			<div class="tear"></div>
-			<dl class="details">
-				<div><dt>{ say(ctx, "Booked for") }</dt><dd>{ p.Row.Service }</dd></div>
-				if p.Row.With != "" {
-					<div><dt>{ say(ctx, "With") }</dt><dd>{ p.Row.With }</dd></div>
-				}
-				if p.Row.Quantity != "" {
-					<div><dt>{ say(ctx, "People") }</dt><dd>{ p.Row.Quantity }</dd></div>
-				}
-				if p.Row.Phone != "" {
-					<div><dt>{ say(ctx, "Phone number") }</dt><dd>{ p.Row.Phone }</dd></div>
-				}
-				<div><dt>{ say(ctx, "Price") }</dt><dd>{ p.Price }</dd></div>
-				<div><dt>{ say(ctx, "Booking code") }</dt><dd>{ p.Code }</dd></div>
-				<div><dt>{ say(ctx, "Booked") }</dt><dd>{ p.Made }</dd></div>
-				if p.Row.Note != "" {
-					<div><dt>{ say(ctx, "Reason") }</dt><dd>{ p.Row.Note }</dd></div>
-				}
-			</dl>
-			if p.Row.CanAttend || p.Row.CanMiss {
-				<div class="px-5 pb-5">
-					@attendance(p.Row, "")
-				</div>
-			}
-		</section>
-		if p.Row.StatusKind == "confirmed" && p.Row.Phone != "" {
-			<div class="reach mt-3 flex gap-2">
-				<a href={ templ.SafeURL(p.Row.Tel) } class="btn-secondary">
-					@components.Icon("phone", "size-5 text-brand-600")
-					{ say(ctx, "Call") }
-				</a>
-				<a href={ templ.SafeURL(p.Row.WhatsApp) } target="_blank" rel="noopener noreferrer" class="btn-secondary">
-					@components.Icon("chat", "size-5 text-brand-600")
-					WhatsApp
-				</a>
-				if p.Row.Remind != "" {
-					@RemindButton(p.Row)
-				}
-			</div>
+		@head(p.Row.Name, p.Row.When) {
+			@pill(p.Row)
 		}
-		if p.Tell != "" {
-			<section class="alert" aria-label={ say(ctx, "Tell the customer") }>
-				<p>{ sayf(ctx, "We don't send messages for you. Let %s know:", p.Row.Name) }</p>
-				<div class="mt-3 grid grid-cols-2 gap-2">
-					<a href={ templ.SafeURL(p.Row.Tel) } class="btn-secondary">
-						@components.Icon("phone", "size-5")
-						{ say(ctx, "Call") }
-					</a>
-					<a href={ templ.SafeURL(p.Tell) } target="_blank" rel="noopener noreferrer" class="btn-primary">
-						@components.Icon("chat", "size-5")
-						WhatsApp
-					</a>
-				</div>
-			</section>
-		}
-		if p.CanMessage {
-			<form method="post" action={ templ.SafeURL(p.Row.URL + "/message") } class="card mt-5" data-once>
-				<label for="message" class="label">{ say(ctx, "Write on their booking page") }</label>
-				<div class="flex items-start gap-2">
-					<textarea id="message" name="message" rows="2" maxlength="500" required class="input input-area min-w-0 flex-1" aria-describedby="message-help"></textarea>
-					<button type="submit" class="btn-primary flex-none px-4">{ say(ctx, "Send") }</button>
-				</div>
-				<p id="message-help" class="field-help">{ say(ctx, "They see it when they open their booking. For something urgent, call.") }</p>
-			</form>
-		}
-		if p.CanMove || p.CanCancel {
-			<div class="mt-5 grid gap-2.5" role="group" aria-label={ say(ctx, "Change") }>
-				if p.CanMove {
-					<a href={ templ.SafeURL(p.Row.URL + "/move") } class="btn-secondary">
-						@components.Icon("refresh", "size-5 text-brand-600")
-						{ say(ctx, "Move to another time") }
-					</a>
+		<div class="split">
+			<div>
+				@alert(p.Alert)
+				@saved(p.Done != "", p.Done)
+				if p.Tell != "" {
+					<section class="alert" aria-label={ say(ctx, "Tell the customer") }>
+						<p class="font-semibold">{ sayf(ctx, "We don't send messages for you. Let %s know:", p.Row.Name) }</p>
+						<div class="mt-3 flex flex-wrap gap-2">
+							<a href={ templ.SafeURL(p.Tell) } target="_blank" rel="noopener noreferrer" class="btn-primary btn-sm">
+								@components.Icon("chat", "size-5")
+								WhatsApp
+							</a>
+							<a href={ templ.SafeURL(p.Row.Tel) } class="btn-secondary btn-sm">
+								@components.Icon("phone", "size-5")
+								{ say(ctx, "Call") }
+							</a>
+						</div>
+					</section>
 				}
-				if p.CanCancel {
-					<details class="cancel">
-						<summary class="btn-secondary text-stop">{ say(ctx, "Cancel booking") }</summary>
-						<form method="post" action={ templ.SafeURL(p.Row.URL + "/cancel") } class="card mt-2 grid gap-4" data-once>
-							@reasonField()
-							<button type="submit" class="btn-danger w-full">{ say(ctx, "Yes, cancel it") }</button>
-						</form>
-					</details>
-				}
-			</div>
-		}
-		if p.Row.Phone != "" {
-			<details class="more mt-5">
-				<summary>{ say(ctx, "More about this customer") }</summary>
-				<div class="mt-2 grid gap-4">
-					<a href={ templ.SafeURL("/bookings?q=" + p.Row.Phone) } class="btn-secondary">{ say(ctx, "All their bookings") }</a>
-					<div>
-						if p.Blocked {
-							@postButton(p.Row.URL+"/unblock", "", say(ctx, "Let them book online again"), "btn-secondary w-full")
-							<p class="field-help">{ say(ctx, "This phone number can't book online now.") }</p>
-						} else {
-							@postButton(p.Row.URL+"/block", "", say(ctx, "Stop online bookings from this number"), "btn-secondary w-full")
-							<p class="field-help">{ say(ctx, "For fake or abusive bookings. You can undo it, and still add bookings yourself.") }</p>
+				<section class="card" aria-label={ say(ctx, "Booking details") }>
+					<dl class="facts">
+						@fact(say(ctx, "Booked for"), p.Row.Service)
+						@fact(say(ctx, "With"), p.Row.With)
+						@fact(say(ctx, "People"), p.Row.Quantity)
+						@fact(say(ctx, "Phone number"), p.Row.Phone)
+						@fact(say(ctx, "Price"), p.Price)
+						@fact(say(ctx, "Booking code"), p.Code)
+						@fact(say(ctx, "Booked"), p.Made)
+						@fact(say(ctx, "Reason"), p.Row.Note)
+					</dl>
+					if p.Row.CanAttend || p.Row.CanMiss {
+						<div class="mt-5 flex flex-wrap gap-2 border-t border-ink-200 pt-4">
+							@attendance(p.Row, "")
+						</div>
+					}
+				</section>
+				if p.Row.StatusKind == "confirmed" && p.Row.Phone != "" {
+					<div class="reach flex gap-2">
+						<a href={ templ.SafeURL(p.Row.Tel) } class="btn-secondary">
+							@components.Icon("phone", "size-5 text-brand-600")
+							{ say(ctx, "Call") }
+						</a>
+						<a href={ templ.SafeURL(p.Row.WhatsApp) } target="_blank" rel="noopener noreferrer" class="btn-secondary">
+							@components.Icon("chat", "size-5 text-brand-600")
+							WhatsApp
+						</a>
+						if p.Row.Remind != "" {
+							@RemindButton(p.Row)
 						}
 					</div>
-					if p.CanForgo {
-						<details class="cancel">
-							<summary class="btn-secondary text-stop">{ say(ctx, "Delete this customer's data") }</summary>
-							<form method="post" action={ templ.SafeURL(p.Row.URL + "/forget") } class="card mt-2" data-once>
-								<p class="text-ink-800">{ say(ctx, "Removes their name and phone number from all their bookings. You can't undo this.") }</p>
-								<button type="submit" class="btn-danger mt-4 w-full">{ say(ctx, "Yes, delete it") }</button>
-							</form>
-						</details>
-					}
-				</div>
-			</details>
-		}
+				}
+				if p.CanMessage {
+					<form method="post" action={ templ.SafeURL(p.Row.URL + "/message") } class="card" data-once>
+						<label for="message" class="card-title mb-2.5 block">{ say(ctx, "Write on their booking page") }</label>
+						<textarea id="message" name="message" rows="3" maxlength="500" required class="input input-area" aria-describedby="message-help"></textarea>
+						<div class="mt-3 flex flex-wrap items-center justify-between gap-3">
+							<p id="message-help" class="min-w-0 flex-1 basis-60 text-[0.9375rem] leading-snug text-ink-600">{ say(ctx, "They see it when they open their booking. For something urgent, call.") }</p>
+							<button type="submit" class="btn-primary max-sm:w-full">{ say(ctx, "Send") }</button>
+						</div>
+					</form>
+				}
+			</div>
+			<div class="split-stay">
+				if p.CanMove || p.CanCancel {
+					<div class="card grid gap-2.5" role="group" aria-label={ say(ctx, "Change") }>
+						if p.CanMove {
+							<a href={ templ.SafeURL(p.Row.URL + "/move") } class="btn-secondary">
+								@components.Icon("refresh", "size-5 text-brand-600")
+								{ say(ctx, "Move to another time") }
+							</a>
+						}
+						if p.CanCancel {
+							<details class="cancel">
+								<summary class="btn-secondary text-stop">{ say(ctx, "Cancel booking") }</summary>
+								<form method="post" action={ templ.SafeURL(p.Row.URL + "/cancel") } class="mt-4 grid gap-4" data-once>
+									@reasonField()
+									<button type="submit" class="btn-danger w-full">{ say(ctx, "Yes, cancel it") }</button>
+								</form>
+							</details>
+						}
+					</div>
+				}
+				if p.Row.Phone != "" {
+					@aboutCustomer(p)
+				}
+			</div>
+		</div>
 	}
+}
+
+// fact is one line of the details. Without a value there is no line.
+templ fact(name, value string) {
+	if value != "" {
+		<div>
+			<dt>{ name }</dt>
+			<dd>{ value }</dd>
+		</div>
+	}
+}
+
+// aboutCustomer has the rare things.
+templ aboutCustomer(p BookingPage) {
+	<details class="card more py-2.5 sm:py-2.5">
+		<summary>{ say(ctx, "More about this customer") }</summary>
+		<div class="mt-3 grid gap-4">
+			<a href={ templ.SafeURL("/bookings?q=" + p.Row.Phone) } class="btn-secondary">{ say(ctx, "All their bookings") }</a>
+			<div>
+				if p.Blocked {
+					@postButton(p.Row.URL+"/unblock", "", say(ctx, "Let them book online again"), "btn-secondary w-full")
+					<p class="field-help">{ say(ctx, "This phone number can't book online now.") }</p>
+				} else {
+					@postButton(p.Row.URL+"/block", "", say(ctx, "Stop online bookings from this number"), "btn-secondary w-full")
+					<p class="field-help">{ say(ctx, "For fake or abusive bookings. You can undo it, and still add bookings yourself.") }</p>
+				}
+			</div>
+			if p.CanForgo {
+				<details class="cancel">
+					<summary class="btn-secondary text-stop">{ say(ctx, "Delete this customer's data") }</summary>
+					<form method="post" action={ templ.SafeURL(p.Row.URL + "/forget") } class="mt-3" data-once>
+						<p class="text-ink-800">{ say(ctx, "Removes their name and phone number from all their bookings. You can't undo this.") }</p>
+						<button type="submit" class="btn-danger mt-3 w-full">{ say(ctx, "Yes, delete it") }</button>
+					</form>
+				</details>
+			}
+		</div>
+	</details>
 }
 
 templ reasonField() {
@@ -385,12 +450,13 @@ templ reasonField() {
 templ BookFormPage(f BookForm) {
 	@shell(bookTitle(ctx, f), f.Nav) {
 		@back(f.Back, say(ctx, "Back"))
-		<h1 class="page-title">{ bookTitle(ctx, f) }</h1>
 		if f.Move != nil {
-			<p class="lead">{ sayf(ctx, "%s: %s, now on %s", f.Move.Name, f.Move.Service, f.Move.When) }</p>
+			@head(bookTitle(ctx, f), sayf(ctx, "%s: %s, now on %s", f.Move.Name, f.Move.Service, f.Move.When))
+		} else {
+			@head(bookTitle(ctx, f), "")
 		}
 		@alert(f.Alert)
-		<form method="get" action={ templ.SafeURL(f.Page) } class="card mt-5 grid gap-4 sm:grid-cols-2" hx-get={ f.Page } hx-trigger="change" hx-target="#times" hx-select="#times" hx-swap="outerHTML">
+		<form method="get" action={ templ.SafeURL(f.Page) } class={ "card grid grid-cols-[repeat(auto-fit,minmax(13rem,1fr))] gap-4", templ.KV("mt-4", f.Alert != "") } hx-get={ f.Page } hx-trigger="change" hx-target="#times" hx-select="#times" hx-swap="outerHTML">
 			if len(f.Services) > 1 {
 				@selectField("service", f.Nav.Words.title(), "", f.Services, nil)
 			} else if f.Move == nil {
@@ -405,14 +471,13 @@ templ BookFormPage(f BookForm) {
 			</div>
 			<noscript><button type="submit" class="btn-secondary w-full">{ say(ctx, "Show times") }</button></noscript>
 		</form>
-		<form method="post" action={ templ.SafeURL(f.Page) } class="card mt-3 grid gap-5" data-once novalidate>
-			<input type="hidden" name="key" value={ f.Key }/>
-			<div id="times" class="grid gap-4">
+		<form method="post" action={ templ.SafeURL(f.Page) } class="split mt-4" data-once novalidate>
+			<div id="times" class="card">
 				<input type="hidden" name="service" value={ f.Service }/>
 				<input type="hidden" name="with" value={ f.With }/>
 				<input type="hidden" name="date" value={ f.Date }/>
 				<fieldset { describe("time", f.Errors, "")... }>
-					<legend class="section-heading">{ f.DateText }</legend>
+					<legend class="card-title">{ f.DateText }</legend>
 					if len(f.Times) == 0 {
 						<p class="mt-2 text-ink-600">{ say(ctx, "No free times on this day.") }</p>
 					} else {
@@ -436,21 +501,26 @@ templ BookFormPage(f BookForm) {
 					@numberField("quantity", say(ctx, "How many people?"), "", f.Quantity, f.Errors)
 				}
 			</div>
-			if f.Move == nil {
-				<div class="grid gap-4 sm:grid-cols-2">
-					<div>
-						<label for="name" class="label">{ say(ctx, "Customer's name") }</label>
-						<input id="name" name="name" type="text" autocomplete="off" required maxlength="100" class="input" value={ f.Name } { describe("name", f.Errors, "")... }/>
-						@fieldError("name", f.Errors)
-					</div>
-					<div>
-						<label for="phone" class="label">{ say(ctx, "Phone number") }</label>
-						<input id="phone" name="phone" type="tel" autocomplete="off" inputmode="tel" required maxlength="40" class="input" value={ f.Phone } { describe("phone", f.Errors, "")... }/>
-						@fieldError("phone", f.Errors)
-					</div>
+			<div class="split-stay">
+				<div class="card">
+					<input type="hidden" name="key" value={ f.Key }/>
+					if f.Move == nil {
+						<div class="grid gap-4">
+							<div>
+								<label for="name" class="label">{ say(ctx, "Customer's name") }</label>
+								<input id="name" name="name" type="text" autocomplete="off" required maxlength="100" class="input" value={ f.Name } { describe("name", f.Errors, "")... }/>
+								@fieldError("name", f.Errors)
+							</div>
+							<div>
+								<label for="phone" class="label">{ say(ctx, "Phone number") }</label>
+								<input id="phone" name="phone" type="tel" autocomplete="off" inputmode="tel" required maxlength="40" class="input" value={ f.Phone } { describe("phone", f.Errors, "")... }/>
+								@fieldError("phone", f.Errors)
+							</div>
+						</div>
+					}
+					<button type="submit" class={ "btn-primary w-full", templ.KV("mt-5", f.Move == nil) }>{ bookTitle(ctx, f) }</button>
 				</div>
-			}
-			<button type="submit" class="btn-primary w-full">{ bookTitle(ctx, f) }</button>
+			</div>
 		</form>
 	}
 }
@@ -466,26 +536,31 @@ func bookTitle(ctx context.Context, f BookForm) string {
 templ CancelPage(f CancelForm) {
 	@shell(f.Title, f.Nav) {
 		@back(f.Back, say(ctx, "Back"))
-		<h1 class="page-title">{ f.Title }</h1>
-		<p class="lead">{ f.Text }</p>
-		if len(f.Rows) > 0 {
-			<h2 class="section-heading mt-5">{ sayf(ctx, "Booked now (%d)", len(f.Rows)) }</h2>
-			<ul class="cards mt-2">
-				for _, b := range f.Rows {
-					@shortRow(b, b.Time)
+		@head(f.Title, f.Text)
+		<div class="split">
+			<form method="post" action={ templ.SafeURL(f.Action) } class="card grid gap-5" data-once>
+				if f.Date != "" {
+					<input type="hidden" name="date" value={ f.Date }/>
 				}
-			</ul>
-		}
-		<form method="post" action={ templ.SafeURL(f.Action) } class="card mt-5 grid gap-4" data-once>
-			if f.Date != "" {
-				<input type="hidden" name="date" value={ f.Date }/>
+				if len(f.People) > 0 {
+					@selectField("person", say(ctx, "Who can't work?"), "", f.People, nil)
+				}
+				@reasonField()
+				<div class="foot">
+					<button type="submit" class="btn-danger">{ f.Button }</button>
+				</div>
+			</form>
+			if len(f.Rows) > 0 {
+				<section class="split-first" aria-labelledby="booked-title">
+					<h2 id="booked-title" class="card-title">{ sayf(ctx, "Booked now (%d)", len(f.Rows)) }</h2>
+					<ul class="sheet">
+						for _, b := range f.Rows {
+							@shortRow(b, b.Time)
+						}
+					</ul>
+				</section>
 			}
-			if len(f.People) > 0 {
-				@selectField("person", say(ctx, "Who can't work?"), "", f.People, nil)
-			}
-			@reasonField()
-			<button type="submit" class="btn-danger w-full">{ f.Button }</button>
-		</form>
+		</div>
 	}
 }
 
@@ -493,38 +568,38 @@ templ CancelPage(f CancelForm) {
 templ ContactPage(l ContactList) {
 	@shell(l.Title, l.Nav) {
 		@back(l.Back, say(ctx, "Back"))
-		<h1 class="page-title">{ l.Title }</h1>
 		if len(l.Rows) == 0 {
-			<p class="card mt-5 text-ink-700">{ l.Empty }</p>
+			@head(l.Title, "")
+			@empty("check", l.Empty, "")
 		} else {
-			<p class="lead">{ l.Text }</p>
-			<ul class="mt-5 grid gap-2.5">
+			@head(l.Title, l.Text)
+			<ul class="agenda">
 				for _, b := range l.Rows {
-					<li class="slip">
-						<div class="slip-stub">
+					<li class="agenda-row">
+						<div class="agenda-time">
 							@components.StubTime(b.Time)
 						</div>
-						<div class="slip-body">
+						<div class="min-w-0">
 							<a href={ templ.SafeURL(b.URL) } class="slip-name">{ b.Name }</a>
 							@rowDetails(b)
-							if b.Phone != "" {
-								<div class="mt-2.5 flex flex-wrap items-center gap-1.5">
-									if l.Reminders {
-										@RemindButton(b)
-										<a href={ templ.SafeURL(b.RemindSMS) } class="btn-secondary btn-sm px-2" data-remind={ b.URL + "/remind" } data-remind-other>SMS</a>
-									}
-									<a href={ templ.SafeURL(b.Tel) } class="btn-icon" aria-label={ say(ctx, "Call") }>
-										@components.Icon("phone", "size-5")
-									</a>
-									if !l.Reminders {
-										<a href={ templ.SafeURL(b.WhatsApp) } target="_blank" rel="noopener noreferrer" class="btn-primary btn-sm">
-											@components.Icon("chat", "size-4")
-											WhatsApp
-										</a>
-									}
-								</div>
-							}
 						</div>
+						if b.Phone != "" {
+							<div class="agenda-actions">
+								if l.Reminders {
+									@RemindButton(b)
+									<a href={ templ.SafeURL(b.RemindSMS) } class="btn-secondary btn-sm" data-remind={ b.URL + "/remind" } data-remind-other>SMS</a>
+								}
+								<a href={ templ.SafeURL(b.Tel) } class="btn-icon" aria-label={ say(ctx, "Call") }>
+									@components.Icon("phone", "size-5")
+								</a>
+								if !l.Reminders {
+									<a href={ templ.SafeURL(b.WhatsApp) } target="_blank" rel="noopener noreferrer" class="btn-primary btn-sm">
+										@components.Icon("chat", "size-4")
+										WhatsApp
+									</a>
+								}
+							</div>
+						}
 					</li>
 				}
 			</ul>
@@ -535,8 +610,7 @@ templ ContactPage(l ContactList) {
 // NewsListPage is what the bell opens.
 templ NewsListPage(p NewsPage) {
 	@shell(say(ctx, "News"), p.Nav) {
-		<div class="flex items-center justify-between gap-3">
-			<h1 class="page-title">{ say(ctx, "News") }</h1>
+		@head(say(ctx, "News"), "") {
 			if p.Unread {
 				<form method="post" action="/dashboard/news" data-once>
 					<input type="hidden" name="newest" value={ p.Newest }/>
@@ -546,14 +620,14 @@ templ NewsListPage(p NewsPage) {
 					</button>
 				</form>
 			}
-		</div>
-		<div class="mt-4" data-push-section hidden>
+		}
+		<div class="mb-5 max-w-sm" data-push-section hidden>
 			@pushButton(p.Push, say(ctx, "Get these on this phone"))
 		</div>
 		if len(p.List) == 0 {
-			<p class="card mt-5 text-ink-700">{ say(ctx, "Nothing yet. New bookings and changes by customers show up here.") }</p>
+			@empty("bell", say(ctx, "Nothing yet."), say(ctx, "New bookings and changes by customers show up here."))
 		} else {
-			<ul class="cards mt-5">
+			<ul class="sheet">
 				for _, n := range p.List {
 					<li>
 						<a href={ templ.SafeURL(n.URL) } class={ "row card-link", templ.KV("is-new", n.New) }>

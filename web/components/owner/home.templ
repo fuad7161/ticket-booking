@@ -1,116 +1,138 @@
 package owner
 
 import (
+	"cmp"
 	"strings"
 
+	"bookingapp/internal/i18n"
 	"bookingapp/web/components"
 )
 
 // TypePage is the first step: it decides the words on every page after it.
 templ TypePage(types []Words, action string) {
-	@setup(say(ctx, "What do you run?"), stepType, "max-w-2xl") {
-		<h1 class="page-title">{ say(ctx, "What do you run?") }</h1>
-		<p class="lead">{ say(ctx, "We'll set things up to fit. You can change it later.") }</p>
-		<ul class="types mt-5">
-			for _, w := range types {
-				<li>
-					@TypeCard(action+"?type="+w.Type, w)
-				</li>
-			}
-		</ul>
+	@setup(say(ctx, "What do you run?"), stepType, "") {
+		@head(say(ctx, "What do you run?"), say(ctx, "We'll set things up to fit. You can change it later."))
+		@TypeChoice(types, func(w Words) string { return action + "?type=" + w.Type })
 	}
 }
 
-// TypeCard is one business type: its picture and its name.
-templ TypeCard(url string, w Words) {
-	<a href={ templ.SafeURL(url) } class="type">
-		<span class={ "type-icon", "area-" + w.Area }>
-			@components.Icon(TypeIcon(w.Type), "size-8")
-		</span>
-		{ w.Title }
-	</a>
+// TypeChoice is all kinds of business, with buttons to see only one group.
+// The page needs /static/js/types.js.
+templ TypeChoice(types []Words, url func(Words) string) {
+	<div data-types>
+		<div class="biz-filters" role="group" aria-label={ say(ctx, "Filter by type of business") } data-filters hidden>
+			<button type="button" class="biz-filter" data-filter="all" aria-pressed="true">{ say(ctx, "All") }</button>
+			for _, g := range typeGroups {
+				<button type="button" class="biz-filter" data-filter={ g.ID } aria-pressed="false">
+					@components.Icon(g.Icon, "size-5")
+					{ say(ctx, g.Title) }
+				</button>
+			}
+		</div>
+		<ul class="biz-grid">
+			for _, w := range inGroups(types) {
+				<li data-group={ w.Area }>
+					<a href={ templ.SafeURL(url(w)) } class="biz-card">
+						<span class="biz-icon">
+							@components.Icon(TypeIcon(w.Type), "")
+						</span>
+						<span class="min-w-0 flex-1">{ w.Title }</span>
+						<span class="biz-go">
+							@components.Icon("arrow-right", "")
+						</span>
+					</a>
+				</li>
+			}
+		</ul>
+	</div>
 }
 
 templ SetupPage(f SetupForm) {
-	@setup(say(ctx, "About your business"), stepBusiness, "max-w-lg") {
+	@setup(say(ctx, "About your business"), stepBusiness, "") {
 		@back(f.Action, f.Words.Title)
-		<h1 class="page-title">{ say(ctx, "About your business") }</h1>
-		<p class="lead">{ say(ctx, "Customers see this on your booking page.") }</p>
-		if f.Price != "" {
-			<p class="mt-2 text-ink-700">{ sayf(ctx, "It costs %s a month from the start. Its page opens once you've paid.", f.Price) }</p>
-		}
-		if len(f.Errors) > 0 {
-			@alert(say(ctx, "Please check the marked fields."))
-		}
-		<form method="post" action={ templ.SafeURL(f.Action) } class="card mt-5 grid gap-5" data-once novalidate>
-			<input type="hidden" name="type" value={ f.Words.Type }/>
+		@head(say(ctx, "About your business"), say(ctx, "Customers see this on your booking page."))
+		<div class="split">
 			<div>
-				<label for="name" class="label">{ f.Words.Business }</label>
-				<input id="name" name="name" type="text" autocomplete="organization" required maxlength="100" placeholder={ f.Words.BusinessEx } class="input" value={ f.Name } data-link-from { describe("name", f.Errors, "")... }/>
-				@fieldError("name", f.Errors)
-			</div>
-			if f.Words.PeopleEx != "" {
-				<div>
-					<label for="people" class="label">{ sayf(ctx, "Your %s", strings.ToLower(f.Words.People)) }</label>
-					<input id="people" name="people" type="text" autocomplete="off" maxlength="1000" placeholder={ f.Words.PeopleEx } class="input" value={ f.People } { describe("people", f.Errors, "people-help")... }/>
-					if f.Errors["people"] == "" {
-						<p id="people-help" class="field-help">{ say(ctx, "Put a comma between names. Only one? Leave it empty.") }</p>
-					}
-					@fieldError("people", f.Errors)
-				</div>
-			}
-			<div>
-				<label for="zone" class="label">{ say(ctx, "Where is it?") }</label>
-				<select id="zone" name="zone" class="input" data-detect-zone?={ f.Fresh } { describe("zone", f.Errors, "zone-help")... }>
-					for _, p := range f.Places {
-						<option value={ p.Zone } selected?={ p.Zone == f.Zone }>{ p.Name }</option>
-					}
-				</select>
-				if f.Errors["zone"] == "" {
-					<p id="zone-help" class="field-help">{ say(ctx, "Sets your local time and currency.") }</p>
+				if f.Price != "" {
+					<p class="alert">{ sayf(ctx, "It costs %s a month from the start. Its page opens once you've paid.", f.Price) }</p>
 				}
-				@fieldError("zone", f.Errors)
-			</div>
-			<div>
-				<label for="phone" class="label">{ say(ctx, "Business phone number") }</label>
-				<input id="phone" name="phone" type="tel" autocomplete="tel" inputmode="tel" required maxlength="40" class="input" value={ f.Phone } { describe("phone", f.Errors, "phone-help")... }/>
-				if f.Errors["phone"] == "" {
-					<p id="phone-help" class="field-help">{ say(ctx, "Customers can call or WhatsApp you on it.") }</p>
+				if len(f.Errors) > 0 {
+					@alert(say(ctx, "Please check the marked fields."))
 				}
-				@fieldError("phone", f.Errors)
-			</div>
-			<div>
-				<label for="link" class="label">{ say(ctx, "Your booking link") }</label>
-				<input
-					id="link"
-					name="link"
-					type="text"
-					autocomplete="off"
-					autocapitalize="none"
-					spellcheck="false"
-					maxlength="50"
-					placeholder="karims-barber"
-					class="input"
-					value={ f.Link }
-					data-link
-					hx-get="/setup/link"
-					hx-trigger="input delay:400ms, link:changed delay:400ms"
-					hx-include="#zone, [name=type]"
-					hx-target="#link-check"
-					hx-swap="innerHTML"
-					hx-sync="this:replace"
-					aria-describedby="link-check link-help"
-					if f.Errors["link"] != "" {
-						aria-invalid="true"
+				<form method="post" action={ templ.SafeURL(f.Action) } class="card grid gap-5" data-once novalidate>
+					<input type="hidden" name="type" value={ f.Words.Type }/>
+					<div>
+						<label for="name" class="label">{ f.Words.Business }</label>
+						<input id="name" name="name" type="text" autocomplete="organization" required maxlength="100" placeholder={ f.Words.BusinessEx } class="input" value={ f.Name } data-link-from { describe("name", f.Errors, "")... }/>
+						@fieldError("name", f.Errors)
+					</div>
+					if f.Words.PeopleEx != "" {
+						<div>
+							<label for="people" class="label">{ sayf(ctx, "Your %s", strings.ToLower(f.Words.People)) }</label>
+							<input id="people" name="people" type="text" autocomplete="off" maxlength="1000" placeholder={ f.Words.PeopleEx } class="input" value={ f.People } { describe("people", f.Errors, "people-help")... }/>
+							if f.Errors["people"] == "" {
+								<p id="people-help" class="field-help">{ say(ctx, "Put a comma between names. Only one? Leave it empty.") }</p>
+							}
+							@fieldError("people", f.Errors)
+						</div>
 					}
-				/>
-				<div id="link-check" aria-live="polite">
-					@LinkHelp(f.Check)
-				</div>
-				<p id="link-help" class="field-help">{ say(ctx, "Only you can have this link. It is on your QR code, so you can't change it later.") }</p>
+					<div class="grid gap-5 @2xl:grid-cols-2">
+						<div>
+							<label for="zone" class="label">{ say(ctx, "Where is it?") }</label>
+							<select id="zone" name="zone" class="input" data-detect-zone?={ f.Fresh } { describe("zone", f.Errors, "zone-help")... }>
+								for _, p := range f.Places {
+									<option value={ p.Zone } selected?={ p.Zone == f.Zone }>{ p.Name }</option>
+								}
+							</select>
+							if f.Errors["zone"] == "" {
+								<p id="zone-help" class="field-help">{ say(ctx, "Sets your local time and currency.") }</p>
+							}
+							@fieldError("zone", f.Errors)
+						</div>
+						<div>
+							<label for="phone" class="label">{ say(ctx, "Business phone number") }</label>
+							<input id="phone" name="phone" type="tel" autocomplete="tel" inputmode="tel" required maxlength="40" class="input" value={ f.Phone } { describe("phone", f.Errors, "phone-help")... }/>
+							if f.Errors["phone"] == "" {
+								<p id="phone-help" class="field-help">{ say(ctx, "Customers can call or WhatsApp you on it.") }</p>
+							}
+							@fieldError("phone", f.Errors)
+						</div>
+					</div>
+					<div>
+						<label for="link" class="label">{ say(ctx, "Your booking link") }</label>
+						<input
+							id="link"
+							name="link"
+							type="text"
+							autocomplete="off"
+							autocapitalize="none"
+							spellcheck="false"
+							maxlength="50"
+							placeholder="karims-barber"
+							class="input"
+							value={ f.Link }
+							data-link
+							hx-get="/setup/link"
+							hx-trigger="input delay:400ms, link:changed delay:400ms"
+							hx-include="#zone, [name=type]"
+							hx-target="#link-check"
+							hx-swap="innerHTML"
+							hx-sync="this:replace"
+							aria-describedby="link-check link-help"
+							if f.Errors["link"] != "" {
+								aria-invalid="true"
+							}
+						/>
+						<div id="link-check" aria-live="polite">
+							@LinkHelp(f.Check)
+						</div>
+						<p id="link-help" class="field-help">{ say(ctx, "Only you can have this link. It is on your QR code, so you can't change it later.") }</p>
+					</div>
+					@foot(say(ctx, "Continue"))
+				</form>
 			</div>
-			<button type="submit" class="btn-primary w-full">{ say(ctx, "Continue") }</button>
-		</form>
+			@preview(Preview{Host: f.Check.Host, Link: f.Link, Business: f.Name, BusinessEx: f.Words.BusinessEx, Name: f.Words.NameEx, NameEx: f.Words.NameEx, Phone: f.Phone})
+		</div>
 	}
 }
 
@@ -146,97 +168,123 @@ templ HomePage(h Home) {
 			@nextCard(*h.Pay)
 		}
 		@dayHeader(h.Day)
-		if len(h.Conflicts) > 0 {
-			<section class="mt-6" aria-labelledby="conflicts-title">
-				<h2 id="conflicts-title" class="section-heading">{ say(ctx, "Bookings outside your open hours") }</h2>
-				<p class="mt-1 text-ink-600">{ say(ctx, "These are still booked. Keep them, or contact the customer to change the time.") }</p>
-				@bookingLines(h.Conflicts)
-			</section>
-		}
 		if h.Next == nil || !h.Next.NoTimes || len(h.Day.Groups) > 0 {
-			@dayGroups(h.Day, h.Day.IsToday && h.Next == nil)
-		}
-		if h.Next != nil && h.Next.NoTimes {
-			// Nothing can be booked: only the next step matters.
-		} else if h.Day.IsToday {
-			@dayTools(h)
-		} else if h.Day.CanCancel {
-			<div class="mt-6">
-				@cancelDayLink(h.Day.Date)
+			<div class="split">
+				<div>
+					if len(h.Conflicts) > 0 {
+						<section class="alert grid gap-3" aria-labelledby="conflicts-title">
+							<div>
+								<h2 id="conflicts-title" class="card-title">{ say(ctx, "Bookings outside your open hours") }</h2>
+								<p class="mt-0.5 text-ink-700">{ say(ctx, "These are still booked. Keep them, or contact the customer to change the time.") }</p>
+							</div>
+							@bookingLines(h.Conflicts)
+						</section>
+					}
+					if len(h.Day.Groups) > 0 {
+						@dayStats(h.Day)
+					}
+					@dayGroups(h.Day, h.Day.IsToday && h.Next == nil)
+				</div>
+				if h.Next == nil || !h.Next.NoTimes {
+					<div class="split-stay">
+						if h.Day.IsToday {
+							@checkIn(h)
+						}
+						@shortcuts(h.Day)
+					</div>
+				}
 			</div>
 		}
 	}
 }
 
-// dayTools is what an owner may need during the day.
-templ dayTools(h Home) {
-	<div class="cards mt-6">
-		<details class="group" open?={ h.CodeError != "" }>
-			@accountSummary("ticket", say(ctx, "Check in with a booking code"))
-			<form method="post" action="/bookings/check-in" class="px-4 pt-1 pb-5 sm:px-5" data-once>
-				<label for="code" class="sr-only">{ say(ctx, "Booking code") }</label>
-				<div class="flex gap-2">
-					<input
-						id="code"
-						name="code"
-						type="text"
-						autocomplete="off"
-						autocapitalize="characters"
-						spellcheck="false"
-						required
-						maxlength="20"
-						placeholder="K7QX 3MWD"
-						class="input input-code min-w-0 flex-1"
-						value={ h.Code }
-						if h.CodeError != "" {
-							aria-invalid="true"
-							aria-describedby="code-error"
-							autofocus
-						}
-					/>
-					<button type="submit" class="btn-primary flex-none px-4">{ say(ctx, "Check in") }</button>
-				</div>
-				if h.CodeError != "" {
-					<p id="code-error" class="field-error">{ h.CodeError }</p>
-				}
-				<button type="button" class="btn-secondary mt-3 w-full" data-scan hidden>{ say(ctx, "Scan") }</button>
-				<div class="scan" data-scan-view hidden><video playsinline muted></video></div>
-			</form>
-		</details>
-	</div>
-	<div class="tiles mt-2.5">
-		@tile("/bookings/reminders", "bell", "area-event", say(ctx, "Reminders"), say(ctx, "Remind tomorrow's customers"))
-		if h.Day.CanCancel {
-			@tile("/bookings/cancel-day?date="+h.Day.Date, "moon", "area-care", say(ctx, "Can't work?"), say(ctx, "Cancel this day"))
-		}
+// dayStats counts the day, to see at a glance how it is going.
+templ dayStats(d Day) {
+	<dl class="stats">
+		@stat(say(ctx, "Bookings"), d.count("confirmed")+d.count("attended")+d.count("no_show"))
+		@stat(say(ctx, "Checked in"), d.count("attended"))
+		@stat(say(ctx, "Still to come"), d.count("confirmed"))
+	</dl>
+}
+
+templ stat(name string, n int) {
+	<div class="stat">
+		<dt>{ name }</dt>
+		<dd>{ i18n.From(ctx).Int(n) }</dd>
 	</div>
 }
 
-templ cancelDayLink(date string) {
-	<div class="cards">
-		@moreRow("/bookings/cancel-day?date="+date, "moon", say(ctx, "Can't work?"), say(ctx, "Cancel this day"))
-	</div>
+// checkIn finds a booking by the code the customer shows.
+templ checkIn(h Home) {
+	<form method="post" action="/bookings/check-in" class="card" data-once>
+		<label for="code" class="card-title mb-3 block">{ say(ctx, "Check in with a booking code") }</label>
+		<div class="flex gap-2">
+			<input
+				id="code"
+				name="code"
+				type="text"
+				autocomplete="off"
+				autocapitalize="characters"
+				spellcheck="false"
+				required
+				maxlength="20"
+				placeholder="K7QX 3MWD"
+				class="input input-code min-w-0 flex-1"
+				value={ h.Code }
+				if h.CodeError != "" {
+					aria-invalid="true"
+					aria-describedby="code-error"
+					autofocus
+				}
+			/>
+			<button type="submit" class="btn-primary flex-none px-4 lg:min-h-12">{ say(ctx, "Check in") }</button>
+		</div>
+		if h.CodeError != "" {
+			<p id="code-error" class="field-error">{ h.CodeError }</p>
+		}
+		<button type="button" class="btn-secondary mt-3 w-full" data-scan hidden>{ say(ctx, "Scan") }</button>
+		<div class="scan" data-scan-view hidden><video playsinline muted></video></div>
+	</form>
+}
+
+// shortcuts are what an owner may need during the day.
+templ shortcuts(d Day) {
+	<nav class="sheet" aria-label={ say(ctx, "Shortcuts") }>
+		if d.IsToday {
+			@moreRow("/bookings/reminders", "bell", say(ctx, "Reminders"), say(ctx, "Remind tomorrow's customers"))
+		}
+		@moreRow("/share", "share", say(ctx, "Share your page"), say(ctx, "QR code, link and poster"))
+		if d.CanCancel {
+			@moreRow("/bookings/cancel-day?date="+d.Date, "moon", say(ctx, "Can't work?"), say(ctx, "Cancel this day"))
+		}
+	</nav>
 }
 
 templ BusinessPage(f BusinessForm) {
 	@shell(say(ctx, "Business details"), f.Nav) {
 		@back("/more", say(ctx, "More"))
-		<h1 class="page-title">{ say(ctx, "Business details") }</h1>
+		@head(say(ctx, "Business details"), "")
 		@saved(f.Saved, say(ctx, "Saved."))
-		<form method="post" action="/business" class="card mt-5 grid gap-5" data-once novalidate>
-			<div>
-				<label for="name" class="label">{ say(ctx, "Business name") }</label>
-				<input id="name" name="name" type="text" required maxlength="100" class="input" value={ f.Name } { describe("name", f.Errors, "")... }/>
-				@fieldError("name", f.Errors)
-			</div>
-			<div>
-				<label for="phone" class="label">{ say(ctx, "Business phone number") }</label>
-				<input id="phone" name="phone" type="tel" inputmode="tel" required maxlength="40" class="input" value={ f.Phone } { describe("phone", f.Errors, "")... }/>
-				@fieldError("phone", f.Errors)
-			</div>
-			@selectField("type", say(ctx, "What do you run?"), say(ctx, "Changes the words on your pages, not your bookings."), f.Types, f.Errors)
-			@numberField("upcoming", say(ctx, "Most upcoming bookings for one customer"), say(ctx, "Stops one phone number from taking all your times. Bookings you add yourself don't count."), f.Upcoming, f.Errors)
-			<button type="submit" class="btn-primary w-full">{ say(ctx, "Save") }</button>
+		<form method="post" action="/business" class="card mt-5 max-w-4xl" data-once novalidate>
+			@setting(say(ctx, "Your booking page"), say(ctx, "Customers see this on your booking page.")) {
+				<div>
+					<label for="name" class="label">{ say(ctx, "Business name") }</label>
+					<input id="name" name="name" type="text" required maxlength="100" class="input" value={ f.Name } { describe("name", f.Errors, "")... }/>
+					@fieldError("name", f.Errors)
+				</div>
+				<div>
+					<label for="phone" class="label">{ say(ctx, "Business phone number") }</label>
+					<input id="phone" name="phone" type="tel" inputmode="tel" required maxlength="40" class="input" value={ f.Phone } { describe("phone", f.Errors, "")... }/>
+					@fieldError("phone", f.Errors)
+				</div>
+			}
+			@setting(say(ctx, "Type of business"), say(ctx, "Changes the words on your pages, not your bookings.")) {
+				@selectField("type", say(ctx, "What do you run?"), "", f.Types, f.Errors)
+			}
+			@setting(say(ctx, "Booking limit"), say(ctx, "Stops one phone number from taking all your times. Bookings you add yourself don't count.")) {
+				@numberField("upcoming", say(ctx, "Most upcoming bookings for one customer"), "", f.Upcoming, f.Errors)
+			}
+			@foot(say(ctx, "Save"))
 		</form>
 	}
 }
@@ -252,7 +300,7 @@ templ SharePage(p Share) {
 			case p.Next != nil && p.Next.Confirm != "":
 				@confirmEmail(p)
 			case p.Next != nil:
-				<h1 class="page-title mb-5">{ say(ctx, "Almost there") }</h1>
+				@head(say(ctx, "Almost there"), "")
 				@nextCard(*p.Next)
 			default:
 				@shareBody(p)
@@ -264,19 +312,20 @@ templ SharePage(p Share) {
 // another device, and then moves on by itself.
 templ confirmEmail(p Share) {
 	<div hx-get="/setup/waiting" hx-trigger="every 4s" hx-swap="none"></div>
-	<h1 class="page-title">{ say(ctx, "Confirm your email") }</h1>
-	<p class="lead">{ say(ctx, "One last thing. Tap the link we sent you, and your page opens for customers.") }</p>
+	@head(say(ctx, "Confirm your email"), say(ctx, "One last thing. Tap the link we sent you, and your page opens for customers."))
 	if p.Mail != "" {
 		<p class={ "alert", templ.KV("alert-ok", p.MailSent) } role="status">{ p.Mail }</p>
 	}
-	<div class="card mt-5">
+	<div class="card mt-5 max-w-xl">
 		<p class="text-ink-600">{ say(ctx, "Sent to") }</p>
 		<p class="text-lg font-bold break-words text-ink-950">{ p.Next.Confirm }</p>
 		<p class="mt-2 text-ink-700">{ say(ctx, "Not there? Check your spam folder too.") }</p>
-		<form method="post" action="/account/confirm" class="mt-4" data-once>
-			<button type="submit" class="btn-primary w-full">{ say(ctx, "Send it again") }</button>
-		</form>
-		<a href="/account?email" class="btn-secondary mt-2.5 w-full">{ say(ctx, "Change the email address") }</a>
+		<div class="mt-5 flex flex-wrap gap-2.5">
+			<form method="post" action="/account/confirm" class="max-sm:w-full" data-once>
+				<button type="submit" class="btn-primary w-full">{ say(ctx, "Send it again") }</button>
+			</form>
+			<a href="/account?email" class="btn-secondary max-sm:w-full">{ say(ctx, "Change the email address") }</a>
+		</div>
 	</div>
 	if p.New {
 		@toToday(say(ctx, "Do this later"))
@@ -284,65 +333,72 @@ templ confirmEmail(p Share) {
 }
 
 templ toToday(text string) {
-	<p class="mt-5 text-center"><a href="/dashboard" class="text-link inline-flex min-h-11 items-center">{ text }</a></p>
+	<p class="mt-4"><a href="/dashboard" class="text-link inline-flex min-h-11 items-center">{ text }</a></p>
 }
 
 templ shareBody(p Share) {
 	if p.New {
-		<h1 class="page-title">{ say(ctx, "You're live!") }</h1>
-		<p class="lead">{ say(ctx, "Customers can book now. Send them your link.") }</p>
+		@head(say(ctx, "You're live!"), say(ctx, "Customers can book now. Send them your link.")) {
+			<a href="/dashboard" class="btn-secondary btn-wide max-sm:w-full">
+				{ say(ctx, "Go to my dashboard") }
+				@components.Icon("arrow-right", "size-5 text-brand-600")
+			</a>
+		}
 	} else {
-		<h1 class="page-title">{ say(ctx, "Share your page") }</h1>
+		@head(say(ctx, "Share your page"), "")
 		@saved(p.Saved, say(ctx, "Saved."))
 	}
-	<div class={ "ticket mt-5", templ.KV("printing", p.New) }>
-		<div class="ticket-head">
-			<p class="text-brand-100">{ say(ctx, "Your booking page") }</p>
-			<p class="mt-1 text-xl leading-snug font-bold break-all">{ p.LinkText }</p>
+	<div class={ "split", templ.KV("mt-5", p.Saved) }>
+		<div>
+			<section class="card grid gap-4">
+				<h2 class="card-title">{ say(ctx, "Your booking page") }</h2>
+				<div class="flex flex-wrap items-center gap-2.5 rounded-xl bg-brand-50 p-3 pl-4">
+					<p class="min-w-0 flex-1 basis-56 text-lg leading-snug font-bold break-all text-brand-800">{ p.LinkText }</p>
+					<button type="button" class="btn-secondary max-sm:w-full" data-copy={ p.Link } hidden>
+						@components.Icon("link", "size-5 text-brand-600")
+						<span data-copy-text>{ say(ctx, "Copy link") }</span>
+					</button>
+				</div>
+				<a href={ templ.SafeURL(p.WhatsApp) } target="_blank" rel="noopener noreferrer" class="btn-primary">
+					@components.Icon("chat", "size-5")
+					{ say(ctx, "Share on WhatsApp") }
+				</a>
+			</section>
+			<nav class="sheet" aria-label={ say(ctx, "Share your page") }>
+				@moreRow("/share/poster", "ticket", say(ctx, "Print a poster"), say(ctx, "Hang it on your door or put it on the counter"))
+				@moreRow(p.Path, "eye", say(ctx, "View as customer"), say(ctx, "See what they see"))
+			</nav>
+			if p.Several {
+				<form method="post" action="/share/together" class="card grid gap-5" data-once>
+					<label class="check justify-between">
+						<span>
+							<span class="card-title block">{ say(ctx, "One QR code for all my businesses") }</span>
+							<span class="setting-text block">{ say(ctx, "This page also lists your other businesses, and their pages list this one.") }</span>
+						</span>
+						<input type="checkbox" class="switch" name="together" value="1" checked?={ p.Together }/>
+					</label>
+					@foot(say(ctx, "Save"))
+				</form>
+			}
 		</div>
-		<div class="tear"></div>
-		<div class="grid gap-2.5 p-5">
-			<svg viewBox={ p.QRBox } class="mx-auto w-full max-w-52 rounded-xl bg-white text-black" role="img" aria-label={ say(ctx, "QR code with the booking link") } shape-rendering="crispEdges"><path d={ p.QR } fill="currentColor"></path></svg>
-			<p class="mb-1.5 text-center text-ink-700">{ say(ctx, "Customers scan this, see everything you offer, and book.") }</p>
-			<a href="/share/qr.png" class="btn-secondary" download>
-				@components.Icon("save", "size-5 text-brand-600")
-				{ say(ctx, "Download the QR code") }
-			</a>
-			<a href={ templ.SafeURL(p.WhatsApp) } target="_blank" rel="noopener noreferrer" class="btn-primary">
-				@components.Icon("chat", "size-5")
-				{ say(ctx, "Share on WhatsApp") }
-			</a>
-			<div class="grid gap-2.5 sm:grid-cols-3">
-				<button type="button" class="btn-secondary" data-copy={ p.Link } hidden>
-					@components.Icon("link", "size-5 text-brand-600")
-					<span data-copy-text>{ say(ctx, "Copy link") }</span>
-				</button>
-				<a href="/share/poster" class="btn-secondary">
-					@components.Icon("ticket", "size-5 text-brand-600")
-					{ say(ctx, "Print a poster") }
-				</a>
-				<a href={ templ.SafeURL(p.Path) } class="btn-secondary">
-					@components.Icon("eye", "size-5 text-brand-600")
-					{ say(ctx, "View as customer") }
-				</a>
+		<div>
+			<div class={ "ticket", templ.KV("printing", p.New) }>
+				<div class="ticket-head text-center">
+					<p class="text-xl leading-snug font-bold break-words">{ p.Name }</p>
+					<p class="mt-0.5 text-brand-100">{ say(ctx, "Scan to book online") }</p>
+				</div>
+				<div class="tear"></div>
+				<div class="grid gap-4 p-5">
+					<svg viewBox={ p.QRBox } class="mx-auto w-full max-w-52 bg-white text-black" role="img" aria-label={ say(ctx, "QR code with the booking link") } shape-rendering="crispEdges"><path d={ p.QR } fill="currentColor"></path></svg>
+					<p class="text-center text-[0.9375rem] leading-snug text-ink-600">{ say(ctx, "Customers scan this, see everything you offer, and book.") }</p>
+					<a href="/share/qr.png" class="btn-secondary" download>
+						@components.Icon("save", "size-5 text-brand-600")
+						{ say(ctx, "Download the QR code") }
+					</a>
+				</div>
 			</div>
 		</div>
 	</div>
-	if p.Several {
-		<form method="post" action="/share/together" class="card mt-4 grid gap-4" data-once>
-			<label class="check justify-between">
-				<span>
-					<span class="block font-semibold">{ say(ctx, "One QR code for all my businesses") }</span>
-					<span class="block text-[0.9375rem] leading-snug text-ink-600">{ say(ctx, "This page also lists your other businesses, and their pages list this one.") }</span>
-				</span>
-				<input type="checkbox" class="switch" name="together" value="1" checked?={ p.Together }/>
-			</label>
-			<button type="submit" class="btn-secondary w-full">{ say(ctx, "Save") }</button>
-		</form>
-	}
-	if p.New {
-		<a href="/dashboard" class="btn-secondary mt-4 w-full">{ say(ctx, "Go to my dashboard") }</a>
-	}
 }
 
 // PosterPage fits one printed page: put it on the door or the counter.
@@ -368,4 +424,53 @@ templ PosterPage(p Share) {
 			</main>
 		</div>
 	}
+}
+
+// preview is the customer's page as it will be. owner.js fills it in while the
+// owner types: data-show has the id of the field.
+templ preview(p Preview) {
+	<div class="split-stay grid gap-3 @max-4xl:hidden">
+		<div>
+			<p class="card-title">{ say(ctx, "What customers see") }</p>
+			<p class="setting-text">{ say(ctx, "It changes as you type.") }</p>
+		</div>
+		<div class="preview" aria-hidden="true">
+			<div class="preview-bar">
+				@components.Icon("lock", "size-3.5 flex-none")
+				if p.Service {
+					<span class="truncate">{ p.Host }</span>
+				} else {
+					<span class="truncate" data-show="link" data-before={ p.Host } data-empty={ p.Host + "…" }>{ p.Host + cmp.Or(p.Link, "…") }</span>
+				}
+			</div>
+			<div class="preview-head">
+				<p class="text-xl leading-snug font-bold break-words" data-show={ p.field("name") } data-empty={ p.BusinessEx }>{ cmp.Or(p.Business, p.BusinessEx) }</p>
+				<p class="mt-1 text-sm text-brand-100">{ say(ctx, "Book online in under a minute. No account needed.") }</p>
+			</div>
+			<div class="grid gap-2 p-3.5">
+				<p class="font-bold text-ink-950">{ say(ctx, "What would you like to book?") }</p>
+				<div class="slip slip-end">
+					<div class="slip-body self-center">
+						<p class="slip-name" data-show={ p.field("service") } data-empty={ p.NameEx }>{ cmp.Or(p.Name, p.NameEx) }</p>
+						<p class="mt-0.5 flex items-center gap-1.5 text-sm text-ink-600">
+							@components.Icon("clock", "size-4 flex-none text-brand-600")
+							<span data-show={ p.field("minutes") }>{ cmp.Or(p.Length, sayf(ctx, "%d min", 30)) }</span>
+						</p>
+					</div>
+					<div class="slip-stub gap-1.5">
+						if p.Service {
+							<span class="text-sm font-bold text-ink-950" data-show="price" data-before={ p.Currency + " " } data-empty={ say(ctx, "Free") }>{ p.Price }</span>
+						}
+						<span class="rounded-lg bg-brand-600 px-2.5 py-1 text-sm font-semibold text-white">{ say(ctx, "Book") }</span>
+					</div>
+				</div>
+				if !p.Service {
+					<p class="mt-1 flex items-center gap-2 text-sm text-ink-600">
+						@components.Icon("phone", "size-4 text-brand-600")
+						<span data-show="phone" data-empty={ say(ctx, "Phone number") }>{ cmp.Or(p.Phone, say(ctx, "Phone number")) }</span>
+					</p>
+				}
+			</div>
+		</div>
+	</div>
 }

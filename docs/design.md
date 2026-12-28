@@ -1,11 +1,20 @@
 > **Replaced on 2026-12-24.** This was the brief for the first homepage. The site now follows the design below, on every page; the rest of this file is kept for history. GSAP, ScrollTrigger and Lenis are no longer used.
 >
 > - **Idea:** the serial slip you get at the counter. A booking is a slip: the time on a stub, a dashed tear line, notches.
-> - **Colours** (`web/styles/input.css`): pale green counter (`paper`), white slips, evergreen (`brand`) for actions, marigold (`sun`) only for "your slip", new things and the owner's + button. Red only for cancelling.
+> - **Colours** (`web/styles/input.css`): a light neutral page (`paper`), white surfaces with a fine border, evergreen (`brand`) for actions, marigold (`sun`) only for "your slip", new things, the current step and the owner's + button. Red only for cancelling.
 > - **Type:** Anek Latin + Anek Bangla, one family for both languages. Never below 14px.
-> - **Layout:** one column on a phone. Lists are separate cards, one for each thing, with a fitting picture. Choices are tiles with a colored icon; the color shows what belongs together (`area-*` in `pages.css`). One main button per screen; rare things under "More".
+> - **Surfaces:** radius 0.75rem for cards, 0.625rem for buttons and fields. Two depths: `shadow-card` (lying on the page) and `shadow-lift` (above it). Use the tokens, never a new shadow or radius.
+> - **Frame** (`frames.css`): a white bar on top, the owner's menu at the side in groups (at the thumb on a phone). Pages are at most 72rem wide.
+> - **Every page starts with `head`:** title, one line of text, and the page's main action at the right. Then `split`: the work on the left, what helps with it on the right (one column on a phone). Settings use `setting`: what it is on the left, its fields on the right. Forms end with `foot`. A list with nothing in it uses `empty`, and says what to do.
+> - **Lists** are one white sheet with lines (`sheet`, `agenda`), not a pile of boxes. The week is a list on a phone and seven columns on a computer.
+> - **Setup** (`setup`, `rail`): the five steps by name at the side, one form, and `preview`: the customer's page, filled in while the owner types (`data-show` in `owner.js`).
+> - **One main button per view.** Others are white. Rare things are under "More" or closed until tapped.
+> - **Types of business** (`TypeChoice`, `types.css`): white cards with a line icon and the name, and buttons above to see one group. Green icons, violet for classes, yellow for events. The same on the homepage and at setup.
+> - **Homepage sections** (`.scene` in `landing.css`): waves in the corners and dots, in the shades of the section's background. Sections that touch use different corners. Dots never sit behind text. In the app, waves are only on dark green areas: log in, setup steps, the top of a business's page.
 > - **Motion:** the slip prints once, when a booking is made. Nothing else moves, and nothing moves for people who turned motion off.
 > - **Words:** short, everyday, in both languages (`internal/i18n/bn.go`).
+> - **Check** every change at 360, 390, 430, 768, 1024, 1280, 1366, 1440 and 1920px, in both languages, with errors, with nothing in the list, and with a full day.
+> - **Tried and dropped:** cartoon drawings, stock photos and picture cards for the business types.
 
 # Premium SaaS Website — Design & Motion Engineering Brief
 

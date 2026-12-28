@@ -6,51 +6,55 @@ import "bookingapp/web/components"
 templ SubscriptionPage(p Subscription) {
 	@shell(say(ctx, "Subscription"), p.Nav) {
 		@back("/more", say(ctx, "More"))
-		<h1 class="page-title">{ say(ctx, "Subscription") }</h1>
 		if p.Free {
-			<p class="card mt-5 text-ink-800">{ say(ctx, "This business is free. There is nothing to pay.") }</p>
+			@head(say(ctx, "Subscription"), "")
+			<p class="card text-ink-800">{ say(ctx, "This business is free. There is nothing to pay.") }</p>
 		} else {
-			<p class="lead">{ sayf(ctx, "%s: %s a month.", p.Nav.Business, p.Price) }</p>
-			<p class={ "alert", templ.KV("alert-ok", p.Open) } role="status">{ p.Status }</p>
-			if p.Waiting != "" {
-				<div class="card mt-5">
-					<h2 class="section-heading">{ say(ctx, "We're checking your payment") }</h2>
-					<p class="mt-2 text-ink-700">{ sayf(ctx, "Transaction ID: %s", p.Waiting) }</p>
-					if p.Open {
-						<p class="mt-2 text-ink-700">{ say(ctx, "Your page stays open. There is nothing else to do.") }</p>
+			@head(say(ctx, "Subscription"), sayf(ctx, "%s: %s a month.", p.Nav.Business, p.Price))
+			<div class="split">
+				<div>
+					<p class={ "alert", templ.KV("alert-ok", p.Open) } role="status">{ p.Status }</p>
+					if p.Waiting != "" {
+						<div class="card">
+							<h2 class="card-title">{ say(ctx, "We're checking your payment") }</h2>
+							<p class="mt-2 text-ink-700">{ sayf(ctx, "Transaction ID: %s", p.Waiting) }</p>
+							if p.Open {
+								<p class="mt-2 text-ink-700">{ say(ctx, "Your page stays open. There is nothing else to do.") }</p>
+							} else {
+								<p class="mt-2 text-ink-700">{ say(ctx, "Your page opens once we've found it. You can set everything up now.") }</p>
+								<a href="/dashboard" class="btn-primary mt-4">{ say(ctx, "Continue") }</a>
+							}
+						</div>
 					} else {
-						<p class="mt-2 text-ink-700">{ say(ctx, "Your page opens once we've found it. You can set everything up now.") }</p>
-						<a href="/dashboard" class="btn-primary mt-4 w-full">{ say(ctx, "Continue") }</a>
+						if p.Refused != "" {
+							<p class="alert" role="alert">{ sayf(ctx, "We couldn't find the payment %s. Check the transaction ID and send it again.", p.Refused) }</p>
+						}
+						@payForm(p)
 					}
 				</div>
-			} else {
-				if p.Refused != "" {
-					<p class="alert" role="alert">{ sayf(ctx, "We couldn't find the payment %s. Check the transaction ID and send it again.", p.Refused) }</p>
+				if len(p.Payments) > 0 {
+					<section aria-labelledby="payments-title">
+						<h2 id="payments-title" class="card-title">{ say(ctx, "Your payments") }</h2>
+						<ul class="sheet">
+							for _, l := range p.Payments {
+								<li class="flex items-center justify-between gap-3 px-4 py-3">
+									<span class="min-w-0">
+										<span class="block font-bold text-ink-950">{ l.Amount }</span>
+										<span class="block text-[0.9375rem] wrap-anywhere text-ink-600">{ l.At } · { l.Reference }</span>
+									</span>
+									<span class="flex-none font-semibold text-ink-700">{ l.Status }</span>
+								</li>
+							}
+						</ul>
+					</section>
 				}
-				@payForm(p)
-			}
-			if len(p.Payments) > 0 {
-				<section class="mt-7" aria-labelledby="payments-title">
-					<h2 id="payments-title" class="section-heading">{ say(ctx, "Your payments") }</h2>
-					<ul class="cards mt-2.5">
-						for _, l := range p.Payments {
-							<li class="flex items-center justify-between gap-3 px-4 py-3">
-								<span class="min-w-0">
-									<span class="block font-bold text-ink-950">{ l.Amount }</span>
-									<span class="block text-[0.9375rem] wrap-anywhere text-ink-600">{ l.At } · { l.Reference }</span>
-								</span>
-								<span class="flex-none font-semibold text-ink-700">{ l.Status }</span>
-							</li>
-						}
-					</ul>
-				</section>
-			}
+			</div>
 		}
 	}
 }
 
 templ payForm(p Subscription) {
-	<form method="post" action="/business/subscription" class="card mt-5 grid gap-5" data-once novalidate>
+	<form method="post" action="/business/subscription" class="card grid gap-5" data-once novalidate>
 		@selectField("months", say(ctx, "1. Choose how long"), "", p.Options, p.Errors)
 		<div>
 			<p class="label">{ say(ctx, "2. Send the money to") }</p>
@@ -64,7 +68,7 @@ templ payForm(p Subscription) {
 			}
 			@fieldError("reference", p.Errors)
 		</div>
-		<button type="submit" class="btn-primary w-full">{ say(ctx, "I've paid") }</button>
+		@foot(say(ctx, "I've paid"))
 	</form>
 	if p.Fresh {
 		@toToday(say(ctx, "Do this later"))
@@ -75,19 +79,25 @@ templ payForm(p Subscription) {
 templ BusinessesPage(p Businesses) {
 	@shell(say(ctx, "Your businesses"), p.Nav) {
 		@back("/more", say(ctx, "More"))
-		<h1 class="page-title">{ say(ctx, "Your businesses") }</h1>
-		<p class="lead">{ say(ctx, "Each one has its own page, bookings and settings.") }</p>
-		<ul class="cards mt-5">
+		@head(say(ctx, "Your businesses"), say(ctx, "Each one has its own page, bookings and settings.")) {
+			if p.CanAdd {
+				<a href="/businesses/new" class="btn-primary">
+					@components.Icon("plus", "size-5")
+					{ say(ctx, "Add another business") }
+				</a>
+			}
+		}
+		<ul class="sheet">
 			for _, b := range p.List {
 				<li>
 					<a
 						href={ templ.SafeURL(b.URL) }
-						class="row"
+						class="row gap-4 py-4"
 						if b.On {
 							aria-current="true"
 						}
 					>
-						<span class={ "type-icon size-12", "area-" + b.Area }>
+						<span class="row-icon size-12">
 							@components.Icon(TypeIcon(b.Type), "size-6")
 						</span>
 						<span class="min-w-0 flex-1">
@@ -100,7 +110,7 @@ templ BusinessesPage(p Businesses) {
 							</span>
 						</span>
 						if b.On {
-							<span class="flex-none text-[0.9375rem] font-semibold text-brand-700">{ say(ctx, "Selected") }</span>
+							<span class="status-pill status-done">{ say(ctx, "Selected") }</span>
 						} else {
 							@chevron()
 						}
@@ -109,11 +119,7 @@ templ BusinessesPage(p Businesses) {
 			}
 		</ul>
 		if p.CanAdd {
-			<a href="/businesses/new" class="btn-primary mt-5 w-full">
-				@components.Icon("plus", "size-5")
-				{ say(ctx, "Add another business") }
-			</a>
-			<p class="field-help">{ sayf(ctx, "It costs %s a month from the start. Its page opens once you've paid.", p.Price) }</p>
+			<p class="field-help mt-3">{ sayf(ctx, "It costs %s a month from the start. Its page opens once you've paid.", p.Price) }</p>
 		} else if p.Unpaid != "" {
 			<p class="mt-5 text-ink-700">{ sayf(ctx, "Pay for %s first. Then you can add another business.", p.Unpaid) }</p>
 		}

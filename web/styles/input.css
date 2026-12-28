@@ -1,7 +1,9 @@
 @import "tailwindcss";
 @import "./pages.css";
+@import "./frames.css";
 @import "./slips.css";
 @import "./landing.css";
+@import "./types.css";
 
 @source "../components";
 
@@ -12,7 +14,7 @@
 @theme {
   --font-sans: "Anek Latin", "Anek Bangla", ui-sans-serif, system-ui, -apple-system, "Segoe UI", "Noto Sans Bengali", sans-serif;
 
-  --color-paper: #e9f0ea;
+  --color-paper: #f4f7f5;
 
   --color-ink-950: #0b1f17;
   --color-ink-900: #142a21;
@@ -44,6 +46,10 @@
   --color-sun-900: #5c3f00;
 
   --color-stop: #b3362c;
+
+  /* Two depths: lying on the page, and above it. */
+  --shadow-card: 0 1px 2px rgb(11 31 23 / 0.05);
+  --shadow-lift: 0 1px 2px rgb(11 31 23 / 0.06), 0 12px 32px -8px rgb(11 31 23 / 0.14);
 
   --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
 }
@@ -108,7 +114,7 @@
 }
 
 @media print {
-  .no-print, .skip-link, .tabs, .side {
+  .no-print, .skip-link, .tabs, .side, .bar, .rail {
     display: none !important;
   }
 }

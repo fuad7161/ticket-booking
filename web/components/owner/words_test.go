@@ -6,6 +6,12 @@ import (
 	"bookingapp/internal/business"
 )
 
+func TestEveryTypeIsInAGroup(t *testing.T) {
+	if got := inGroups(allWords); len(got) != len(allWords) {
+		t.Errorf("%d of %d types are in a group", len(got), len(allWords))
+	}
+}
+
 func TestEveryTypeHasWords(t *testing.T) {
 	if len(allWords) != len(business.Types) {
 		t.Fatalf("%d types but %d sets of words", len(business.Types), len(allWords))

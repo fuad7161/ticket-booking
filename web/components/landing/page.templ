@@ -12,6 +12,7 @@ templ Page(member bool, price string) {
 	@components.Document(components.DocOptions{
 		Title:       sayf(ctx, "%s: online booking for small businesses", Brand),
 		Description: say(ctx, "A booking page for your business in about 5 minutes. Customers book in under a minute, with no account and no app, and you're never double-booked."),
+		Scripts:     []string{"/static/js/types.js"},
 		Modules:     []string{"/static/js/landing/main.js"},
 	}) {
 		@components.SkipLink()
@@ -55,8 +56,10 @@ templ header(member bool) {
 }
 
 templ hero() {
-	<section class="hero" aria-labelledby="hero-title">
-		<div class="home-wide grid items-center gap-10 pt-10 pb-20 lg:grid-cols-[1.15fr_1fr] lg:gap-16 lg:pt-16 lg:pb-28">
+	<section class="scene scene-dark hero" aria-labelledby="hero-title">
+		@components.Wave("tr")
+		@components.Wave("bl")
+		<div class="home-wide relative grid items-center gap-10 pt-10 pb-20 lg:grid-cols-[1.15fr_1fr] lg:gap-16 lg:pt-16 lg:pb-28">
 			<div>
 				<h1 id="hero-title" class="home-title text-white">
 					{ say(ctx, "Never answer") }
@@ -81,7 +84,9 @@ var demoTimes = []demoTime{{"10:00 AM", "K7QX 3MWD"}, {"11:30 AM", "P4RT 8HNA"},
 
 // machine is a small try-out of a booking: tap a time, a slip prints.
 templ machine() {
-	<div class="mx-auto w-full max-w-sm" role="group" aria-label={ say(ctx, "Try it: tap a time") }>
+	<div class="relative mx-auto w-full max-w-sm" role="group" aria-label={ say(ctx, "Try it: tap a time") }>
+		@components.Dots("-top-10 -left-12")
+		@components.Dots("-right-12 bottom-0")
 		<div class="relative z-10 rounded-3xl bg-white p-5">
 			<div class="flex items-baseline justify-between gap-3">
 				<p class="text-lg font-bold text-ink-950">{ say(ctx, "Karim's Barber") }</p>
@@ -113,20 +118,24 @@ templ machine() {
 }
 
 templ how() {
-	<section class="home-wide py-14 lg:py-20" aria-labelledby="how-title">
-		<h2 id="how-title" class="home-heading">{ say(ctx, "Three small steps") }</h2>
-		<ol class="mt-7 grid gap-3 lg:grid-cols-3">
-			@howStep("1", say(ctx, "Say what you offer"), say(ctx, "Pick your type of business. Add the name, the price and how long it takes."))
-			@howStep("2", say(ctx, "Set when you're open"), say(ctx, "The usual hours are filled in already. Change what's different."))
-			@howStep("3", say(ctx, "Share your link"), say(ctx, "Send it on WhatsApp, or print the poster and hang it on your door."))
-		</ol>
+	<section class="scene scene-leaf py-14 lg:py-20" aria-labelledby="how-title">
+		@components.Dots("top-8 left-6 max-xl:hidden")
+		@components.Wave("br")
+		<div class="home-wide relative">
+			<h2 id="how-title" class="home-heading text-center">{ say(ctx, "Three small steps") }</h2>
+			<ol class="mt-8 grid gap-3.5 lg:grid-cols-3">
+				@howStep("1", say(ctx, "Say what you offer"), say(ctx, "Pick your type of business. Add the name, the price and how long it takes."))
+				@howStep("2", say(ctx, "Set when you're open"), say(ctx, "The usual hours are filled in already. Change what's different."))
+				@howStep("3", say(ctx, "Share your link"), say(ctx, "Send it on WhatsApp, or print the poster and hang it on your door."))
+			</ol>
+		</div>
 	</section>
 }
 
 templ howStep(number, title, text string) {
 	<li class="slip">
 		<div class="slip-stub">
-			<span class="text-4xl font-bold text-brand-600">{ i18n.From(ctx).Digits(number) }</span>
+			<span class={ "tint text-3xl font-bold", "tint-" + number }>{ i18n.From(ctx).Digits(number) }</span>
 		</div>
 		<div class="slip-body py-5">
 			<h3 class="slip-name">{ title }</h3>
@@ -137,37 +146,42 @@ templ howStep(number, title, text string) {
 
 // day shows the owner's side with an example day.
 templ day() {
-	<section class="bg-white py-14 lg:py-20" aria-labelledby="day-title">
-		<div class="home-wide grid items-center gap-10 lg:grid-cols-2 lg:gap-16">
+	<section class="scene scene-white py-14 lg:py-20" aria-labelledby="day-title">
+		@components.Wave("tl")
+		<div class="home-wide relative grid items-center gap-10 lg:grid-cols-2 lg:gap-16">
 			<div>
 				<h2 id="day-title" class="home-heading">{ say(ctx, "Your whole day on one screen") }</h2>
 				<ul class="mt-6 grid gap-5">
-					@point("shield", say(ctx, "Never double-booked"), say(ctx, "A time can be taken once. Two people can't get the same one."))
-					@point("chat", say(ctx, "WhatsApp is one tap away"), say(ctx, "Call or write to a customer. The reminder is already written."))
-					@point("plus", say(ctx, "Phone bookings too"), say(ctx, "Someone called or walked in? Add them, and that time is taken online."))
-					@point("moon", say(ctx, "Sick day?"), say(ctx, "Cancel the day in one go and get a list of customers to tell."))
+					@point("1", "shield", say(ctx, "Never double-booked"), say(ctx, "A time can be taken once. Two people can't get the same one."))
+					@point("2", "chat", say(ctx, "WhatsApp is one tap away"), say(ctx, "Call or write to a customer. The reminder is already written."))
+					@point("3", "plus", say(ctx, "Phone bookings too"), say(ctx, "Someone called or walked in? Add them, and that time is taken online."))
+					@point("1", "moon", say(ctx, "Sick day?"), say(ctx, "Cancel the day in one go and get a list of customers to tell."))
 				</ul>
 			</div>
-			<div class="rounded-3xl bg-paper p-4 sm:p-6" aria-hidden="true">
-				<div class="flex items-baseline justify-between">
-					<p class="text-2xl font-bold text-ink-950">{ say(ctx, "Today") }</p>
-					<p class="text-ink-600">{ sayf(ctx, "%d bookings", 4) }</p>
-				</div>
-				<div class="mt-4 grid gap-2.5">
-					@daySlip("10:00 AM", say(ctx, "Rahim Uddin"), say(ctx, "Haircut"), say(ctx, "Attended"))
-					@daySlip("11:30 AM", say(ctx, "Nadia Karim"), say(ctx, "Facial"), "")
-					@daySlip("2:00 PM", say(ctx, "Tanvir Hasan"), say(ctx, "Beard trim"), "")
-					@daySlip("5:00 PM", say(ctx, "Sadia Rahman"), say(ctx, "Haircut"), "")
+			<div class="relative" aria-hidden="true">
+				@components.Dots("-top-8 -right-8")
+				@components.Dots("-bottom-8 -left-8")
+				<div class="relative rounded-3xl bg-[#dcefe4] p-4 sm:p-6">
+					<div class="flex items-baseline justify-between">
+						<p class="text-2xl font-bold text-ink-950">{ say(ctx, "Today") }</p>
+						<p class="text-ink-600">{ sayf(ctx, "%d bookings", 4) }</p>
+					</div>
+					<div class="mt-4 grid gap-2.5">
+						@daySlip("10:00 AM", say(ctx, "Rahim Uddin"), say(ctx, "Haircut"), say(ctx, "Attended"))
+						@daySlip("11:30 AM", say(ctx, "Nadia Karim"), say(ctx, "Facial"), "")
+						@daySlip("2:00 PM", say(ctx, "Tanvir Hasan"), say(ctx, "Beard trim"), "")
+						@daySlip("5:00 PM", say(ctx, "Sadia Rahman"), say(ctx, "Haircut"), "")
+					</div>
 				</div>
 			</div>
 		</div>
 	</section>
 }
 
-templ point(icon, title, text string) {
+templ point(tint, icon, title, text string) {
 	<li class="flex gap-4">
-		<span class="row-icon">
-			@components.Icon(icon, "size-5")
+		<span class={ "tint", "tint-" + tint }>
+			@components.Icon(icon, "size-6")
 		</span>
 		<div>
 			<h3 class="text-lg leading-snug font-bold text-ink-950">{ title }</h3>
@@ -198,23 +212,25 @@ templ daySlip(time, name, service, status string) {
 }
 
 templ who(types []owner.Words) {
-	<section class="home-wide py-14 lg:py-20" aria-labelledby="who-title">
-		<h2 id="who-title" class="home-heading">{ say(ctx, "Made for people who give out serials") }</h2>
-		<ul class="types mt-7 lg:grid-cols-6">
-			for _, w := range types {
-				<li>
-					@owner.TypeCard("/signup", w)
-				</li>
-			}
-		</ul>
+	<section class="scene scene-leaf py-14 lg:py-20" aria-labelledby="who-title">
+		@components.Wave("tr")
+		@components.Wave("bl")
+		@components.Dots("top-7 left-7 max-xl:hidden")
+		@components.Dots("right-5 bottom-3 max-h-16 max-xl:hidden")
+		<div class="home-wide relative">
+			<h2 id="who-title" class="home-heading mb-6 text-center">{ say(ctx, "Made for people who give out serials") }</h2>
+			@owner.TypeChoice(types, func(owner.Words) string { return "/signup" })
+		</div>
 	</section>
 }
 
 templ questions(price string) {
-	<section class="bg-white py-14 lg:py-20" aria-labelledby="faq-title">
-		<div class="home-wide grid gap-6 lg:grid-cols-[1fr_1.6fr] lg:gap-16">
+	<section class="scene scene-white py-14 lg:py-20" aria-labelledby="faq-title">
+		@components.Wave("br")
+		@components.Dots("bottom-10 left-6 max-xl:hidden")
+		<div class="home-wide relative grid gap-6 lg:grid-cols-[1fr_1.6fr] lg:gap-16">
 			<h2 id="faq-title" class="home-heading">{ say(ctx, "Good to know") }</h2>
-			<div class="divide-y divide-ink-200 border-y border-ink-200">
+			<div class="grid gap-3">
 				@question(say(ctx, "Do my customers need an app or an account?"), say(ctx, "No. They open your link, pick a time, and type their name and phone number."))
 				@question(say(ctx, "Do you send SMS to my customers?"), say(ctx, "No. Customers keep their slip on their phone. You remind them from your own WhatsApp, with the message already written."))
 				if price != "" {
@@ -228,18 +244,23 @@ templ questions(price string) {
 }
 
 templ question(ask, answer string) {
-	<details class="group">
-		<summary class="flex min-h-15 list-none items-center justify-between gap-4 py-3 text-lg leading-snug font-bold text-ink-950">
+	<details class="lift group rounded-2xl bg-white px-4 sm:px-5">
+		<summary class="flex min-h-16 list-none items-center justify-between gap-4 py-3 text-lg leading-snug font-bold text-ink-950">
 			{ ask }
-			@components.Icon("plus", "size-5 flex-none text-brand-600 transition-transform group-open:rotate-45")
+			<span class="grid size-8 flex-none place-items-center rounded-full bg-[#d2f3e0] text-[#0b3b29]">
+				@components.Icon("plus", "size-5 transition-transform group-open:rotate-45")
+			</span>
 		</summary>
 		<p class="max-w-prose pb-5 text-ink-700">{ answer }</p>
 	</details>
 }
 
 templ last() {
-	<section class="bg-sun-400 py-14 lg:py-20">
-		<div class="home-wide flex flex-col items-start justify-between gap-6 lg:flex-row lg:items-center">
+	<section class="scene scene-sun py-14 lg:py-20">
+		@components.Wave("tl")
+		@components.Wave("br")
+		@components.Dots("top-6 right-[38%] max-xl:hidden")
+		<div class="home-wide relative flex flex-col items-start justify-between gap-6 lg:flex-row lg:items-center">
 			<h2 class="home-heading max-w-xl">{ say(ctx, "Open your page today. The next “Is 5pm free?” can book itself.") }</h2>
 			<a href="/signup" class="btn-primary flex-none bg-ink-950 px-7 text-lg hover:bg-brand-900">{ say(ctx, "Create your booking page") }</a>
 		</div>

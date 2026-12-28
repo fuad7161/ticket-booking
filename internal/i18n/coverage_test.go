@@ -61,9 +61,9 @@ func texts(t *testing.T) map[string]string {
 			}
 			loose := (strings.Contains(path, "internal/server") || strings.HasSuffix(path, "words.go") || strings.HasSuffix(path, "push.go"))
 			ast.Inspect(file, func(n ast.Node) bool {
-				// The words of the business types: all but the type itself.
+				// The words of the business types: all but the IDs.
 				if kv, ok := n.(*ast.KeyValueExpr); ok && strings.HasSuffix(path, "words.go") {
-					if key, ok := kv.Key.(*ast.Ident); ok && key.Name != "Type" && key.Name != "Area" {
+					if key, ok := kv.Key.(*ast.Ident); ok && key.Name != "Type" && key.Name != "Area" && key.Name != "ID" && key.Name != "Icon" {
 						look(kv.Value, true)
 					}
 				}

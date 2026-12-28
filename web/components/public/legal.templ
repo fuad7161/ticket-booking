@@ -4,8 +4,8 @@ import "bookingapp/web/components"
 
 templ legal(title, contact string) {
 	@shell(title, nil) {
-		<h1 class="page-title mt-4">{ title }</h1>
-		<div class="legal">
+		<div class="legal card mx-auto max-w-3xl sm:p-10">
+			<h1 class="page-title">{ title }</h1>
 			{ children... }
 			<h2>{ say(ctx, "Questions") }</h2>
 			if contact != "" {

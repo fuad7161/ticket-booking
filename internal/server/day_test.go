@@ -70,7 +70,7 @@ func TestRunningTheDay(t *testing.T) {
 	body := s.want(o.do("GET", wed, nil), 200, "Wednesday", "Rahim Uddin", "1 booking", "wa.me/8801711000001", "Remind", "Cancel this day")
 	s.wantNot(body, "Check in", "No-show") // too early
 	s.want(o.do("GET", "/dashboard?date=junk", nil), 200, "Today")
-	s.want(o.do("GET", "/bookings?date=2026-03-04", nil), 200, "Rahim Uddin", "Wednesday, 4 Mar", "Nothing booked")
+	s.want(o.do("GET", "/bookings?date=2026-03-04", nil), 200, "Rahim Uddin", "Wednesday", "4 Mar", "Nothing booked")
 	s.want(o.do("GET", "/bookings?q=rahim", nil), 200, "Rahim Uddin")
 	for _, tel := range []string{"000001", "01711-000001", "008801711000001", "+880 1711"} {
 		s.want(o.do("GET", "/bookings?q="+url.QueryEscape(tel), nil), 200, "Rahim Uddin")

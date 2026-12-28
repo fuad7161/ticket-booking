@@ -7,11 +7,11 @@ import (
 )
 
 // front is the sign up and log in page: the form, and on a wide screen a
-// slip beside it.
+// day of bookings beside it.
 templ front(title string) {
 	@document(title) {
-		<div class="min-h-screen lg:grid lg:grid-cols-2">
-			<div class="mx-auto flex w-full max-w-md flex-col px-4 pb-12">
+		<div class="min-h-screen bg-white lg:grid lg:grid-cols-2">
+			<div class="mx-auto flex w-full max-w-[29rem] flex-col px-4 pb-12 sm:px-6">
 				<header class="topbar">
 					<a href="/" class="inline-flex rounded-lg">
 						@components.Logo()
@@ -22,13 +22,25 @@ templ front(title string) {
 					{ children... }
 				</main>
 			</div>
-			<div class="hidden place-items-center bg-brand-700 p-10 lg:grid" aria-hidden="true">
-				<div class="w-full max-w-sm">
-					<p class="text-4xl leading-tight font-bold text-white">{ say(ctx, "Your day, slip by slip.") }</p>
-					<div class="mt-8 grid gap-3">
-						@frontSlip("10:00 AM", say(ctx, "Rahim Uddin"), say(ctx, "Haircut"))
-						@frontSlip("11:30 AM", say(ctx, "Nadia Karim"), say(ctx, "Facial"))
-						@frontSlip("5:00 PM", say(ctx, "Tanvir Hasan"), say(ctx, "Beard trim"))
+			<div class="scene scene-dark hidden place-items-center bg-brand-700 p-10 lg:grid" aria-hidden="true">
+				@components.Wave("tr")
+				@components.Wave("bl")
+				<div class="relative w-full max-w-md">
+					<p class="text-[2.5rem] leading-[1.1] font-bold tracking-tight text-balance text-white">{ say(ctx, "Your whole day on one screen") }</p>
+					<div class="relative mt-9">
+						@components.Dots("-top-7 -right-9")
+						@components.Dots("-bottom-9 -left-9")
+						<div class="relative rounded-2xl bg-white p-4 shadow-lift">
+							<div class="mb-3 flex items-baseline justify-between px-1">
+								<p class="text-lg font-bold text-ink-950">{ say(ctx, "Today") }</p>
+								<p class="text-[0.9375rem] text-ink-600">{ sayf(ctx, "%d bookings", 3) }</p>
+							</div>
+							<div class="agenda shadow-none">
+								@frontRow("10:00 AM", say(ctx, "Rahim Uddin"), say(ctx, "Haircut"), true)
+								@frontRow("11:30 AM", say(ctx, "Nadia Karim"), say(ctx, "Facial"), false)
+								@frontRow("5:00 PM", say(ctx, "Tanvir Hasan"), say(ctx, "Beard trim"), false)
+							</div>
+						</div>
 					</div>
 				</div>
 			</div>
@@ -36,15 +48,18 @@ templ front(title string) {
 	}
 }
 
-templ frontSlip(time, name, service string) {
-	<div class="slip">
-		<div class="slip-stub">
+templ frontRow(time, name, service string, came bool) {
+	<div class="flex items-center gap-4 px-4 py-3.5">
+		<div class="agenda-time w-14 flex-none">
 			@components.StubTime(say(ctx, time))
 		</div>
-		<div class="slip-body self-center">
+		<div class="min-w-0 flex-1">
 			<p class="slip-name">{ name }</p>
-			<p class="text-ink-600">{ service }</p>
+			<p class="text-[0.9375rem] text-ink-600">{ service }</p>
 		</div>
+		if came {
+			<span class="status-pill status-done">{ say(ctx, "Attended") }</span>
+		}
 	</div>
 }
 
@@ -120,7 +135,7 @@ templ honeypot() {
 
 templ AccountPage(n Nav, f PasswordForm) {
 	if n.Business == "" {
-		@setup(say(ctx, "Account"), 0, "max-w-lg") {
+		@setup(say(ctx, "Account"), 0, "max-w-4xl") {
 			@back("/setup", say(ctx, "Back"))
 			@accountBody(f)
 		}
@@ -133,13 +148,11 @@ templ AccountPage(n Nav, f PasswordForm) {
 }
 
 templ accountBody(f PasswordForm) {
-	<h1 class="page-title">{ say(ctx, "Account") }</h1>
-	<p class="lead break-words">{ sayf(ctx, "Logged in as %s", f.Email) }</p>
+	@head(say(ctx, "Account"), sayf(ctx, "Logged in as %s", f.Email))
 	@saved(f.Done != "", f.Done)
-	<div class="cards mt-5">
-		<details class="group" open?={ f.Errors["current"] != "" || f.Errors["password"] != "" }>
-			@accountSummary("lock", say(ctx, "Change password"))
-			<form method="post" action="/account/password" class="grid gap-4 px-4 pt-1 pb-5 sm:px-5" data-once novalidate>
+	<div class={ "max-w-4xl", templ.KV("mt-6", f.Done != "") }>
+		@setting(say(ctx, "Change password"), "") {
+			<form method="post" action="/account/password" class="card grid gap-4" data-once novalidate>
 				<input type="hidden" name="username" autocomplete="username" value={ f.Email }/>
 				<div>
 					<label for="current" class="label">{ say(ctx, "Current password") }</label>
@@ -147,19 +160,15 @@ templ accountBody(f PasswordForm) {
 					@fieldError("current", f.Errors)
 				</div>
 				@newPassword(say(ctx, "New password"), f.Errors)
-				<button type="submit" class="btn-primary w-full">{ say(ctx, "Change password") }</button>
+				@foot(say(ctx, "Change password"))
 			</form>
-		</details>
+		}
 		if f.MailOn {
-			<details class="group" open?={ f.OpenEmail || f.Errors["email"] != "" || f.Errors["email_password"] != "" }>
-				@accountSummary("user", say(ctx, "Change email"))
-				<form method="post" action="/account/email" class="grid gap-4 px-4 pt-1 pb-5 sm:px-5" data-once novalidate>
+			@setting(say(ctx, "Change email"), say(ctx, "We send a link there. Your email changes once you tap it.")) {
+				<form method="post" action="/account/email" class="card grid gap-4" data-once novalidate>
 					<div>
 						<label for="email" class="label">{ say(ctx, "New email") }</label>
-						<input id="email" name="email" type="email" autocomplete="off" inputmode="email" autocapitalize="none" spellcheck="false" required maxlength="254" class="input" value={ f.NewEmail } { describe("email", f.Errors, "email-help")... }/>
-						if f.Errors["email"] == "" {
-							<p id="email-help" class="field-help">{ say(ctx, "We send a link there. Your email changes once you tap it.") }</p>
-						}
+						<input id="email" name="email" type="email" autocomplete="off" inputmode="email" autocapitalize="none" spellcheck="false" required maxlength="254" class="input" value={ f.NewEmail } autofocus?={ f.OpenEmail } { describe("email", f.Errors, "")... }/>
 						@fieldError("email", f.Errors)
 					</div>
 					<div>
@@ -167,30 +176,25 @@ templ accountBody(f PasswordForm) {
 						<input id="email_password" name="email_password" type="password" autocomplete="current-password" required class="input" { describe("email_password", f.Errors, "")... }/>
 						@fieldError("email_password", f.Errors)
 					</div>
-					<button type="submit" class="btn-primary w-full">{ say(ctx, "Send the link") }</button>
+					@foot(say(ctx, "Send the link"))
 				</form>
-			</details>
+			}
 		}
 	</div>
-}
-
-templ accountSummary(icon, text string) {
-	<summary class="row list-none hover:bg-brand-50">
-		<span class="row-icon">
-			@components.Icon(icon, "size-5")
-		</span>
-		<span class="flex-1 font-semibold">{ text }</span>
-		@components.Icon("chevron-right", "size-5 flex-none text-ink-400 transition-transform group-open:rotate-90")
-	</summary>
 }
 
 // ResetRequestPage asks for the email address.
 templ ResetRequestPage(p LinkPage) {
 	@plain(say(ctx, "Forgot your password?")) {
-		@back("/login", say(ctx, "Log in"))
-		<h1 class="page-title">{ say(ctx, "Forgot your password?") }</h1>
+		<div>
+			@back("/login", say(ctx, "Log in"))
+			<h1 class="page-title">{ say(ctx, "Forgot your password?") }</h1>
+			if p.Action != "" {
+				<p class="lead">{ say(ctx, "We'll email you a link to choose a new one.") }</p>
+			}
+		</div>
 		if p.Action == "" {
-			<p class="card mt-5 text-ink-800">
+			<p class="card text-ink-800">
 				if p.Contact != "" {
 					{ say(ctx, "Write to us and we'll help you get back in:") } <a href={ templ.SafeURL("mailto:" + p.Contact) } class="text-link break-all">{ p.Contact }</a>
 				} else {
@@ -198,9 +202,8 @@ templ ResetRequestPage(p LinkPage) {
 				}
 			</p>
 		} else {
-			<p class="lead">{ say(ctx, "We'll email you a link to choose a new one.") }</p>
 			@alert(p.Alert)
-			<form method="post" action={ templ.SafeURL(p.Action) } class="card mt-5 grid gap-4" data-once novalidate>
+			<form method="post" action={ templ.SafeURL(p.Action) } class="card grid gap-4" data-once novalidate>
 				@email(LoginForm{Email: p.Email, Errors: p.Errors})
 				@honeypot()
 				<button type="submit" class="btn-primary w-full">{ say(ctx, "Email me a link") }</button>
@@ -213,7 +216,7 @@ templ ResetRequestPage(p LinkPage) {
 templ NewPasswordPage(p LinkPage) {
 	@plain(say(ctx, "Choose a new password")) {
 		<h1 class="page-title">{ say(ctx, "Choose a new password") }</h1>
-		<form method="post" action={ templ.SafeURL(p.Action) } class="card mt-5 grid gap-4" data-once novalidate>
+		<form method="post" action={ templ.SafeURL(p.Action) } class="card grid gap-4" data-once novalidate>
 			@newPassword(say(ctx, "New password"), p.Errors)
 			<button type="submit" class="btn-primary w-full">{ say(ctx, "Save password") }</button>
 		</form>
@@ -224,14 +227,16 @@ templ NewPasswordPage(p LinkPage) {
 // in emails open it instead of acting, because mail programs open links too.
 templ ButtonPage(p LinkPage) {
 	@plain(p.Title) {
-		<h1 class="page-title">{ p.Title }</h1>
-		<p class="lead">{ p.Text }</p>
+		<div>
+			<h1 class="page-title">{ p.Title }</h1>
+			<p class="lead">{ p.Text }</p>
+		</div>
 		if p.Action != "" {
-			<form method="post" action={ templ.SafeURL(p.Action) } class="mt-6" data-once>
+			<form method="post" action={ templ.SafeURL(p.Action) } data-once>
 				<button type="submit" class="btn-primary w-full">{ p.Button }</button>
 			</form>
 		} else {
-			<a href={ templ.SafeURL(cmp.Or(p.URL, "/dashboard")) } class="btn-primary mt-6 w-full">{ cmp.Or(p.Button, say(ctx, "Continue")) }</a>
+			<a href={ templ.SafeURL(cmp.Or(p.URL, "/dashboard")) } class="btn-primary w-full">{ cmp.Or(p.Button, say(ctx, "Continue")) }</a>
 		}
 	}
 }

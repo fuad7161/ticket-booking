@@ -46,3 +46,16 @@ templ LanguageSwitch(class string) {
 templ SkipLink() {
 	<a href="#main" class="skip-link">{ say(ctx, "Skip to content") }</a>
 }
+
+// Wave and Dots decorate the corners of a .scene (landing.css). Sections that
+// touch use different corners.
+templ Wave(corner string) {
+	<svg class={ "wave", "wave-" + corner } viewBox="0 0 270 200" aria-hidden="true" focusable="false">
+		<path class="wave-far" d="M0 0H270C250 50 205 45 170 75C130 110 135 130 85 145C45 157 20 170 0 200Z"></path>
+		<path class="wave-near" d="M0 0H165C160 40 125 50 95 72C60 98 50 120 0 135Z"></path>
+	</svg>
+}
+
+templ Dots(place string) {
+	<div class={ "dots", place } aria-hidden="true"></div>
+}

@@ -139,7 +139,6 @@ var bangla = map[string]string{
 	"Open your page today. The next “Is 5pm free?” can book itself.":                         "আজই পেজ খুলুন। এরপর “৫টায় খালি আছে?” প্রশ্নের উত্তর পেজই দেবে।",
 
 	// Sign up, log in, password
-	"Your day, slip by slip.":           "আপনার দিন, সিরিয়াল ধরে সাজানো।",
 	"At least 8 characters.":            "অন্তত ৮টি অক্ষর।",
 	"Create account":                    "অ্যাকাউন্ট খুলুন",
 	"Signing up means you agree to the": "অ্যাকাউন্ট খুললে আপনি মেনে নিচ্ছেন আমাদের",
@@ -258,7 +257,19 @@ var bangla = map[string]string{
 	"Something else": "অন্য কিছু", "Business name": "ব্যবসার নাম", "Karim's Repairs": "করিম রিপেয়ার",
 	"person or place": "কর্মী বা জায়গা", "People and places": "কর্মী ও জায়গা", "How many customers can you serve at the same time?": "একসঙ্গে কতজন কাস্টমারকে সেবা দিতে পারেন?", "Phone repair": "ফোন সারানো",
 
+	// The frame of the pages
+	"Your booking page, ready in about 5 minutes": "৫ মিনিটেই আপনার বুকিং পেজ তৈরি",
+	"What customers see":                          "কাস্টমার যা দেখবেন", "It changes as you type.": "আপনি লিখলেই এখানে বদলে যাবে।",
+	"Checked in": "এসেছেন", "Still to come": "আসা বাকি", "Shortcuts": "দরকারি কাজ",
+	"Type of business": "ব্যবসার ধরন", "Booking limit": "বুকিংয়ের সীমা",
+	"Hang it on your door or put it on the counter": "দরজায় লাগান বা কাউন্টারে রাখুন",
+	"What customers can book on your page.":         "আপনার পেজে কাস্টমার যা বুক করতে পারেন।",
+	"No time off planned.":                          "সামনে কোনো ছুটি নেই।", "Takes": "সময় লাগে",
+	"Nothing found.": "কিছু পাওয়া যায়নি।", "Try part of the name, or the last digits of the phone number.": "নামের একটা অংশ বা ফোন নম্বরের শেষ কয়েকটা সংখ্যা লিখে দেখুন।",
+	"Nothing yet.": "এখনো কিছু নেই।", "New bookings and changes by customers show up here.": "নতুন বুকিং আর কাস্টমারের করা পরিবর্তন এখানে দেখা যাবে।",
+
 	// The cards at setup
+	"Health": "স্বাস্থ্য", "Beauty": "রূপচর্চা", "Sports": "খেলাধুলা", "Filter by type of business": "ব্যবসার ধরন দিয়ে বাছুন",
 	"Barber shop":    "সেলুন",
 	"Beauty parlour": "বিউটি পার্লার", "Parlour name": "পার্লারের নাম", "Nadia's Beauty Parlour": "নাদিয়া বিউটি পার্লার", "beautician": "বিউটিশিয়ান", "Beauticians": "বিউটিশিয়ান", "Nadia, Sadia": "নাদিয়া, সাদিয়া", "How many beauticians do you have?": "বিউটিশিয়ান কতজন?",
 	"Spa and massage": "স্পা ও ম্যাসাজ", "Spa name": "স্পার নাম", "Lotus Spa": "লোটাস স্পা", "Body massage": "বডি ম্যাসাজ", "therapist": "থেরাপিস্ট", "Therapists": "থেরাপিস্ট", "How many therapists do you have?": "থেরাপিস্ট কতজন?",
@@ -320,17 +331,16 @@ var bangla = map[string]string{
 	"Confirmed":                    "নিশ্চিত",
 
 	// The week, search, one booking
-	"Find a booking":      "বুকিং খুঁজুন",
-	"Name, phone or code": "নাম, ফোন বা কোড",
-	"Back to the week":    "সপ্তাহে ফিরে যান",
-	"Back to the day":     "দিনে ফিরে যান",
-	"Nothing found. Try part of the name, or the last digits of the phone number.": "কিছু পাওয়া যায়নি। নামের একটু অংশ বা ফোন নম্বরের শেষের কয়েকটি সংখ্যা দিয়ে দেখুন।",
-	"Download all bookings (for Excel)":                                            "সব বুকিং ডাউনলোড করুন (Excel-এর জন্য)",
-	"Booking details":                                                              "বুকিংয়ের বিবরণ",
-	"Booked for":                                                                   "কী জন্য",
-	"by you":                                                                       "আপনি যোগ করেছেন",
-	"online":                                                                       "অনলাইনে",
-	"Tell the customer":                                                            "কাস্টমারকে জানান",
+	"Find a booking":                    "বুকিং খুঁজুন",
+	"Name, phone or code":               "নাম, ফোন বা কোড",
+	"Back to the week":                  "সপ্তাহে ফিরে যান",
+	"Back to the day":                   "দিনে ফিরে যান",
+	"Download all bookings (for Excel)": "সব বুকিং ডাউনলোড করুন (Excel-এর জন্য)",
+	"Booking details":                   "বুকিংয়ের বিবরণ",
+	"Booked for":                        "কী জন্য",
+	"by you":                            "আপনি যোগ করেছেন",
+	"online":                            "অনলাইনে",
+	"Tell the customer":                 "কাস্টমারকে জানান",
 	"We don't send messages for you. Let %s know:":                          "আমরা আপনার হয়ে মেসেজ পাঠাই না। %s-কে জানিয়ে দিন:",
 	"Write on their booking page":                                           "কাস্টমারের বুকিং পেজে লিখুন",
 	"They see it when they open their booking. For something urgent, call.": "বুকিং খুললে তাঁরা এটি দেখবেন। জরুরি হলে কল করুন।",
@@ -406,12 +416,11 @@ var bangla = map[string]string{
 	// The bell
 	"Mark all as read":        "সব পড়া হয়েছে",
 	"Get these on this phone": "এগুলো এই ফোনে পান",
-	"Nothing yet. New bookings and changes by customers show up here.": "এখনো কিছু নেই। নতুন বুকিং আর কাস্টমারের পরিবর্তন এখানে দেখা যাবে।",
-	"New booking from %s": "%s বুকিং করেছেন",
-	"Cancelled by %s":     "%s বাতিল করেছেন",
-	"Moved by %s":         "%s সময় বদলেছেন",
-	"Booking moved":       "বুকিংয়ের সময় বদলেছে",
-	"Booking cancelled":   "বুকিং বাতিল হয়েছে",
+	"New booking from %s":     "%s বুকিং করেছেন",
+	"Cancelled by %s":         "%s বাতিল করেছেন",
+	"Moved by %s":             "%s সময় বদলেছেন",
+	"Booking moved":           "বুকিংয়ের সময় বদলেছে",
+	"Booking cancelled":       "বুকিং বাতিল হয়েছে",
 
 	// Services
 	"Add what customers can book, like %s.": "কাস্টমার কী বুক করতে পারবেন তা যোগ করুন, যেমন %s।",

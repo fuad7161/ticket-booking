@@ -345,7 +345,7 @@ func TestOwnerTurf(t *testing.T) {
 	v.goesTo(v.do("POST", "/setup", form), "/services/new")
 	body := s.want(v.do("GET", "/services/new", nil), 200, "New game", "Which game?", "How long is one booking?", "Price for one booking (BDT)", "How many grounds for this game?")
 	s.want(v.do("GET", "/more", nil), 200, "Games")
-	s.wantNot(body, "Spots", "session?", "What do you offer?", "I already have")
+	s.wantNot(body, "Spots", "session?", "Classes or events", "I already have")
 	s.wantNot(s.want(v.do("GET", "/services/new?kind=group", nil), 200, "New group session", "How many people can join?"), "How many grounds")
 	for _, bad := range []string{"", "0", "two", "99"} {
 		s.want(v.do("POST", "/services/new", service("one", "Football", "count", bad)), 422, "up to 50", `value="`+bad+`"`)

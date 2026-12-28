@@ -1,0 +1,60 @@
+/* The kinds of business: on the homepage and at setup. */
+@layer components {
+  .biz-filters {
+    @apply mb-8 flex flex-wrap justify-center gap-2 sm:gap-2.5;
+  }
+  .biz-filters[hidden], .biz-grid > [hidden] {
+    display: none;
+  }
+  .biz-filter {
+    @apply inline-flex min-h-11 items-center gap-2 rounded-full border border-[#cfe2d6] bg-[#f8fcf9] px-3.5 py-2 text-base leading-tight font-medium text-[#0b2b20] transition-colors hover:border-[#0b4a33] sm:px-5;
+  }
+  .biz-filter[aria-pressed="true"] {
+    @apply border-[#0b4a33] bg-[#0b4a33] text-white;
+  }
+  .biz-filter svg {
+    @apply size-5 flex-none;
+  }
+  .biz-filter svg, .biz-card svg {
+    stroke-width: 1.7;
+  }
+  .biz-grid {
+    @apply grid gap-2.5 sm:gap-3.5;
+    grid-template-columns: repeat(auto-fill, minmax(min(calc(50% - 5px), 260px), 1fr));
+  }
+  .biz-card {
+    @apply flex h-full min-h-16 items-center gap-1.5 rounded-[14px] bg-white p-2 pr-1 text-[0.96875rem] leading-[1.2] font-semibold text-[#0b2b20] transition-shadow sm:min-h-19 sm:gap-[11px] sm:px-3 sm:py-2.5 sm:text-[1.03125rem];
+    box-shadow: 0 1px 2px rgb(11 43 32 / 0.08), 0 4px 12px rgb(11 43 32 / 0.07);
+  }
+  .biz-card:hover {
+    box-shadow: 0 2px 4px rgb(11 43 32 / 0.1), 0 10px 24px rgb(11 43 32 / 0.14);
+  }
+  html:lang(bn) .biz-card {
+    @apply leading-[1.35];
+  }
+  .biz-filter:focus-visible, .biz-card:focus-visible {
+    outline: 3px solid #0b4a33;
+    outline-offset: 2px;
+  }
+  .biz-icon {
+    @apply grid size-10 flex-none place-items-center rounded-xl bg-[#d2f3e0] text-[#0b3b29] sm:size-13.5 sm:rounded-2xl;
+  }
+  .biz-icon svg {
+    @apply size-6 sm:size-7.5;
+  }
+  [data-group="learn"] .biz-icon {
+    @apply bg-[#e4dcfb] text-[#3a2387];
+  }
+  [data-group="event"] .biz-icon {
+    @apply bg-[#fbf3bf] text-[#4a3b05];
+  }
+  .biz-go {
+    @apply grid size-7.5 flex-none place-items-center rounded-full bg-[#edf1ee] transition-colors max-sm:hidden;
+  }
+  .biz-go svg {
+    @apply size-[17px];
+  }
+  .biz-card:hover .biz-go {
+    @apply bg-[#0b4a33] text-white;
+  }
+}

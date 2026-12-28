@@ -15,6 +15,76 @@
   html:lang(bn) .home-heading {
     @apply leading-snug tracking-normal;
   }
+  /* A section with waves and dots in its corners, in the colors that suit its
+     background. */
+  .scene {
+    @apply relative overflow-hidden;
+  }
+  .scene-leaf {
+    --far: #cde9d8;
+    --near: #9ad1b2;
+    --dot: #5fa583;
+    @apply bg-[#eaf5ee];
+  }
+  .scene-white {
+    --far: #edf7f1;
+    --near: #d5ecdf;
+    --dot: #a9d3bc;
+    @apply bg-white;
+  }
+  .scene-dark {
+    --far: #0a6647;
+    --near: #127a57;
+    --dot: #3f9c78;
+  }
+  .scene-sun {
+    --far: #ffce52;
+    --near: #ffdb7d;
+    --dot: #d99a00;
+    @apply bg-sun-400;
+  }
+  .wave {
+    @apply pointer-events-none absolute h-auto;
+    width: clamp(130px, 20vw, 270px);
+  }
+  .wave-far {
+    fill: var(--far);
+  }
+  .wave-near {
+    fill: var(--near);
+  }
+  .wave-tl {
+    @apply top-0 left-0;
+  }
+  .wave-tr {
+    @apply top-0 right-0 -scale-x-100;
+  }
+  .wave-bl {
+    @apply bottom-0 left-0 -scale-y-100;
+  }
+  .wave-br {
+    @apply right-0 bottom-0 rotate-180;
+  }
+  .dots {
+    @apply pointer-events-none absolute h-24 w-28 max-sm:hidden;
+    background: radial-gradient(circle, var(--dot) 2px, transparent 2.5px) 0 0 / 16px 16px;
+  }
+  .lift {
+    box-shadow: 0 1px 2px rgb(11 43 32 / 0.08), 0 4px 12px rgb(11 43 32 / 0.07);
+  }
+  /* The colored squares of the business types, for the other sections. */
+  .tint {
+    @apply grid size-12 flex-none place-items-center rounded-2xl;
+  }
+  .tint-1 {
+    @apply bg-[#d2f3e0] text-[#0b3b29];
+  }
+  .tint-2 {
+    @apply bg-[#e4dcfb] text-[#3a2387];
+  }
+  .tint-3 {
+    @apply bg-[#fbf3bf] text-[#4a3b05];
+  }
   /* The green counter, torn off at the bottom like a slip. */
   .hero {
     @apply bg-brand-700;

@@ -23,6 +23,23 @@
     });
   }
 
+  // The preview of the customer's page follows the form.
+  var shown = document.querySelectorAll("[data-show]");
+  if (shown.length) {
+    var follow = function () {
+      shown.forEach(function (at) {
+        var field = at.dataset.show && document.getElementById(at.dataset.show);
+        if (!field) return;
+        var text = field.options ? field.options[field.selectedIndex].text : field.value.trim();
+        at.textContent = text ? (at.dataset.before || "") + text : at.dataset.empty;
+      });
+    };
+    ["input", "change", "click"].forEach(function (what) {
+      document.addEventListener(what, function () { setTimeout(follow, 0); });
+    });
+    follow();
+  }
+
   // Start with the place that has the browser's timezone.
   var zone = document.querySelector("[data-detect-zone]");
   if (zone) {

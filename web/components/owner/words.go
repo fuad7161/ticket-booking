@@ -227,6 +227,33 @@ func (w Words) title() string {
 	return strings.ToUpper(string(r[:1])) + string(r[1:])
 }
 
+// typeGroup is types that belong together: a button above the choice of types.
+type typeGroup struct {
+	ID, Title, Icon string // ID is the types' Area
+}
+
+var typeGroups = []typeGroup{
+	{ID: "health", Title: "Health", Icon: "heart"},
+	{ID: "care", Title: "Beauty", Icon: "sparkles"},
+	{ID: "sport", Title: "Sports", Icon: "trophy"},
+	{ID: "learn", Title: "Classes", Icon: "school"},
+	{ID: "event", Title: "Events", Icon: "date"},
+	{ID: "work", Title: "Services", Icon: "settings"},
+}
+
+// inGroups puts the types in the order of the groups.
+func inGroups(types []Words) []Words {
+	out := make([]Words, 0, len(types))
+	for _, g := range typeGroups {
+		for _, w := range types {
+			if w.Area == g.ID {
+				out = append(out, w)
+			}
+		}
+	}
+	return out
+}
+
 // TypeIcon is the picture of a business type (see components.Icon).
 func TypeIcon(businessType string) string {
 	if icon, ok := typeIcons[businessType]; ok {
@@ -240,5 +267,5 @@ var typeIcons = map[string]string{
 	"barber": "scissors", "beauty": "perfume", "spa": "flower", "doctor": "stethoscope", "dentist": "tooth", "physio": "massage", "vet": "paw",
 	"turf": "ball", "cricket": "cricket", "badminton": "shuttle", "swimming": "swimming", "yoga": "yoga", "gym": "dumbbell",
 	"dance": "dance", "music": "music", "tutor": "school", "coaching": "chalkboard",
-	"event": "ticket", "workshop": "bulb", "photo": "camera", "room": "door", "repair": "tool", "consultant": "briefcase", "other": "apps",
+	"event": "event", "workshop": "bulb", "photo": "camera", "room": "door", "repair": "tool", "consultant": "briefcase", "other": "apps",
 }

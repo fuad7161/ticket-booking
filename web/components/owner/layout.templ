@@ -3,6 +3,7 @@ package owner
 import (
 	"strconv"
 
+	"bookingapp/internal/i18n"
 	"bookingapp/web/components"
 )
 
@@ -10,7 +11,7 @@ templ document(title string) {
 	@components.Document(components.DocOptions{
 		Manifest: "/static/app.webmanifest",
 		Title:    title,
-		Scripts:  []string{"/static/js/owner.js", "/static/js/pick.js", "/static/js/push.js"},
+		Scripts:  []string{"/static/js/owner.js", "/static/js/types.js", "/static/js/pick.js", "/static/js/push.js"},
 	}) {
 		@components.SkipLink()
 		if openBusiness(ctx) != "" {
@@ -29,17 +30,17 @@ templ plain(title string) {
 
 templ page(title, width string) {
 	@document(title) {
-		<div class={ "mx-auto px-4 pb-14", width }>
-			<header class="topbar mb-4">
+		<header class="bar">
+			<div class="bar-in">
 				<a href="/" class="inline-flex rounded-lg">
 					@components.Logo()
 				</a>
 				@components.LanguageSwitch("lang")
-			</header>
-			<main id="main">
-				{ children... }
-			</main>
-		</div>
+			</div>
+		</header>
+		<main id="main" class={ "mx-auto grid gap-5 px-4 pt-8 pb-14 sm:pt-14", width }>
+			{ children... }
+		</main>
 	}
 }
 
@@ -47,33 +48,74 @@ templ page(title, width string) {
 // forward. step 0 has no progress line.
 templ setup(title string, step int, width string) {
 	@document(title) {
-		<div class={ "mx-auto px-4 pb-14", width }>
-			<header class="topbar mb-2">
-				@components.Logo()
-				<div class="flex flex-none items-center">
-					@components.LanguageSwitch("lang")
-					@logOut("lang")
-				</div>
-			</header>
-			<main id="main">
-				if step > 0 {
-					@progress(step)
-				}
-				{ children... }
-			</main>
+		<div class={ templ.KV("guide", step > 0) }>
+			if step > 0 {
+				@rail(step)
+			}
+			<div class="min-w-0">
+				<header class={ "bar", templ.KV("lg:static lg:border-0 lg:bg-transparent", step > 0) }>
+					<div class={ "bar-in", templ.KV("lg:max-w-5xl lg:px-10", step > 0) }>
+						<span class={ templ.KV("lg:invisible", step > 0) }>
+							@components.Logo()
+						</span>
+						<div class="flex flex-none items-center">
+							@components.LanguageSwitch("lang")
+							@logOut("lang")
+						</div>
+					</div>
+				</header>
+				<main id="main" class="guide-main">
+					<div class={ "pt-5 lg:pt-6", width, templ.KV("mx-auto", step == 0) }>
+						if step > 0 {
+							@progress(step)
+						}
+						{ children... }
+					</div>
+				</main>
+			</div>
 		</div>
 	}
 }
 
+// rail has all steps of the setup beside the form, on a computer.
+templ rail(step int) {
+	<aside class="rail scene-dark">
+		@components.Wave("bl")
+		<div class="relative flex flex-1 flex-col">
+			@components.Logo()
+			<p class="mt-10 text-2xl leading-snug font-bold text-balance">{ say(ctx, "Your booking page, ready in about 5 minutes") }</p>
+			<ol class="mt-9">
+				for i, name := range setupNames {
+					<li
+						class={ "rail-step", templ.KV("is-done", i+1 < step), templ.KV("is-now", i+1 == step) }
+						if i+1 == step {
+							aria-current="step"
+						}
+					>
+						<span class="rail-mark" aria-hidden="true">
+							if i+1 < step {
+								@components.Icon("check", "size-4.5")
+							} else {
+								{ i18n.From(ctx).Int(i + 1) }
+							}
+						</span>
+						<span class="pt-1 leading-snug">{ say(ctx, name) }</span>
+					</li>
+				}
+			</ol>
+		</div>
+	</aside>
+}
+
 // progress shows how far the setup is.
 templ progress(step int) {
-	<div class="mt-2 mb-5 flex items-center gap-3">
-		<div class="flex flex-1 gap-1.5" aria-hidden="true">
+	<div class="mb-4 lg:mb-2">
+		<p class="text-[0.9375rem] font-semibold text-brand-700">{ sayf(ctx, "Step %d of %d", step, setupSteps) }</p>
+		<div class="mt-2 flex gap-1.5 lg:hidden" aria-hidden="true">
 			for i := range setupSteps {
-				<span class={ "h-1.5 flex-1 rounded-full", templ.KV("bg-brand-600", i < step), templ.KV("bg-ink-300", i >= step) }></span>
+				<span class={ "h-1.5 flex-1 rounded-full", templ.KV("bg-brand-600", i < step), templ.KV("bg-ink-200", i >= step) }></span>
 			}
 		</div>
-		<p class="text-[0.9375rem] font-semibold text-ink-600">{ sayf(ctx, "Step %d of %d", step, setupSteps) }</p>
 	</div>
 }
 
@@ -87,11 +129,13 @@ const (
 	setupSteps = stepOpen
 )
 
+var setupNames = [setupSteps]string{"What do you run?", "About your business", "What do you offer?", "Open hours", "Share your page"}
+
 // frame is a page that is a step of the setup the first time, and an
 // ordinary page later.
 templ frame(title string, n Nav, inSetup bool, step int) {
 	if inSetup {
-		@setup(title, step, "max-w-lg") {
+		@setup(title, step, "") {
 			{ children... }
 		}
 	} else {
@@ -113,35 +157,98 @@ templ logOut(class string) {
 
 // nextCard is the one thing to do before customers can book.
 templ nextCard(n Next) {
-	<a href={ templ.SafeURL(n.URL) } class="mb-5 flex items-center gap-3 rounded-2xl bg-sun-400 px-4 py-4 text-ink-950 hover:bg-sun-300">
+	<a href={ templ.SafeURL(n.URL) } class="mb-5 flex items-center gap-4 rounded-xl border border-sun-400 bg-sun-100 px-4 py-4 text-ink-950 transition-colors hover:bg-sun-300 sm:px-5">
+		<span class="grid size-11 flex-none place-items-center rounded-xl bg-sun-400">
+			@components.Icon("arrow-right", "size-5")
+		</span>
 		<span class="min-w-0 flex-1">
 			<span class="block text-lg leading-snug font-bold">{ n.Title }</span>
-			<span class="block">{ n.Text }</span>
+			<span class="block text-ink-800">{ n.Text }</span>
 		</span>
-		@components.Icon("chevron-right", "size-6 flex-none")
+		@components.Icon("chevron-right", "size-5 flex-none")
 	</a>
+}
+
+// head is the top of a page. Its children are the page's main actions.
+templ head(title, text string) {
+	<div class="head">
+		<div class="min-w-0 flex-1 basis-48">
+			<h1 class="page-title">{ title }</h1>
+			if text != "" {
+				<p class="lead">{ text }</p>
+			}
+		</div>
+		<div class="head-actions empty:hidden">
+			{ children... }
+		</div>
+	</div>
+}
+
+// setting is one part of a settings page: what it is, and its fields.
+templ setting(title, text string) {
+	<section class="setting">
+		<div>
+			<h2 class="card-title">{ title }</h2>
+			if text != "" {
+				<p class="setting-text">{ text }</p>
+			}
+		</div>
+		<div class="grid min-w-0 gap-4">
+			{ children... }
+		</div>
+	</section>
+}
+
+// empty is a list with nothing in it. Its children say what to do about it.
+templ empty(icon, title, text string) {
+	<div class="empty">
+		<span class="empty-icon">
+			@components.Icon(icon, "size-6")
+		</span>
+		<p class="text-lg font-bold text-ink-950">{ title }</p>
+		if text != "" {
+			<p class="mt-1 max-w-md text-ink-600">{ text }</p>
+		}
+		<div class="mt-5 flex flex-wrap justify-center gap-2 empty:hidden">
+			{ children... }
+		</div>
+	</div>
+}
+
+// foot ends a form's card.
+templ foot(text string) {
+	<div class="foot">
+		{ children... }
+		<button type="submit" class="btn-primary">{ text }</button>
+	</div>
 }
 
 // shell is every page of a business: a menu at the thumb on a phone, at the
 // side on a computer.
 templ shell(title string, n Nav) {
 	@document(title) {
-		<div class="lg:grid lg:grid-cols-[16rem_minmax(0,1fr)]">
+		<div class="lg:grid lg:grid-cols-[15.5rem_minmax(0,1fr)]">
 			@side(n)
-			<div class="mx-auto w-full max-w-3xl px-4 pb-28 lg:px-8 lg:pb-14">
-				<header class="topbar mb-3">
-					<a href="/dashboard" class="flex min-h-11 min-w-0 items-center gap-2.5 text-lg font-bold text-ink-950">
-						@components.Mark("size-8 flex-none lg:hidden")
-						<span class="truncate">{ n.Business }</span>
-					</a>
-					<div class="flex flex-none items-center gap-1">
-						@components.LanguageSwitch("lang")
-						<div hx-get="/dashboard/bell" hx-trigger="load, every 30s" hx-swap="innerHTML">
-							@Bell(0)
+			<div class="min-w-0">
+				<header class="bar">
+					<div class="bar-in">
+						<a href="/dashboard" class="flex min-h-11 min-w-0 items-center gap-2.5 text-lg font-bold text-ink-950">
+							@components.Mark("size-8 flex-none lg:hidden")
+							<span class="truncate">{ n.Business }</span>
+						</a>
+						<div class="flex flex-none items-center gap-1">
+							<a href={ templ.SafeURL(n.Path) } class="lang gap-2 max-lg:hidden">
+								@components.Icon("eye", "size-5")
+								{ say(ctx, "View as customer") }
+							</a>
+							@components.LanguageSwitch("lang")
+							<div hx-get="/dashboard/bell" hx-trigger="load, every 30s" hx-swap="innerHTML">
+								@Bell(0)
+							</div>
 						</div>
 					</div>
 				</header>
-				<main id="main">
+				<main id="main" class="page">
 					{ children... }
 				</main>
 			</div>
@@ -173,19 +280,19 @@ func addURL(n Nav) string {
 
 templ side(n Nav) {
 	<div class="side">
-		<a href="/dashboard" class="mb-4 px-2">
+		<a href="/dashboard" class="mb-5 rounded-lg px-2">
 			@components.Logo()
 		</a>
-		<a href={ templ.SafeURL(addURL(n)) } class="btn-sun mb-3">
+		<a href={ templ.SafeURL(addURL(n)) } class="btn-sun mb-4">
 			@components.Icon("plus", "size-5")
 			{ say(ctx, "New booking") }
 		</a>
-		<nav class="grid gap-1" aria-label={ say(ctx, "Side menu") }>
+		<nav class="grid gap-0.5" aria-label={ say(ctx, "Side menu") }>
 			@sideLink("/dashboard", "today", say(ctx, "Today"), n.Current == "today")
 			@sideLink("/bookings", "calendar", say(ctx, "Week"), n.Current == "week")
 			@sideLink("/services", "list", n.Words.Many, n.Current == "services")
-			<hr class="my-2 border-ink-100"/>
 			@sideLink("/share", "share", say(ctx, "Share your page"), n.Current == "share")
+			<p class="side-title">{ say(ctx, "Your business") }</p>
 			@sideLink("/people", "users", n.Words.People, n.Current == "people")
 			@sideLink("/time-off", "moon", say(ctx, "Time off"), n.Current == "timeoff")
 			@sideLink("/business", "briefcase", say(ctx, "Business details"), n.Current == "business")
@@ -193,13 +300,12 @@ templ side(n Nav) {
 				@sideLink("/business/subscription", "ticket", say(ctx, "Subscription"), n.Current == "billing")
 				@sideLink("/businesses", "door", say(ctx, "Your businesses"), n.Current == "businesses")
 			}
+			<p class="side-title">{ say(ctx, "You") }</p>
 			@sideLink("/account", "user", say(ctx, "Account"), n.Current == "account")
-		</nav>
-		<div class="mt-auto pt-3">
 			@logOut("side-link w-full") {
 				@components.Icon("logout", "size-5 flex-none")
 			}
-		</div>
+		</nav>
 	</div>
 }
 
@@ -251,35 +357,37 @@ templ Bell(unread int) {
 // MorePage has everything that isn't needed every day, by subject.
 templ MorePage(n Nav, email string) {
 	@shell(say(ctx, "More"), n) {
-		<h1 class="page-title">{ say(ctx, "More") }</h1>
-		@moreGroup(say(ctx, "Your booking page")) {
-			@tile("/share", "share", "area-sport", say(ctx, "Share your page"), say(ctx, "QR code, link and poster"))
-			@tile(n.Path, "eye", "area-health", say(ctx, "View as customer"), say(ctx, "See what they see"))
-		}
-		@moreGroup(say(ctx, "Your business")) {
-			@tile("/people", "users", "area-learn", n.Words.People, say(ctx, "Names and open hours"))
-			@tile("/time-off", "moon", "area-care", say(ctx, "Time off"), say(ctx, "Holidays, breaks, repairs"))
-			@tile("/business", "briefcase", "area-event", say(ctx, "Business details"), say(ctx, "Name, phone number, limits"))
-			if n.Pays {
-				@tile("/business/subscription", "ticket", "area-work", say(ctx, "Subscription"), say(ctx, "What you pay, and until when"))
-				@tile("/businesses", "door", "area-sport", say(ctx, "Your businesses"), say(ctx, "Switch, or add another"))
+		@head(say(ctx, "More"), "")
+		<div class="grid items-start gap-6 @3xl:grid-cols-2">
+			@moreGroup(say(ctx, "Your booking page")) {
+				@moreRow("/share", "share", say(ctx, "Share your page"), say(ctx, "QR code, link and poster"))
+				@moreRow(n.Path, "eye", say(ctx, "View as customer"), say(ctx, "See what they see"))
 			}
-		}
-		@moreGroup(say(ctx, "You")) {
-			@tile("/account", "user", "area-work", say(ctx, "Account"), email)
-			@logOut("tile font-bold") {
-				<span class="type-icon size-12 bg-ink-100 text-ink-700">
-					@components.Icon("logout", "size-6")
-				</span>
+			@moreGroup(say(ctx, "Your business")) {
+				@moreRow("/people", "users", n.Words.People, say(ctx, "Names and open hours"))
+				@moreRow("/time-off", "moon", say(ctx, "Time off"), say(ctx, "Holidays, breaks, repairs"))
+				@moreRow("/business", "briefcase", say(ctx, "Business details"), say(ctx, "Name, phone number, limits"))
+				if n.Pays {
+					@moreRow("/business/subscription", "ticket", say(ctx, "Subscription"), say(ctx, "What you pay, and until when"))
+					@moreRow("/businesses", "door", say(ctx, "Your businesses"), say(ctx, "Switch, or add another"))
+				}
 			}
-		}
+			@moreGroup(say(ctx, "You")) {
+				@moreRow("/account", "user", say(ctx, "Account"), email)
+				@logOut("row font-semibold") {
+					<span class="row-icon">
+						@components.Icon("logout", "size-5")
+					</span>
+				}
+			}
+		</div>
 	}
 }
 
 templ moreGroup(title string) {
-	<section class="mt-6" aria-label={ title }>
-		<h2 class="section-heading">{ title }</h2>
-		<div class="tiles mt-2.5">
+	<section aria-label={ title }>
+		<h2 class="card-title mb-2.5">{ title }</h2>
+		<div class="sheet">
 			{ children... }
 		</div>
 	</section>
@@ -306,7 +414,7 @@ templ moreRow(url, icon, title, text string) {
 		<span class="min-w-0 flex-1">
 			<span class="block font-semibold">{ title }</span>
 			if text != "" {
-				<span class="block truncate text-[0.9375rem] text-ink-600">{ text }</span>
+				<span class="block text-[0.9375rem] leading-snug wrap-anywhere text-ink-600">{ text }</span>
 			}
 		</span>
 		@chevron()
@@ -358,16 +466,18 @@ templ saved(show bool, text string) {
 }
 
 templ back(url, text string) {
-	<a href={ templ.SafeURL(url) } class="back-link">
-		@components.Icon("chevron-left", "size-5")
-		{ text }
-	</a>
+	<div>
+		<a href={ templ.SafeURL(url) } class="back-link">
+			@components.Icon("chevron-left", "size-5")
+			{ text }
+		</a>
+	</div>
 }
 
 templ bookingLines(list []BookingLine) {
-	<ul class="cards mt-3">
+	<ul class="sheet">
 		for _, b := range list {
-			<li class="flex items-center gap-2 px-4 py-3">
+			<li class="flex items-center gap-2 px-4 py-3 sm:px-5">
 				<div class="min-w-0 flex-1">
 					<p class="font-bold break-words text-ink-950">{ b.Name }</p>
 					<p class="text-[0.9375rem] break-words text-ink-600">

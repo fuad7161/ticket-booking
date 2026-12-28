@@ -4,26 +4,36 @@ import "bookingapp/web/components"
 
 // shell frames every customer page. The business's name is the only menu.
 templ shell(title string, b *Business) {
+	@frame(title, b) {
+		<main id="main" class="@container mx-auto w-full max-w-5xl flex-1 px-4 pt-6 pb-14 sm:px-6 sm:pt-9">
+			{ children... }
+		</main>
+	}
+}
+
+// frame is a customer page without its middle, for pages that use the whole
+// width.
+templ frame(title string, b *Business) {
 	@components.Document(components.DocOptions{
 		Manifest: "/static/booking.webmanifest",
 		Title:    title,
 		Scripts:  []string{"/static/js/booking.js", "/static/js/pick.js", "/static/js/push.js"},
 	}) {
 		@components.SkipLink()
-		<div class="mx-auto flex min-h-screen max-w-xl flex-col px-4 pb-6">
-			<header class="topbar">
-				if b != nil {
-					<a href={ templ.SafeURL(b.URL) } class="flex min-h-11 min-w-0 items-center text-lg font-bold text-ink-950"><span class="truncate">{ b.Name }</span></a>
-				} else {
-					<a href="/" class="inline-flex rounded-lg">
-						@components.Logo()
-					</a>
-				}
-				@components.LanguageSwitch("lang")
+		<div class="flex min-h-screen flex-col">
+			<header class="bar">
+				<div class="bar-in max-w-5xl sm:px-6">
+					if b != nil {
+						<a href={ templ.SafeURL(b.URL) } class="flex min-h-11 min-w-0 items-center text-lg font-bold text-ink-950"><span class="truncate">{ b.Name }</span></a>
+					} else {
+						<a href="/" class="inline-flex rounded-lg">
+							@components.Logo()
+						</a>
+					}
+					@components.LanguageSwitch("lang")
+				</div>
 			</header>
-			<main id="main" class="flex-1 pt-2">
-				{ children... }
-			</main>
+			{ children... }
 			if b != nil {
 				@contact(*b)
 			}
@@ -33,19 +43,24 @@ templ shell(title string, b *Business) {
 
 // contact is always one tap away (PLAN.md §3).
 templ contact(b Business) {
-	<footer class="mt-10 border-t-2 border-dashed border-ink-300 pt-5">
-		<p class="text-ink-700"><strong class="text-ink-950">{ say(ctx, "Questions?") }</strong> <span class="whitespace-nowrap">{ b.Phone }</span></p>
-		<div class="mt-3 grid grid-cols-2 gap-2">
-			<a href={ templ.SafeURL(b.Tel) } class="btn-secondary btn-sm">
-				@components.Icon("phone", "size-5 text-brand-600")
-				{ say(ctx, "Call") }
-			</a>
-			<a href={ templ.SafeURL(b.WhatsApp) } target="_blank" rel="noopener noreferrer" class="btn-secondary btn-sm">
-				@components.Icon("chat", "size-5 text-brand-600")
-				WhatsApp
-			</a>
+	<footer class="border-t border-ink-200 bg-white">
+		<div class="mx-auto flex w-full max-w-5xl flex-wrap items-center justify-between gap-x-6 gap-y-4 px-4 py-6 sm:px-6">
+			<div>
+				<p class="font-bold text-ink-950">{ say(ctx, "Questions?") }</p>
+				<p class="text-ink-600">{ b.Phone }</p>
+			</div>
+			<div class="grid grid-cols-2 gap-2 max-sm:w-full">
+				<a href={ templ.SafeURL(b.Tel) } class="btn-secondary btn-sm">
+					@components.Icon("phone", "size-5 text-brand-600")
+					{ say(ctx, "Call") }
+				</a>
+				<a href={ templ.SafeURL(b.WhatsApp) } target="_blank" rel="noopener noreferrer" class="btn-secondary btn-sm">
+					@components.Icon("chat", "size-5 text-brand-600")
+					WhatsApp
+				</a>
+			</div>
 		</div>
-		<p class="mt-6 text-center text-[0.9375rem] text-ink-600">
+		<p class="border-t border-ink-200 px-4 py-4 text-center text-[0.9375rem] text-ink-600">
 			<a href="/privacy" class="underline underline-offset-3 hover:text-ink-950">{ say(ctx, "Privacy") }</a>
 			·
 			<a href="/" class="underline underline-offset-3 hover:text-ink-950">{ sayf(ctx, "Made with %s", components.Brand) }</a>
@@ -59,10 +74,27 @@ templ alert(text string) {
 }
 
 templ back(url, text string) {
-	<a href={ templ.SafeURL(url) } class="back-link">
-		@components.Icon("chevron-left", "size-5")
-		{ text }
-	</a>
+	<div>
+		<a href={ templ.SafeURL(url) } class="back-link">
+			@components.Icon("chevron-left", "size-5")
+			{ text }
+		</a>
+	</div>
+}
+
+// serviceCard says what is being booked, next to the times or the form.
+templ serviceCard(b Business, s ServiceInfo) {
+	<div class="card">
+		<p class="text-[0.9375rem] text-ink-600">{ b.Name }</p>
+		<h1 class="mt-0.5 text-2xl leading-tight font-bold break-words text-ink-950">{ s.Name }</h1>
+		if s.Description != "" {
+			<p class="mt-2 text-ink-700">{ s.Description }</p>
+		}
+		<dl class="facts mt-4 border-t border-ink-200 pt-4 @3xl:grid-cols-2">
+			<div><dt>{ say(ctx, "Takes") }</dt><dd>{ s.Duration }</dd></div>
+			<div><dt>{ say(ctx, "Price") }</dt><dd>{ s.Price }</dd></div>
+		</dl>
+	</div>
 }
 
 templ statusPill(kind, text string) {
@@ -72,10 +104,13 @@ templ statusPill(kind, text string) {
 // MessagePage is a short message: not found, or something went wrong.
 templ MessagePage(title, text string) {
 	@shell(title, nil) {
-		<div class="py-14">
+		<div class="empty mx-auto mt-6 max-w-xl py-14">
+			<span class="empty-icon">
+				@components.Icon("search", "size-6")
+			</span>
 			<h1 class="page-title">{ title }</h1>
 			<p class="lead">{ text }</p>
-			<a href="/" class="btn-secondary mt-7">{ say(ctx, "Go to the home page") }</a>
+			<a href="/" class="btn-primary mt-6">{ say(ctx, "Go to the home page") }</a>
 		</div>
 	}
 }

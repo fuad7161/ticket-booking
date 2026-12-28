@@ -3,16 +3,16 @@
   /* A slip: the stub with the time on the left, a tear line, the rest. */
   .slip {
     --stub: 5.25rem;
-    @apply grid min-h-20 bg-white;
+    @apply grid min-h-20 border border-ink-200 bg-white;
     grid-template-columns: var(--stub) minmax(0, 1fr);
-    border-radius: 1rem;
+    border-radius: 0.75rem;
     background-image: linear-gradient(to bottom, var(--color-ink-300) 50%, transparent 50%);
     background-size: 1.5px 9px;
     background-repeat: repeat-y;
     background-position: var(--stub) 0;
     mask:
       radial-gradient(circle 7px at var(--stub) 0, transparent 96%, #000) top / 100% 51% no-repeat,
-      radial-gradient(circle 7px at var(--stub) 100%, transparent 96%, #000) bottom / 100% 51% no-repeat;
+      radial-gradient(circle 7px at var(--stub) 100%, transparent 96%, #000) left 0 bottom -1px / 100% calc(51% + 1px) no-repeat;
   }
   .slip-stub {
     @apply flex flex-col items-center justify-center px-1.5 py-3 text-center leading-tight;
@@ -27,16 +27,10 @@
     @apply min-w-0 py-3 pr-3.5 pl-4;
   }
   a.slip:hover {
-    @apply bg-brand-50;
+    @apply border-brand-500 bg-ink-50;
   }
   a.slip:focus-visible {
     outline-offset: -4px;
-  }
-  .slip.is-past {
-    @apply bg-ink-50;
-  }
-  .slip.is-past .slip-time, .slip.is-past .slip-name {
-    @apply font-medium text-ink-600 line-through decoration-ink-400;
   }
   .slip-name {
     @apply text-lg leading-snug font-bold break-words text-ink-950;
@@ -52,7 +46,7 @@
 
   /* The big one: the customer's own booking. */
   .ticket {
-    @apply overflow-hidden rounded-3xl bg-white;
+    @apply overflow-hidden rounded-2xl border border-ink-200 bg-white shadow-card;
   }
   .ticket-head {
     @apply bg-brand-700 px-5 py-5 text-white;
@@ -81,7 +75,7 @@
   }
   .tear::before, .tear::after {
     content: "";
-    @apply absolute top-0 z-10 size-5 -translate-y-1/2 rounded-full bg-paper;
+    @apply absolute top-0 z-10 size-5 -translate-y-1/2 rounded-full border border-ink-200 bg-paper;
   }
   .tear::before {
     left: -0.625rem;
@@ -107,14 +101,14 @@
 
   /* Ways to keep a booking: four equal tiles, not a stack of buttons. */
   .kit {
-    @apply grid grid-cols-2 gap-2 sm:grid-cols-4;
+    @apply grid grid-cols-2 gap-2.5;
   }
   .kit-item {
-    @apply flex min-h-22 w-full flex-col items-center justify-center gap-1.5 rounded-2xl bg-white px-2 py-3 text-center text-base leading-tight font-semibold text-ink-950 hover:bg-brand-50;
+    @apply flex min-h-22 w-full flex-col items-center justify-center gap-1.5 rounded-xl border border-ink-200 bg-white shadow-card px-2 py-3 text-center text-base leading-tight font-semibold text-ink-950 transition-colors hover:bg-ink-50;
   }
   /* Three ways to reach a customer, side by side. */
   .reach > a {
-    @apply min-h-17 flex-1 flex-col gap-1 rounded-2xl px-1 text-base leading-tight;
+    @apply min-h-16 flex-1 flex-col gap-1 px-1 text-[0.9375rem] leading-tight;
   }
   .reach svg {
     @apply size-5 flex-none;
@@ -125,11 +119,11 @@
 
   /* ---------- choosing a day and a time ---------- */
   .day-strip {
-    @apply relative -mx-4 flex gap-2 overflow-x-auto px-4 py-1;
+    @apply relative -mx-4 flex gap-2 overflow-x-auto px-4 py-1 sm:-mx-5 sm:px-5;
     scrollbar-width: none;
   }
   .day {
-    @apply grid w-16 flex-none place-items-center rounded-2xl bg-white py-2.5 text-[0.9375rem] leading-tight text-ink-600 hover:bg-brand-50;
+    @apply grid w-16 flex-none place-items-center rounded-xl bg-white py-2.5 text-[0.9375rem] leading-tight text-ink-600 ring-1 ring-ink-200 ring-inset transition-colors hover:ring-brand-500;
   }
   .day strong {
     @apply text-2xl leading-tight font-bold text-ink-950 tabular-nums;
@@ -138,7 +132,7 @@
     @apply bg-brand-700 text-white;
   }
   .choice {
-    @apply inline-flex min-h-11 max-w-full items-center rounded-xl bg-white px-4 font-semibold break-words text-ink-900 ring-1 ring-ink-300 ring-inset hover:bg-brand-50;
+    @apply inline-flex min-h-11 max-w-full items-center rounded-[0.625rem] bg-white px-4 font-semibold break-words text-ink-900 ring-1 ring-ink-300 ring-inset hover:bg-brand-50;
   }
   .choice.is-on {
     @apply bg-brand-700 text-white ring-brand-700;
@@ -153,7 +147,7 @@
     @apply px-0 text-base;
   }
   .time {
-    @apply relative grid min-h-13 cursor-pointer place-content-center rounded-xl bg-white px-1 py-2 text-center text-[1.0625rem] leading-tight font-semibold text-ink-950 tabular-nums ring-1 ring-ink-300 ring-inset transition-colors hover:bg-brand-50 hover:ring-brand-500;
+    @apply relative grid min-h-12 cursor-pointer place-content-center rounded-[0.625rem] bg-white px-1 py-2 text-center text-[1.0625rem] leading-tight font-semibold text-ink-950 tabular-nums ring-1 ring-ink-300 ring-inset transition-colors hover:bg-brand-50 hover:ring-brand-500;
   }
   .time small {
     @apply mt-0.5 block text-sm font-normal text-ink-600;

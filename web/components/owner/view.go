@@ -430,7 +430,7 @@ type Businesses struct {
 // BusinessLine is one of them.
 type BusinessLine struct {
 	Name, Kind, Status, URL string
-	Type, Area              string // for the picture
+	Type                    string // for the picture
 	On                      bool   // open in this browser
 }
 
@@ -445,4 +445,48 @@ func WithBusiness(ctx context.Context, id int64) context.Context {
 func openBusiness(ctx context.Context) string {
 	id, _ := ctx.Value(businessKey{}).(string)
 	return id
+}
+
+// count is how many bookings of the day have a status.
+func (d Day) count(status string) int {
+	n := 0
+	for _, g := range d.Groups {
+		for _, b := range g.Rows {
+			if b.StatusKind == status {
+				n++
+			}
+		}
+	}
+	return n
+}
+
+// Preview is the customer's page next to a setup form. Empty values show the
+// example (Ex) instead.
+type Preview struct {
+	Host, Link           string
+	Business, BusinessEx string
+	Phone                string
+	Service              bool // the service form, not the one about the business
+	Name, NameEx         string
+	Length               string
+	Currency, Price      string
+}
+
+// field is the id of the field a text on the preview follows; empty: none.
+func (p Preview) field(what string) string {
+	switch {
+	case what == "name" && !p.Service, what == "minutes" && p.Service:
+		return what
+	case what == "service" && p.Service:
+		return "name"
+	}
+	return ""
+}
+
+// line is the date, and how full the day is.
+func (d Day) line() string {
+	if d.Summary == "" {
+		return d.Full
+	}
+	return d.Full + " · " + d.Summary
 }

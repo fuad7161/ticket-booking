@@ -80,7 +80,7 @@ One owner for each way the product works. With Gmail, `you+barber@gmail.com` and
 A and B cover most of the product. Use a password of 8 letters or more that you use nowhere else.
 
 ### All 24 business types
-A type only changes the words and starting values. To check them all, open `/setup` with a new account, tap each type, look at the words, and go back **without** pressing Continue.
+A type only changes the words and starting values. To check them all, open `/setup` with a new account, try the group buttons, tap each type, look at the words, and go back **without** pressing Continue.
 
 | One customer at a time | Places to book | Many people together |
 |---|---|---|
