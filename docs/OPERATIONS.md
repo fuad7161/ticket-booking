@@ -53,7 +53,7 @@ It signs up test businesses, so never point it at production.
 ## 7. Admin commands
 | Command | Does |
 |---|---|
-| `app accounts` | Lists businesses and their state |
+| `app accounts` | Lists businesses, the owner's name and phone number if given, and their state |
 | `app disable EMAIL` / `enable EMAIL` | Stops an abusive account / lets it back |
 | `app reset-password EMAIL` | New random password |
 | `app email-usage` | Emails today and this month |

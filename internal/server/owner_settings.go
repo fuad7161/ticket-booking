@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"net/http"
@@ -23,7 +24,7 @@ import (
 // sharing. The rules are in internal/business and internal/booking.
 
 func (o owned) nav(current string) owner.Nav {
-	return owner.Nav{Business: o.Name, Path: o.view.URL, Words: owner.WordsFor(o.lang, o.BusinessType), Current: current, Pays: o.pays}
+	return owner.Nav{Business: o.Name, Logo: o.view.Logo, Path: o.view.URL, Words: owner.WordsFor(o.lang, o.BusinessType), Current: current, Pays: o.pays}
 }
 
 // navOn is the menu on one day's page: "Add booking" starts on that day.
@@ -165,38 +166,61 @@ func (s *Server) sharePage(w http.ResponseWriter, r *http.Request, o owned) {
 		mail = o.lang.T(noEmailNow)
 	}
 	s.render(w, r, http.StatusOK, owner.SharePage(owner.Share{
-		Nav: o.nav("share"), Next: next, Mail: mail, MailSent: sent, New: r.URL.Query().Has("new"), Name: o.Name, Link: link, LinkText: text, Path: o.view.URL,
+		Nav: o.nav("share"), Next: next, Mail: mail, MailSent: sent, New: r.URL.Query().Has("new"), Name: o.Name, Logo: o.view.Logo, Link: link, LinkText: text, Path: o.view.URL,
 		QR: path, QRBox: public.QRBox(size), Several: len(all) > 1, Together: o.ShownTogether, Saved: r.URL.Query().Has("saved"),
 		WhatsApp: public.WhatsApp("", o.lang.F("Book %s online: %s", o.Name, link)),
 	}))
 }
 
+// businessForm shows what was typed; businessDetails starts with what is saved.
+func (o owned) businessForm(s *Server, d businesses.Details, upcoming string) owner.BusinessForm {
+	_, text := s.publicLink(o)
+	return owner.BusinessForm{
+		Nav: o.nav("business"), Details: d, Types: typeOptions(o.lang, d.Type), Upcoming: upcoming,
+		Kind:     o.BusinessType,
+		LinkText: text, Place: o.view.Zone, Currency: o.Currency,
+	}
+}
+
+func (o owned) savedForm(s *Server) owner.BusinessForm {
+	d := businesses.Details{
+		Name: o.Name, Phone: o.view.Phone, Type: o.BusinessType,
+		About: o.About, Email: o.Email, Address: o.Address, Directions: o.Directions, MapLink: o.MapLink,
+		VisitNote: o.VisitNote, Website: o.Website, Facebook: o.Facebook, Instagram: o.Instagram,
+	}
+	if o.Whatsapp != "" {
+		d.WhatsApp = phone.Display(o.Whatsapp)
+	}
+	return o.businessForm(s, d, strconv.Itoa(int(o.MaxUpcoming)))
+}
+
 func (s *Server) businessDetails(w http.ResponseWriter, r *http.Request, o owned) {
-	s.render(w, r, http.StatusOK, owner.BusinessPage(owner.BusinessForm{
-		Nav: o.nav("business"), Name: o.Name, Phone: o.view.Phone, Types: typeOptions(o.lang, o.BusinessType), Upcoming: strconv.Itoa(int(o.MaxUpcoming)), Saved: r.URL.Query().Has("saved"),
-	}))
+	f := o.savedForm(s)
+	f.Saved = r.URL.Query().Has("saved")
+	s.render(w, r, http.StatusOK, owner.BusinessPage(f))
 }
 
 func (s *Server) saveBusiness(w http.ResponseWriter, r *http.Request, o owned) {
 	if !s.parseForm(w, r) {
 		return
 	}
-	name, tel, kind := r.PostForm.Get("name"), r.PostForm.Get("phone"), r.PostForm.Get("type")
-	if kind == "" {
-		kind = o.BusinessType
+	form := r.PostForm
+	d := businesses.Details{
+		Name: form.Get("name"), Phone: form.Get("phone"), Type: cmp.Or(form.Get("type"), o.BusinessType),
+		About: form.Get("about"), WhatsApp: form.Get("whatsapp"), Email: form.Get("email"),
+		Address: form.Get("address"), Directions: form.Get("directions"), MapLink: form.Get("map_link"), VisitNote: form.Get("visit_note"),
+		Website: form.Get("website"), Facebook: form.Get("facebook"), Instagram: form.Get("instagram"),
 	}
-	upcoming := 0 // not on the form: stays as it is
-	if r.PostForm.Has("upcoming") {
-		upcoming = number(r, "upcoming")
-		if upcoming == 0 {
-			upcoming = -1
-		}
+	if form.Has("upcoming") { // not on the form: stays as it is
+		d.Upcoming = cmp.Or(number(r, "upcoming"), -1)
 	}
-	err := s.Business.Update(r.Context(), o.ID, name, tel, kind, upcoming)
+	err := s.Business.Update(r.Context(), o.ID, d)
 	var invalid businesses.Invalid
 	switch {
 	case errors.As(err, &invalid):
-		s.render(w, r, http.StatusUnprocessableEntity, owner.BusinessPage(owner.BusinessForm{Nav: o.nav("business"), Name: name, Phone: tel, Types: typeOptions(o.lang, kind), Upcoming: r.PostForm.Get("upcoming"), Errors: invalid.In(o.lang)}))
+		f := o.businessForm(s, d, form.Get("upcoming"))
+		f.Errors = invalid.In(o.lang)
+		s.render(w, r, http.StatusUnprocessableEntity, owner.BusinessPage(f))
 	case err != nil:
 		s.ownerError(w, r, err)
 	default:
@@ -1169,5 +1193,5 @@ func (s *Server) removeTimeOff(w http.ResponseWriter, r *http.Request, o owned) 
 
 // morePage: GET /more, everything that isn't needed every day.
 func (s *Server) morePage(w http.ResponseWriter, r *http.Request, o owned) {
-	s.render(w, r, http.StatusOK, owner.MorePage(o.nav("more"), o.login.Email))
+	s.render(w, r, http.StatusOK, owner.MorePage(o.nav("more"), cmp.Or(o.login.Name, o.login.Email)))
 }

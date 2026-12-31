@@ -19,6 +19,12 @@ UPDATE accounts SET password_hash = @password_hash, updated_at = now() WHERE id 
 -- name: SetAccountEmail :exec
 UPDATE accounts SET email = @email, updated_at = now() WHERE id = @id;
 
+-- name: SetAccountProfile :exec
+UPDATE accounts SET name = @name, phone = @phone, updated_at = now() WHERE id = @id;
+
+-- name: CountSessions :one
+SELECT count(*) FROM sessions WHERE account_id = @account_id AND expires_at > @now;
+
 -- name: SetAccountProvider :exec
 UPDATE accounts SET provider_id = @provider_id::bigint, updated_at = now() WHERE id = @id;
 
@@ -77,7 +83,7 @@ DELETE FROM account_tokens WHERE created_at < @before AND expires_at < @before;
 
 -- name: ListAccountsForAdmin :many
 -- For the operator's command line.
-SELECT a.email, a.created_at, a.confirmed_at, a.disabled_at, coalesce(p.plan, '')::text AS plan, p.open_until, coalesce(p.name, '')::text AS business, coalesce(p.slug, '')::text AS slug,
+SELECT a.email, a.name, a.phone, a.created_at, a.confirmed_at, a.disabled_at, coalesce(p.plan, '')::text AS plan, p.open_until, coalesce(p.name, '')::text AS business, coalesce(p.slug, '')::text AS slug,
        (SELECT count(*) FROM bookings b WHERE b.provider_id = p.id) AS bookings
 FROM accounts a LEFT JOIN providers p ON p.account_id = a.id OR p.id = a.provider_id ORDER BY a.id, p.id;
 

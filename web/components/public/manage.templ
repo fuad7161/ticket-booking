@@ -70,6 +70,16 @@ templ ManagePage(m Manage) {
 				</section>
 			</div>
 			<div class="gap-7">
+				if m.Upcoming && (m.Business.place() || m.Business.VisitNote != "") {
+					<section class="card grid gap-5" aria-label={ say(ctx, "Your visit") }>
+						if m.Business.place() {
+							@place(m.Business)
+						}
+						if m.Business.VisitNote != "" {
+							@visitNote(m.Business)
+						}
+					</section>
+				}
 				if m.Upcoming {
 					<section aria-labelledby="keep-title">
 						<h2 id="keep-title" class="section-heading">{ say(ctx, "Don't forget it") }</h2>

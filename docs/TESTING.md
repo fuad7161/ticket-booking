@@ -147,6 +147,8 @@ Run this before every release.
 | ☐ | 4.16 Forgot password | `/login` → **Forgot your password?** → open the emailed link | A new password works. The link works once, for 1 hour |
 | ☐ | 4.17 Unknown email | Ask for a reset with an email that has no account | The **same** answer as for a real one |
 | ☐ | 4.18 Change email | **Account → Change email** | The new email counts only after you open its link. The old address gets a notice |
+| ☐ | 4.19 About you | **Account**: your name and phone number | Saved. Customers never see them; `app accounts` lists them |
+| ☐ | 4.20 Other devices | Log in on a second browser, then **Account → Log out the others** | The second browser has to log in again |
 
 ---
 
@@ -162,6 +164,10 @@ Run this before every release.
 | ☐ | 5.5 Same name twice | `Rahim, Rahim` | "You wrote Rahim twice." |
 | ☐ | 5.6 Country | Choose another country | The currency on the next page changes |
 | ☐ | 5.7 Bad phone | `123` | An example of a correct number |
+| ☐ | 5.7a Logo | **Business details → Add your logo**: a big photo, a see-through PNG, then a PDF | The menu changes at once, and what you typed below stays. The PDF is refused |
+| ☐ | 5.7b Logo everywhere | View as customer, Share, the poster | The logo is on each. After **Remove** it is gone |
+| ☐ | 5.7c Details | Fill in every field, then view as customer and book | About, address with a map, note and links are on the page. The address and note are on the booking too |
+| ☐ | 5.7d Bad links | Website `hello`, Facebook `a b` | A message at each field, and nothing you typed is lost |
 
 ### Services
 | ✓ | Test | Steps | You should see |

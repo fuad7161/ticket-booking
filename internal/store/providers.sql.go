@@ -78,7 +78,7 @@ const createProvider = `-- name: CreateProvider :one
 INSERT INTO providers (slug, name, timezone, currency, phone, business_type, account_id, plan, open_until)
 VALUES ($1, $2, $3, $4, $5, coalesce(nullif($6::text, ''), 'other'),
         $7, coalesce(nullif($8::text, ''), 'none'), $9)
-RETURNING id, slug, name, timezone, currency, phone, created_at, updated_at, archived_at, business_type, max_upcoming, account_id, plan, open_until, shown_together
+RETURNING id, slug, name, timezone, currency, phone, created_at, updated_at, archived_at, business_type, max_upcoming, account_id, plan, open_until, shown_together, logo, about, whatsapp, email, address, directions, map_link, visit_note, website, facebook, instagram
 `
 
 type CreateProviderParams struct {
@@ -126,6 +126,17 @@ func (q *Queries) CreateProvider(ctx context.Context, arg CreateProviderParams) 
 		&i.Plan,
 		&i.OpenUntil,
 		&i.ShownTogether,
+		&i.Logo,
+		&i.About,
+		&i.Whatsapp,
+		&i.Email,
+		&i.Address,
+		&i.Directions,
+		&i.MapLink,
+		&i.VisitNote,
+		&i.Website,
+		&i.Facebook,
+		&i.Instagram,
 	)
 	return i, err
 }
@@ -239,6 +250,15 @@ func (q *Queries) DeleteAvailabilityRule(ctx context.Context, arg DeleteAvailabi
 	return result.RowsAffected(), nil
 }
 
+const deleteLogo = `-- name: DeleteLogo :exec
+DELETE FROM provider_logos WHERE provider_id = $1
+`
+
+func (q *Queries) DeleteLogo(ctx context.Context, providerID int64) error {
+	_, err := q.db.Exec(ctx, deleteLogo, providerID)
+	return err
+}
+
 const deleteServiceHours = `-- name: DeleteServiceHours :exec
 DELETE FROM availability_rules
 WHERE provider_id = $1 AND service_id = $2
@@ -257,8 +277,28 @@ func (q *Queries) DeleteServiceHours(ctx context.Context, arg DeleteServiceHours
 	return err
 }
 
+const getLogo = `-- name: GetLogo :one
+SELECT p.logo AS version, l.content_type, l.picture
+FROM providers p JOIN provider_logos l ON l.provider_id = p.id
+WHERE p.slug = $1 AND p.archived_at IS NULL AND p.logo <> ''
+`
+
+type GetLogoRow struct {
+	Version     string
+	ContentType string
+	Picture     []byte
+}
+
+// Public, found by the link like the business's page.
+func (q *Queries) GetLogo(ctx context.Context, slug string) (GetLogoRow, error) {
+	row := q.db.QueryRow(ctx, getLogo, slug)
+	var i GetLogoRow
+	err := row.Scan(&i.Version, &i.ContentType, &i.Picture)
+	return i, err
+}
+
 const getProvider = `-- name: GetProvider :one
-SELECT id, slug, name, timezone, currency, phone, created_at, updated_at, archived_at, business_type, max_upcoming, account_id, plan, open_until, shown_together FROM providers WHERE id = $1
+SELECT id, slug, name, timezone, currency, phone, created_at, updated_at, archived_at, business_type, max_upcoming, account_id, plan, open_until, shown_together, logo, about, whatsapp, email, address, directions, map_link, visit_note, website, facebook, instagram FROM providers WHERE id = $1
 `
 
 func (q *Queries) GetProvider(ctx context.Context, id int64) (Provider, error) {
@@ -280,12 +320,23 @@ func (q *Queries) GetProvider(ctx context.Context, id int64) (Provider, error) {
 		&i.Plan,
 		&i.OpenUntil,
 		&i.ShownTogether,
+		&i.Logo,
+		&i.About,
+		&i.Whatsapp,
+		&i.Email,
+		&i.Address,
+		&i.Directions,
+		&i.MapLink,
+		&i.VisitNote,
+		&i.Website,
+		&i.Facebook,
+		&i.Instagram,
 	)
 	return i, err
 }
 
 const getProviderBySlug = `-- name: GetProviderBySlug :one
-SELECT id, slug, name, timezone, currency, phone, created_at, updated_at, archived_at, business_type, max_upcoming, account_id, plan, open_until, shown_together FROM providers WHERE slug = $1
+SELECT id, slug, name, timezone, currency, phone, created_at, updated_at, archived_at, business_type, max_upcoming, account_id, plan, open_until, shown_together, logo, about, whatsapp, email, address, directions, map_link, visit_note, website, facebook, instagram FROM providers WHERE slug = $1
 `
 
 func (q *Queries) GetProviderBySlug(ctx context.Context, slug string) (Provider, error) {
@@ -307,6 +358,17 @@ func (q *Queries) GetProviderBySlug(ctx context.Context, slug string) (Provider,
 		&i.Plan,
 		&i.OpenUntil,
 		&i.ShownTogether,
+		&i.Logo,
+		&i.About,
+		&i.Whatsapp,
+		&i.Email,
+		&i.Address,
+		&i.Directions,
+		&i.MapLink,
+		&i.VisitNote,
+		&i.Website,
+		&i.Facebook,
+		&i.Instagram,
 	)
 	return i, err
 }
@@ -643,7 +705,7 @@ func (q *Queries) ListTakenSlugs(ctx context.Context, slugs []string) ([]string,
 }
 
 const lockProvider = `-- name: LockProvider :one
-SELECT id, slug, name, timezone, currency, phone, created_at, updated_at, archived_at, business_type, max_upcoming, account_id, plan, open_until, shown_together FROM providers WHERE id = $1 FOR NO KEY UPDATE
+SELECT id, slug, name, timezone, currency, phone, created_at, updated_at, archived_at, business_type, max_upcoming, account_id, plan, open_until, shown_together, logo, about, whatsapp, email, address, directions, map_link, visit_note, website, facebook, instagram FROM providers WHERE id = $1 FOR NO KEY UPDATE
 `
 
 // One settings change at a time per business. NO KEY UPDATE, so bookings
@@ -667,6 +729,17 @@ func (q *Queries) LockProvider(ctx context.Context, id int64) (Provider, error) 
 		&i.Plan,
 		&i.OpenUntil,
 		&i.ShownTogether,
+		&i.Logo,
+		&i.About,
+		&i.Whatsapp,
+		&i.Email,
+		&i.Address,
+		&i.Directions,
+		&i.MapLink,
+		&i.VisitNote,
+		&i.Website,
+		&i.Facebook,
+		&i.Instagram,
 	)
 	return i, err
 }
@@ -728,6 +801,37 @@ func (q *Queries) ResourceDoesService(ctx context.Context, arg ResourceDoesServi
 	var column_1 bool
 	err := row.Scan(&column_1)
 	return column_1, err
+}
+
+const saveLogo = `-- name: SaveLogo :exec
+INSERT INTO provider_logos (provider_id, content_type, picture) VALUES ($1, $2, $3)
+ON CONFLICT (provider_id) DO UPDATE SET content_type = excluded.content_type, picture = excluded.picture, updated_at = now()
+`
+
+type SaveLogoParams struct {
+	ProviderID  int64
+	ContentType string
+	Picture     []byte
+}
+
+func (q *Queries) SaveLogo(ctx context.Context, arg SaveLogoParams) error {
+	_, err := q.db.Exec(ctx, saveLogo, arg.ProviderID, arg.ContentType, arg.Picture)
+	return err
+}
+
+const setProviderLogo = `-- name: SetProviderLogo :exec
+UPDATE providers SET logo = $1, updated_at = now() WHERE id = $2
+`
+
+type SetProviderLogoParams struct {
+	Logo string
+	ID   int64
+}
+
+// The version of the picture; empty: no logo.
+func (q *Queries) SetProviderLogo(ctx context.Context, arg SetProviderLogoParams) error {
+	_, err := q.db.Exec(ctx, setProviderLogo, arg.Logo, arg.ID)
+	return err
 }
 
 const setResourceArchived = `-- name: SetResourceArchived :execrows
@@ -834,9 +938,11 @@ func (q *Queries) UnlinkServiceResources(ctx context.Context, arg UnlinkServiceR
 
 const updateProvider = `-- name: UpdateProvider :one
 UPDATE providers
-SET name = $1, phone = $2, timezone = $3, currency = $4, business_type = $5, max_upcoming = $6, updated_at = now()
-WHERE id = $7
-RETURNING id, slug, name, timezone, currency, phone, created_at, updated_at, archived_at, business_type, max_upcoming, account_id, plan, open_until, shown_together
+SET name = $1, phone = $2, timezone = $3, currency = $4, business_type = $5, max_upcoming = $6,
+    about = $7, whatsapp = $8, email = $9, address = $10, directions = $11, map_link = $12,
+    visit_note = $13, website = $14, facebook = $15, instagram = $16, updated_at = now()
+WHERE id = $17
+RETURNING id, slug, name, timezone, currency, phone, created_at, updated_at, archived_at, business_type, max_upcoming, account_id, plan, open_until, shown_together, logo, about, whatsapp, email, address, directions, map_link, visit_note, website, facebook, instagram
 `
 
 type UpdateProviderParams struct {
@@ -846,6 +952,16 @@ type UpdateProviderParams struct {
 	Currency     string
 	BusinessType string
 	MaxUpcoming  int32
+	About        string
+	Whatsapp     string
+	Email        string
+	Address      string
+	Directions   string
+	MapLink      string
+	VisitNote    string
+	Website      string
+	Facebook     string
+	Instagram    string
 	ID           int64
 }
 
@@ -857,6 +973,16 @@ func (q *Queries) UpdateProvider(ctx context.Context, arg UpdateProviderParams) 
 		arg.Currency,
 		arg.BusinessType,
 		arg.MaxUpcoming,
+		arg.About,
+		arg.Whatsapp,
+		arg.Email,
+		arg.Address,
+		arg.Directions,
+		arg.MapLink,
+		arg.VisitNote,
+		arg.Website,
+		arg.Facebook,
+		arg.Instagram,
 		arg.ID,
 	)
 	var i Provider
@@ -876,6 +1002,17 @@ func (q *Queries) UpdateProvider(ctx context.Context, arg UpdateProviderParams) 
 		&i.Plan,
 		&i.OpenUntil,
 		&i.ShownTogether,
+		&i.Logo,
+		&i.About,
+		&i.Whatsapp,
+		&i.Email,
+		&i.Address,
+		&i.Directions,
+		&i.MapLink,
+		&i.VisitNote,
+		&i.Website,
+		&i.Facebook,
+		&i.Instagram,
 	)
 	return i, err
 }

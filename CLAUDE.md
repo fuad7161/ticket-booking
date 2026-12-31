@@ -21,7 +21,7 @@ Toolchain: Go 1.25 (system). Dev tools are pinned in `tools/go.mod` and built in
 - `cmd/app`: entry point (`serve` + job queue, `migrate`, `seed`)
 - `internal/booking`: **the engine**. The only code that writes bookings, `slots.booked_count` and `busy_blocks` (the generator uses its exported `LockResourceTx` / `ReserveSlotTx` / `ReleaseSlotTx`)
 - `internal/schedule`: rules → slots (wall-clock, DST-safe, idempotent)
-- `internal/auth`: accounts and sessions. `internal/business`: owner settings (services, hours, people); reserved link names live here. Business types: `types.go` here + their words in `web/components/owner/words.go`
+- `internal/auth`: accounts and sessions. `internal/business`: owner settings (services, hours, people); reserved link names live here. `details.go`: what customers read about a business; `logo.go`: its picture, always drawn again. Business types: `types.go` here + their words in `web/components/owner/words.go`
 - `internal/billing`: subscriptions, one per business (PLAN.md M6.5). Off without `SUBSCRIPTION_PAY_TO`. An owner may have several businesses; `ownerOf` gives the one open in this browser
 - `internal/notify`: web push, reminders, budgeted email. Jobs go in the caller's transaction, on a queue per `APP_ENV`. The in-site news itself is written by the engine
 - `internal/maintenance`: nightly check, clean-up and anonymizing. `internal/platform/alert`: errors to a webhook

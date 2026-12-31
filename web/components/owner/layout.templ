@@ -232,10 +232,7 @@ templ shell(title string, n Nav) {
 			<div class="min-w-0">
 				<header class="bar">
 					<div class="bar-in">
-						<a href="/dashboard" class="flex min-h-11 min-w-0 items-center gap-2.5 text-lg font-bold text-ink-950">
-							@components.Mark("size-8 flex-none lg:hidden")
-							<span class="truncate">{ n.Business }</span>
-						</a>
+						@topBrand(n, "")
 						<div class="flex flex-none items-center gap-1">
 							<a href={ templ.SafeURL(n.Path) } class="lang gap-2 max-lg:hidden">
 								@components.Icon("eye", "size-5")
@@ -278,11 +275,42 @@ func addURL(n Nav) string {
 	return "/bookings/new?date=" + n.Date
 }
 
+// topBrand and sideBrand show the business's logo once it has one. swap is
+// for an answer that puts the new one in place (see LogoSaved).
+templ topBrand(n Nav, swap string) {
+	<a href="/dashboard" id="top-brand" class={ "flex min-h-11 min-w-0 items-center gap-2.5 text-lg font-bold text-ink-950", templ.KV("lg:invisible", n.Logo != "") } { oob(swap)... }>
+		if n.Logo != "" {
+			@components.BusinessLogo(n.Logo, "size-9 flex-none")
+		} else {
+			@components.Mark("size-8 flex-none lg:hidden")
+		}
+		<span class="truncate">{ n.Business }</span>
+	</a>
+}
+
+templ sideBrand(n Nav, swap string) {
+	<a href="/dashboard" id="side-brand" class="mb-5 rounded-lg px-2" { oob(swap)... }>
+		if n.Logo != "" {
+			<span class="flex items-center gap-3 text-lg leading-snug font-bold text-ink-950">
+				@components.BusinessLogo(n.Logo, "size-12 flex-none")
+				<span class="line-clamp-2 min-w-0 wrap-anywhere">{ n.Business }</span>
+			</span>
+		} else {
+			@components.Logo()
+		}
+	</a>
+}
+
+func oob(swap string) templ.Attributes {
+	if swap == "" {
+		return nil
+	}
+	return templ.Attributes{"hx-swap-oob": swap}
+}
+
 templ side(n Nav) {
 	<div class="side">
-		<a href="/dashboard" class="mb-5 rounded-lg px-2">
-			@components.Logo()
-		</a>
+		@sideBrand(n, "")
 		<a href={ templ.SafeURL(addURL(n)) } class="btn-sun mb-4">
 			@components.Icon("plus", "size-5")
 			{ say(ctx, "New booking") }
@@ -366,7 +394,7 @@ templ MorePage(n Nav, email string) {
 			@moreGroup(say(ctx, "Your business")) {
 				@moreRow("/people", "users", n.Words.People, say(ctx, "Names and open hours"))
 				@moreRow("/time-off", "moon", say(ctx, "Time off"), say(ctx, "Holidays, breaks, repairs"))
-				@moreRow("/business", "briefcase", say(ctx, "Business details"), say(ctx, "Name, phone number, limits"))
+				@moreRow("/business", "briefcase", say(ctx, "Business details"), say(ctx, "Logo, address, contact, limits"))
 				if n.Pays {
 					@moreRow("/business/subscription", "ticket", say(ctx, "Subscription"), say(ctx, "What you pay, and until when"))
 					@moreRow("/businesses", "door", say(ctx, "Your businesses"), say(ctx, "Switch, or add another"))
@@ -517,6 +545,37 @@ templ selectField(name, label, help string, options []Option, errs map[string]st
 		}
 		@fieldError(name, errs)
 	</div>
+}
+
+// textField is one line of text. attrs are for the kind of keyboard.
+templ textField(name, label, help, value string, max int, attrs templ.Attributes, errs map[string]string) {
+	<div>
+		<label for={ name } class="label">{ label }</label>
+		<input id={ name } name={ name } maxlength={ strconv.Itoa(max) } class="input" value={ value } { attrs... } { describe(name, errs, helpID(name, help))... }/>
+		@fieldHelp(name, help, errs)
+	</div>
+}
+
+templ textArea(name, label, help, value string, max int, errs map[string]string) {
+	<div>
+		<label for={ name } class="label">{ label }</label>
+		<textarea id={ name } name={ name } rows="3" maxlength={ strconv.Itoa(max) } class="input input-area" { describe(name, errs, helpID(name, help))... }>{ value }</textarea>
+		@fieldHelp(name, help, errs)
+	</div>
+}
+
+templ fieldHelp(name, help string, errs map[string]string) {
+	if help != "" && errs[name] == "" {
+		<p id={ helpID(name, help) } class="field-help">{ help }</p>
+	}
+	@fieldError(name, errs)
+}
+
+func helpID(name, help string) string {
+	if help == "" {
+		return ""
+	}
+	return name + "-help"
 }
 
 templ numberField(name, label, help, value string, errs map[string]string) {

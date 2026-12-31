@@ -2,10 +2,12 @@ package server
 
 import (
 	"bytes"
+	"errors"
 	"net/http"
 
 	"github.com/a-h/templ"
 
+	businesses "bookingapp/internal/business"
 	"bookingapp/web/components/public"
 )
 
@@ -60,8 +62,21 @@ func (s *Server) formError(w http.ResponseWriter, r *http.Request, partial, page
 // parseForm reads a small form body. On failure it has already written the
 // response.
 func (s *Server) parseForm(w http.ResponseWriter, r *http.Request) bool {
-	r.Body = http.MaxBytesReader(w, r.Body, maxFormBytes)
-	if err := r.ParseForm(); err != nil {
+	if r.MultipartForm != nil { // already read
+		return true
+	}
+	parse, limit := r.ParseForm, int64(maxFormBytes)
+	if r.Pattern == logoRoute { // the only form with a file
+		limit = businesses.MaxLogoBytes + maxFormBytes
+		parse = func() error { return r.ParseMultipartForm(limit) } // all in memory
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, limit)
+	if err := parse(); err != nil && !errors.Is(err, http.ErrNotMultipart) {
+		var tooBig *http.MaxBytesError
+		if r.Pattern == logoRoute && errors.As(err, &tooBig) {
+			s.message(w, r, http.StatusRequestEntityTooLarge, "Nothing was changed", "That picture is too big. Choose a smaller one.")
+			return false
+		}
 		http.Error(w, lang(r).T("We couldn't read that form. Please reload the page and try again."), http.StatusBadRequest)
 		return false
 	}

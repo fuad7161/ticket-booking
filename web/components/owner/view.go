@@ -5,11 +5,14 @@ package owner
 import (
 	"context"
 	"strconv"
+
+	"bookingapp/internal/business"
 )
 
 // Nav is what every logged-in page shows.
 type Nav struct {
 	Business string // empty before setup
+	Logo     string // the business's own; empty: none
 	Words    Words  // what this type of business calls things
 	Path     string // the public page: /{slug}
 	Current  string // "today", "week", "services" or anything else, which is under "more"
@@ -54,9 +57,14 @@ type LinkCheck struct {
 
 // PasswordForm is the account page.
 type PasswordForm struct {
+	Name      string // the owner's own, as typed
+	Phone     string
 	Email     string
+	Confirmed bool              // the email address is known to work
+	Devices   int               // logged in now, this one too
+	Contact   string            // who to write to; may be empty
 	Done      string            // what was just done; empty: nothing
-	Errors    map[string]string // "current", "password", "email", "email_password"
+	Errors    map[string]string // "name", "phone", "current", "password", "email", "email_password"
 	MailOn    bool              // the email address can be changed
 	NewEmail  string            // as typed
 	OpenEmail bool              // came to change the email
@@ -380,6 +388,7 @@ type Share struct {
 	Mail                       string // about the confirmation email just asked for
 	MailSent                   bool
 	Name, Link, LinkText, Path string
+	Logo                       string
 	WhatsApp                   string
 	QR, QRBox                  string
 	Offers                     []string // what customers can book, on the poster
@@ -387,14 +396,23 @@ type Share struct {
 	Together, Saved            bool     // they are listed on each other's pages
 }
 
-// BusinessForm edits the name and phone number.
+// BusinessForm is "Business details".
 type BusinessForm struct {
-	Nav         Nav
-	Types       []Option
-	Name, Phone string
-	Upcoming    string // most upcoming bookings per customer
-	Saved       bool
-	Errors      map[string]string
+	Nav              Nav
+	Types            []Option
+	business.Details        // as typed
+	Upcoming         string // most upcoming bookings per customer, as typed
+	Kind             string // the type that is saved, for the icon
+	Saved            bool
+	Errors           map[string]string
+
+	LinkText, Place, Currency string // what can't be changed
+}
+
+// still is the form without "Saved.": the page says that once.
+func (f BusinessForm) still() BusinessForm {
+	f.Saved = false
+	return f
 }
 
 // Subscription is what one business pays.
@@ -429,9 +447,9 @@ type Businesses struct {
 
 // BusinessLine is one of them.
 type BusinessLine struct {
-	Name, Kind, Status, URL string
-	Type                    string // for the picture
-	On                      bool   // open in this browser
+	Name, Kind, Status, URL, Logo string
+	Type                          string // for the picture
+	On                            bool   // open in this browser
 }
 
 type businessKey struct{}

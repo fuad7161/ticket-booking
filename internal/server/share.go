@@ -48,7 +48,7 @@ func (s *Server) together(ctx context.Context, b business) ([]public.OtherBusine
 			return nil, err
 		}
 		if len(services) > 0 {
-			out = append(out, public.OtherBusiness{Name: p.Name, URL: other.view.URL, Services: services})
+			out = append(out, public.OtherBusiness{Name: p.Name, Logo: other.view.Logo, URL: other.view.URL, Services: services})
 		}
 	}
 	return out, nil
@@ -90,7 +90,7 @@ func (s *Server) posterPage(w http.ResponseWriter, r *http.Request, o owned) {
 	for _, other := range others {
 		services = append(services, other.Services...)
 	}
-	p := owner.Share{Name: o.Name, LinkText: text, QR: path, QRBox: public.QRBox(size)}
+	p := owner.Share{Name: o.Name, Logo: o.view.Logo, LinkText: text, QR: path, QRBox: public.QRBox(size)}
 	for _, svc := range services {
 		if len(p.Offers) == 10 { // what fits on one page
 			break

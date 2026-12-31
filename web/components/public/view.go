@@ -1,5 +1,7 @@
 package public
 
+import "strings"
+
 // View structs: everything is already formatted for display, in the
 // business's timezone.
 
@@ -13,12 +15,38 @@ type Business struct {
 	WhatsApp string // wa.me link
 	Zone     string // "Dhaka time"
 	Closed   bool   // the subscription ended: no new bookings
+	Logo     string // empty: none
+	Link     string // full address, on the business's own page only
+
+	// What the owner added about the business; each may be empty.
+	About, Address, Directions, VisitNote string
+	Email, Website, WebsiteText           string
+	Map, Facebook, Instagram              string
+}
+
+// place reports that customers can be told where to go.
+func (b Business) place() bool { return b.Address != "" || b.Directions != "" || b.Map != "" }
+
+func (b Business) online() bool {
+	return b.Website != "" || b.Facebook != "" || b.Instagram != ""
+}
+
+func (b Business) info() bool {
+	return b.About != "" || b.VisitNote != "" || b.place() || b.online()
+}
+
+// picture is the logo's full address.
+func (b Business) picture() string {
+	if b.Logo == "" {
+		return ""
+	}
+	return strings.TrimSuffix(b.Link, b.URL) + b.Logo
 }
 
 // OtherBusiness is another business of the same owner, on the business page.
 type OtherBusiness struct {
-	Name, URL string
-	Services  []ServiceInfo
+	Name, URL, Logo string
+	Services        []ServiceInfo
 }
 
 // ServiceInfo is one service, on the business page and as a page header.

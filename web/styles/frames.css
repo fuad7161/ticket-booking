@@ -38,7 +38,7 @@
   }
   /* A setting: what it is on the left, its fields on the right. */
   .setting {
-    @apply grid gap-4 border-t border-ink-200 py-7 first:border-t-0 first:pt-0 @4xl:grid-cols-[17rem_minmax(0,1fr)] @4xl:gap-10;
+    @apply grid gap-4 border-t border-ink-200 py-7 first:border-t-0 first:pt-0 last:pb-0 @4xl:grid-cols-[17rem_minmax(0,1fr)] @4xl:gap-10;
   }
   .setting-text {
     @apply mt-1 text-[0.9375rem] leading-snug text-ink-600;

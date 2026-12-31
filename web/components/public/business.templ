@@ -10,8 +10,19 @@ templ BusinessPage(b Business, services []ServiceInfo, others []OtherBusiness) {
 			<div class="scene scene-dark bg-brand-700 text-white">
 				@components.Wave("tr")
 				<div class="relative mx-auto w-full max-w-5xl px-4 py-9 sm:px-6 sm:py-14">
-					<h1 class="max-w-3xl text-[2rem] leading-tight font-bold tracking-tight break-words text-balance sm:text-5xl">{ b.Name }</h1>
-					<p class="mt-2.5 text-lg text-brand-100">{ say(ctx, "Book online in under a minute. No account needed.") }</p>
+					<div class="flex items-center gap-4 sm:gap-6">
+						if b.Logo != "" {
+							@components.BusinessLogo(b.Logo, "size-18 flex-none sm:size-26")
+						}
+						<h1 class="min-w-0 max-w-3xl text-[2rem] leading-tight font-bold tracking-tight wrap-anywhere text-balance sm:text-5xl">{ b.Name }</h1>
+					</div>
+					<p class="mt-3.5 text-lg text-brand-100">{ say(ctx, "Book online in under a minute. No account needed.") }</p>
+					if b.Address != "" {
+						<a href={ templ.SafeURL(b.Map) } target="_blank" rel="noopener noreferrer nofollow" class="mt-1 inline-flex min-h-11 max-w-2xl items-center gap-2 text-white underline decoration-white/40 underline-offset-4 hover:decoration-white">
+							@components.Icon("pin", "size-5 flex-none")
+							<span class="line-clamp-2 wrap-anywhere">{ b.Address }</span>
+						</a>
+					}
 				</div>
 			</div>
 			<div class="mx-auto grid w-full max-w-5xl gap-9 px-4 pt-8 pb-14 sm:px-6">
@@ -36,13 +47,60 @@ templ BusinessPage(b Business, services []ServiceInfo, others []OtherBusiness) {
 				</section>
 				for _, o := range others {
 					<section aria-label={ o.Name }>
-						<h2 class="section-heading break-words"><a href={ templ.SafeURL(o.URL) } class="hover:underline">{ o.Name }</a></h2>
+						<h2 class="section-heading">
+							<a href={ templ.SafeURL(o.URL) } class="flex items-center gap-3 hover:underline">
+								if o.Logo != "" {
+									@components.BusinessLogo(o.Logo, "size-10 flex-none")
+								}
+								<span class="min-w-0 break-words">{ o.Name }</span>
+							</a>
+						</h2>
 						@serviceList(o.Services)
 					</section>
+				}
+				if b.info() {
+					@about(b)
 				}
 			</div>
 		</main>
 	}
+}
+
+// about is what the owner tells about the business. Booking comes first.
+templ about(b Business) {
+	<section aria-labelledby="about-title">
+		<h2 id="about-title" class="section-heading break-words">{ sayf(ctx, "About %s", b.Name) }</h2>
+		<div class="card mt-4 grid gap-6 sm:p-6">
+			if b.About != "" {
+				<p class="max-w-3xl whitespace-pre-line wrap-anywhere text-ink-800">{ b.About }</p>
+			}
+			if b.place() || b.VisitNote != "" || b.online() {
+				<div class="grid gap-6 md:grid-cols-2">
+					if b.place() {
+						@place(b)
+					}
+					if b.VisitNote != "" {
+						@visitNote(b)
+					}
+					if b.online() {
+						@infoPart("globe", say(ctx, "Online")) {
+							<div class="flex flex-wrap gap-x-5">
+								if b.Website != "" {
+									@outside(b.Website, b.WebsiteText)
+								}
+								if b.Facebook != "" {
+									@outside(b.Facebook, "Facebook")
+								}
+								if b.Instagram != "" {
+									@outside(b.Instagram, "Instagram")
+								}
+							</div>
+						}
+					}
+				</div>
+			}
+		</div>
+	</section>
 }
 
 templ serviceList(services []ServiceInfo) {

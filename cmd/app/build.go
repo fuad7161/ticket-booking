@@ -151,7 +151,7 @@ func admin(ctx context.Context, cfg config.Config, logger *slog.Logger, cmd stri
 			return err
 		}
 		w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
-		fmt.Fprintln(w, "EMAIL\tBUSINESS\tLINK\tBOOKINGS\tJOINED\tPLAN\tSTATE")
+		fmt.Fprintln(w, "EMAIL\tNAME\tPHONE\tBUSINESS\tLINK\tBOOKINGS\tJOINED\tPLAN\tSTATE")
 		for _, r := range rows {
 			state := "ok"
 			switch {
@@ -164,7 +164,7 @@ func admin(ctx context.Context, cfg config.Config, logger *slog.Logger, cmd stri
 			if r.OpenUntil != nil {
 				plan += " until " + r.OpenUntil.Format("2006-01-02")
 			}
-			fmt.Fprintf(w, "%s\t%s\t/%s\t%d\t%s\t%s\t%s\n", r.Email, r.Business, r.Slug, r.Bookings, r.CreatedAt.Format("2006-01-02"), plan, state)
+			fmt.Fprintf(w, "%s\t%s\t%s\t%s\t/%s\t%d\t%s\t%s\t%s\n", r.Email, r.Name, r.Phone, r.Business, r.Slug, r.Bookings, r.CreatedAt.Format("2006-01-02"), plan, state)
 		}
 		return w.Flush()
 	case "disable", "enable":

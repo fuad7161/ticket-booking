@@ -280,6 +280,47 @@ func (s *Service) storePassword(ctx context.Context, tx pgx.Tx, a store.Account,
 	return s.audit(ctx, q, a, "account.password")
 }
 
+// SetProfile saves the owner's own name and phone number. Both may be empty.
+func (s *Service) SetProfile(ctx context.Context, accountID int64, name, phone string) error {
+	return s.withAccount(ctx, accountID, func(tx pgx.Tx, a store.Account) error {
+		q := store.New(tx)
+		if err := q.SetAccountProfile(ctx, store.SetAccountProfileParams{ID: a.ID, Name: name, Phone: phone}); err != nil {
+			return err
+		}
+		return s.audit(ctx, q, a, "account.profile")
+	})
+}
+
+// Devices is how many browsers are logged in.
+func (s *Service) Devices(ctx context.Context, accountID int64) (int, error) {
+	n, err := store.New(s.db).CountSessions(ctx, store.CountSessionsParams{AccountID: accountID, Now: s.clock.Now()})
+	return int(n), err
+}
+
+// LogOutOthers logs out every device except the one with this token.
+func (s *Service) LogOutOthers(ctx context.Context, accountID int64, token string) error {
+	keep, ok := hashToken(token)
+	if !ok {
+		return ErrNoSession
+	}
+	return s.withAccount(ctx, accountID, func(tx pgx.Tx, a store.Account) error {
+		q := store.New(tx)
+		if err := q.DeleteOtherSessions(ctx, store.DeleteOtherSessionsParams{AccountID: a.ID, KeepHash: keep}); err != nil {
+			return err
+		}
+		all, err := q.ListAccountProviders(ctx, a.ID)
+		if err != nil {
+			return err
+		}
+		for _, p := range all { // no more notifications there; this browser signs up again by itself
+			if err := q.DeleteProviderPush(ctx, p.ID); err != nil {
+				return err
+			}
+		}
+		return s.audit(ctx, q, a, "account.logout_others")
+	})
+}
+
 func (s *Service) find(ctx context.Context, email string) (store.Account, error) {
 	email, err := NormalizeEmail(email)
 	if err != nil {

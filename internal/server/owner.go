@@ -12,6 +12,7 @@ import (
 	"bookingapp/internal/auth"
 	businesses "bookingapp/internal/business"
 	"bookingapp/internal/i18n"
+	"bookingapp/internal/platform/phone"
 	"bookingapp/internal/store"
 	"bookingapp/web/components/owner"
 )
@@ -258,7 +259,7 @@ func (s *Server) ownerNav(r *http.Request, l login, current string) (owner.Nav, 
 		if err != nil {
 			return n, err
 		}
-		n.Business, n.Path, n.Words = p.Name, "/"+p.Slug, owner.WordsFor(lang(r), p.BusinessType)
+		n.Business, n.Logo, n.Path, n.Words = p.Name, logoURL(p), "/"+p.Slug, owner.WordsFor(lang(r), p.BusinessType)
 	}
 	return n, nil
 }
@@ -266,6 +267,10 @@ func (s *Server) ownerNav(r *http.Request, l login, current string) (owner.Nav, 
 func (s *Server) accountPage(w http.ResponseWriter, r *http.Request, l login) {
 	f := owner.PasswordForm{OpenEmail: r.URL.Query().Has("email")}
 	switch q := r.URL.Query(); {
+	case q.Has("saved"):
+		f.Done = lang(r).T("Saved.")
+	case q.Has("others"):
+		f.Done = lang(r).T("Every other device was logged out.")
 	case q.Has("changed"):
 		f.Done = lang(r).T("Password changed. Other devices were logged out.")
 	case q.Has("sent"):
@@ -282,8 +287,65 @@ func (s *Server) showAccount(w http.ResponseWriter, r *http.Request, l login, st
 		s.fail(w, r, err)
 		return
 	}
-	f.Email, f.MailOn = l.Email, s.Auth.MailOn()
+	if f.Devices, err = s.Auth.Devices(r.Context(), l.ID); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	f.Email, f.MailOn, f.Confirmed, f.Contact = l.Email, s.Auth.MailOn(), l.ConfirmedAt != nil, s.Config.ContactEmail
+	if f.Errors["name"] == "" && f.Errors["phone"] == "" {
+		f.Name, f.Phone = l.Name, ""
+		if l.Phone != "" {
+			f.Phone = phone.Display(l.Phone)
+		}
+	}
 	s.render(w, r, status, owner.AccountPage(n, f))
+}
+
+// saveProfile: POST /account/profile, the owner's own name and phone number.
+func (s *Server) saveProfile(w http.ResponseWriter, r *http.Request, l login) {
+	if !s.parseForm(w, r) {
+		return
+	}
+	f := owner.PasswordForm{Name: strings.Join(strings.Fields(r.PostForm.Get("name")), " "), Phone: strings.TrimSpace(r.PostForm.Get("phone")), Errors: map[string]string{}}
+	if f.Name != "" {
+		if problem := nameProblem(lang(r), f.Name); problem != "" {
+			f.Errors["name"] = problem
+		}
+	}
+	number := ""
+	if f.Phone != "" {
+		region := businesses.Places[0].Region
+		if l.ProviderID != nil { // the same country as the business
+			p, err := s.Queries.GetProvider(r.Context(), *l.ProviderID)
+			if err != nil {
+				s.fail(w, r, err)
+				return
+			}
+			region = phone.Region(p.Phone)
+		}
+		var err error
+		if number, err = phone.Parse(f.Phone, region); err != nil {
+			f.Errors["phone"] = lang(r).F("Enter a phone number like %s.", phone.Example(region))
+		}
+	}
+	if len(f.Errors) > 0 {
+		s.showAccount(w, r, l, http.StatusUnprocessableEntity, f)
+		return
+	}
+	if err := s.Auth.SetProfile(r.Context(), l.ID, f.Name, number); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	redirect(w, r, "/account?saved")
+}
+
+// logOutOthers: POST /account/devices
+func (s *Server) logOutOthers(w http.ResponseWriter, r *http.Request, l login) {
+	if err := s.Auth.LogOutOthers(r.Context(), l.ID, l.token); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	redirect(w, r, "/account?others")
 }
 
 func (s *Server) changePassword(w http.ResponseWriter, r *http.Request, l login) {

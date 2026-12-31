@@ -212,7 +212,7 @@ Provider ── Resource (one or more: a person or a place)
 - **AuditLog**: actor, action, entity, before/after JSON, timestamp
 - **Notification** (in-site inbox): recipient (provider, or a booking for the customer), kind (`new_booking | cancelled | rescheduled | reminder…`), booking_id, message, read_at, created_at
 - **PushSubscription**: provider_id or booking_id, endpoint, keys, created_at (deleted when the browser rejects it)
-- **Provider** also has account_id (an owner can have several), plan (`none | unpaid | trial | paid`) and open_until
+- **Provider** also has a logo and optional details for customers (M6.7), account_id (an owner can have several), plan (`none | unpaid | trial | paid`) and open_until
 - **SubscriptionPayment**: provider_id, months, amount, reference (the bKash/Nagad transaction ID), status (`pending | confirmed | rejected`). Money an owner says they sent; the operator decides
 - **EmailLog**: to (hashed), kind (`verify | reset | …`), priority, status (`sent | failed | skipped_budget`), sent_at. Used to count today's and this month's sends
 
@@ -643,6 +643,11 @@ Deploy:
 - [ ] **Buy the domain before owners print QR codes.** A code holds the whole address, so printed ones stop working if the address changes
 
 **Why not the owner's email in the link:** it would publish the address, it can change, and its first part isn't unique either.
+
+## M6.7: Logo and business details *(done 2027-01-01)*
+- [x] A logo (`internal/business/logo.go`): drawn again at 512px at most, kept in Postgres (`provider_logos`), served at `/{link}/logo?v=…`. It is in the owner's menu, on the public pages, the Share page and the poster, and in the preview when a link is shared
+- [x] Optional details (`details.go`): about, WhatsApp number, email, address, how to find it, map link, what to know before coming, website, Facebook, Instagram. The address and the note are also on every upcoming booking, and the address is in the calendar file
+- [x] Account: the owner's own name and phone number (only the operator sees them, in `app accounts`), devices logged in, and logging out the others
 
 ## M7: Pilot
 - [ ] Onboard 5–10 real providers (a mix of appointment and class/ticket style)

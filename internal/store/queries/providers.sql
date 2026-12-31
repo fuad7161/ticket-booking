@@ -104,7 +104,9 @@ SELECT * FROM providers WHERE id = @id FOR NO KEY UPDATE;
 
 -- name: UpdateProvider :one
 UPDATE providers
-SET name = @name, phone = @phone, timezone = @timezone, currency = @currency, business_type = @business_type, max_upcoming = @max_upcoming, updated_at = now()
+SET name = @name, phone = @phone, timezone = @timezone, currency = @currency, business_type = @business_type, max_upcoming = @max_upcoming,
+    about = @about, whatsapp = @whatsapp, email = @email, address = @address, directions = @directions, map_link = @map_link,
+    visit_note = @visit_note, website = @website, facebook = @facebook, instagram = @instagram, updated_at = now()
 WHERE id = @id
 RETURNING *;
 
@@ -159,3 +161,20 @@ SELECT slug FROM providers WHERE slug = ANY(@slugs::text[]);
 
 -- name: SetShownTogether :exec
 UPDATE providers SET shown_together = @shown_together, updated_at = now() WHERE id = @id;
+
+-- name: SetProviderLogo :exec
+-- The version of the picture; empty: no logo.
+UPDATE providers SET logo = @logo, updated_at = now() WHERE id = @id;
+
+-- name: SaveLogo :exec
+INSERT INTO provider_logos (provider_id, content_type, picture) VALUES (@provider_id, @content_type, @picture)
+ON CONFLICT (provider_id) DO UPDATE SET content_type = excluded.content_type, picture = excluded.picture, updated_at = now();
+
+-- name: DeleteLogo :exec
+DELETE FROM provider_logos WHERE provider_id = @provider_id;
+
+-- name: GetLogo :one
+-- Public, found by the link like the business's page.
+SELECT p.logo AS version, l.content_type, l.picture
+FROM providers p JOIN provider_logos l ON l.provider_id = p.id
+WHERE p.slug = @slug AND p.archived_at IS NULL AND p.logo <> '';

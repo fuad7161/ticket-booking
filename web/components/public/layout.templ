@@ -1,6 +1,12 @@
 package public
 
-import "bookingapp/web/components"
+import (
+	"cmp"
+	"context"
+	"strings"
+
+	"bookingapp/web/components"
+)
 
 // shell frames every customer page. The business's name is the only menu.
 templ shell(title string, b *Business) {
@@ -11,20 +17,36 @@ templ shell(title string, b *Business) {
 	}
 }
 
-// frame is a customer page without its middle, for pages that use the whole
-// width.
-templ frame(title string, b *Business) {
-	@components.Document(components.DocOptions{
+// docOptions adds what WhatsApp and others show when a business's link is
+// shared.
+func docOptions(ctx context.Context, title string, b *Business) components.DocOptions {
+	o := components.DocOptions{
 		Manifest: "/static/booking.webmanifest",
 		Title:    title,
 		Scripts:  []string{"/static/js/booking.js", "/static/js/pick.js", "/static/js/push.js"},
-	}) {
+	}
+	if b != nil && b.Link != "" {
+		o.URL, o.Image = b.Link, b.picture()
+		o.Description = cmp.Or(strings.Join(strings.Fields(b.About), " "), say(ctx, "Book online in under a minute. No account needed."))
+	}
+	return o
+}
+
+// frame is a customer page without its middle, for pages that use the whole
+// width.
+templ frame(title string, b *Business) {
+	@components.Document(docOptions(ctx, title, b)) {
 		@components.SkipLink()
 		<div class="flex min-h-screen flex-col">
 			<header class="bar">
 				<div class="bar-in max-w-5xl sm:px-6">
 					if b != nil {
-						<a href={ templ.SafeURL(b.URL) } class="flex min-h-11 min-w-0 items-center text-lg font-bold text-ink-950"><span class="truncate">{ b.Name }</span></a>
+						<a href={ templ.SafeURL(b.URL) } class="flex min-h-11 min-w-0 items-center gap-2.5 text-lg font-bold text-ink-950">
+							if b.Logo != "" {
+								@components.BusinessLogo(b.Logo, "size-9 flex-none")
+							}
+							<span class="truncate">{ b.Name }</span>
+						</a>
 					} else {
 						<a href="/" class="inline-flex rounded-lg">
 							@components.Logo()
@@ -48,6 +70,9 @@ templ contact(b Business) {
 			<div>
 				<p class="font-bold text-ink-950">{ say(ctx, "Questions?") }</p>
 				<p class="text-ink-600">{ b.Phone }</p>
+				if b.Email != "" {
+					<p><a href={ templ.SafeURL("mailto:" + b.Email) } class="text-link wrap-anywhere">{ b.Email }</a></p>
+				}
 			</div>
 			<div class="grid grid-cols-2 gap-2 max-sm:w-full">
 				<a href={ templ.SafeURL(b.Tel) } class="btn-secondary btn-sm">
@@ -66,6 +91,43 @@ templ contact(b Business) {
 			<a href="/" class="underline underline-offset-3 hover:text-ink-950">{ sayf(ctx, "Made with %s", components.Brand) }</a>
 		</p>
 	</footer>
+}
+
+// infoPart is one thing to know about a business.
+templ infoPart(icon, title string) {
+	<div class="flex gap-3">
+		@components.Icon(icon, "mt-0.5 size-5 flex-none text-brand-600")
+		<div class="min-w-0">
+			<h3 class="font-bold text-ink-950">{ title }</h3>
+			{ children... }
+		</div>
+	</div>
+}
+
+// place says where the business is and how to get there.
+templ place(b Business) {
+	@infoPart("pin", say(ctx, "Where to find us")) {
+		if b.Address != "" {
+			<p class="whitespace-pre-line wrap-anywhere text-ink-800">{ b.Address }</p>
+		}
+		if b.Directions != "" {
+			<p class="mt-1 whitespace-pre-line wrap-anywhere text-ink-600">{ b.Directions }</p>
+		}
+		if b.Map != "" {
+			@outside(b.Map, say(ctx, "Open the map"))
+		}
+	}
+}
+
+templ visitNote(b Business) {
+	@infoPart("info", say(ctx, "Before you come")) {
+		<p class="whitespace-pre-line wrap-anywhere text-ink-800">{ b.VisitNote }</p>
+	}
+}
+
+// outside is a link the owner gave to another site.
+templ outside(url, text string) {
+	<a href={ templ.SafeURL(url) } target="_blank" rel="noopener noreferrer nofollow" class="text-link inline-flex min-h-11 items-center wrap-anywhere">{ text }</a>
 }
 
 // alert is read out by screen readers and focused after a form error.

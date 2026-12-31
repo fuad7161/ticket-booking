@@ -260,33 +260,119 @@ templ shortcuts(d Day) {
 	</nav>
 }
 
+// The kinds of keyboard a phone shows for a field.
+var (
+	plainText = templ.Attributes{"type": "text"}
+	phoneText = templ.Attributes{"type": "tel", "inputmode": "tel"}
+	emailText = templ.Attributes{"type": "email", "inputmode": "email", "autocapitalize": "none", "spellcheck": "false"}
+	linkText  = templ.Attributes{"type": "text", "inputmode": "url", "autocapitalize": "none", "spellcheck": "false"}
+)
+
 templ BusinessPage(f BusinessForm) {
 	@shell(say(ctx, "Business details"), f.Nav) {
 		@back("/more", say(ctx, "More"))
-		@head(say(ctx, "Business details"), "")
-		@saved(f.Saved, say(ctx, "Saved."))
-		<form method="post" action="/business" class="card mt-5 max-w-4xl" data-once novalidate>
-			@setting(say(ctx, "Your booking page"), say(ctx, "Customers see this on your booking page.")) {
-				<div>
-					<label for="name" class="label">{ say(ctx, "Business name") }</label>
-					<input id="name" name="name" type="text" required maxlength="100" class="input" value={ f.Name } { describe("name", f.Errors, "")... }/>
-					@fieldError("name", f.Errors)
-				</div>
-				<div>
-					<label for="phone" class="label">{ say(ctx, "Business phone number") }</label>
-					<input id="phone" name="phone" type="tel" inputmode="tel" required maxlength="40" class="input" value={ f.Phone } { describe("phone", f.Errors, "")... }/>
-					@fieldError("phone", f.Errors)
-				</div>
+		@head(say(ctx, "Business details"), say(ctx, "Customers see this on your booking page. Add what helps them find and choose you.")) {
+			<a href={ templ.SafeURL(f.Nav.Path) } class="btn-secondary btn-wide lg:hidden">
+				@components.Icon("eye", "size-5 text-brand-600")
+				{ say(ctx, "View as customer") }
+			</a>
+		}
+		<div class="grid max-w-4xl gap-5">
+			@saved(f.Saved, say(ctx, "Saved."))
+			if len(f.Errors) > 0 {
+				@alert(say(ctx, "Please check the marked fields."))
 			}
-			@setting(say(ctx, "Type of business"), say(ctx, "Changes the words on your pages, not your bookings.")) {
-				@selectField("type", say(ctx, "What do you run?"), "", f.Types, f.Errors)
-			}
-			@setting(say(ctx, "Booking limit"), say(ctx, "Stops one phone number from taking all your times. Bookings you add yourself don't count.")) {
-				@numberField("upcoming", say(ctx, "Most upcoming bookings for one customer"), "", f.Upcoming, f.Errors)
-			}
-			@foot(say(ctx, "Save"))
-		</form>
+			<div class="card">
+				@setting(say(ctx, "Logo"), say(ctx, "On your booking page, your poster and this menu.")) {
+					@LogoForm(f.still())
+				}
+			</div>
+			<form method="post" action="/business" class="card" data-once novalidate>
+				@setting(say(ctx, "Your business"), "") {
+					@textField("name", say(ctx, "Business name"), "", f.Name, 100, plainText, f.Errors)
+					@textArea("about", say(ctx, "About your business (optional)"), say(ctx, "A few sentences: what you do, and what you are known for."), f.About, 600, f.Errors)
+					@selectField("type", say(ctx, "What do you run?"), say(ctx, "Changes the words on your pages, not your bookings."), f.Types, f.Errors)
+				}
+				@setting(say(ctx, "Contact"), say(ctx, "How customers reach you.")) {
+					@textField("phone", say(ctx, "Business phone number"), "", f.Phone, 40, phoneText, f.Errors)
+					@textField("whatsapp", say(ctx, "WhatsApp number (optional)"), say(ctx, "Only if it is another number."), f.WhatsApp, 40, phoneText, f.Errors)
+					@textField("email", say(ctx, "Business email (optional)"), say(ctx, "Everyone can see it. It isn't the one you log in with."), f.Email, 254, emailText, f.Errors)
+				}
+				@setting(say(ctx, "Where you are"), say(ctx, "Also on every booking, so nobody gets lost.")) {
+					@textArea("address", say(ctx, "Address (optional)"), "", f.Address, 300, f.Errors)
+					@textField("directions", say(ctx, "How to find you (optional)"), say(ctx, "Like: second floor, next to the pharmacy."), f.Directions, 300, plainText, f.Errors)
+					@textField("map_link", say(ctx, "Map link (optional)"), say(ctx, "In your map app, tap Share and copy the link. Without it we search for your address."), f.MapLink, 500, linkText, f.Errors)
+				}
+				@setting(say(ctx, "Before they come"), say(ctx, "Customers see it before and after they book.")) {
+					@textArea("visit_note", say(ctx, "What should customers know? (optional)"), say(ctx, "Like: come 10 minutes early. Pay by cash or bKash. Free parking."), f.VisitNote, 600, f.Errors)
+				}
+				@setting(say(ctx, "Online"), say(ctx, "Links to your other pages.")) {
+					@textField("website", say(ctx, "Website (optional)"), "", f.Website, 500, linkText, f.Errors)
+					@textField("facebook", say(ctx, "Facebook page (optional)"), say(ctx, "The link, or only the page's name."), f.Facebook, 500, linkText, f.Errors)
+					@textField("instagram", say(ctx, "Instagram (optional)"), say(ctx, "The link, or only the page's name."), f.Instagram, 500, linkText, f.Errors)
+				}
+				@setting(say(ctx, "Booking limit"), say(ctx, "Stops one phone number from taking all your times. Bookings you add yourself don't count.")) {
+					@numberField("upcoming", say(ctx, "Most upcoming bookings for one customer"), "", f.Upcoming, f.Errors)
+				}
+				@foot(say(ctx, "Save"))
+			</form>
+			<section class="card" aria-label={ say(ctx, "Can't be changed") }>
+				@setting(say(ctx, "Can't be changed"), say(ctx, "Customers have your link, and your bookings have their times and prices.")) {
+					<dl class="facts">
+						<div class="col-span-full"><dt>{ say(ctx, "Booking link") }</dt><dd class="break-all">{ f.LinkText }</dd></div>
+						<div><dt>{ say(ctx, "Times") }</dt><dd>{ f.Place }</dd></div>
+						<div><dt>{ say(ctx, "Currency") }</dt><dd>{ f.Currency }</dd></div>
+					</dl>
+				}
+			</section>
+		</div>
 	}
+}
+
+// LogoForm sends the picture as soon as it is chosen, and replaces only
+// itself. owner.js makes big photos small first.
+templ LogoForm(f BusinessForm) {
+	<div id="logo-form" class="grid gap-4">
+		@saved(f.Saved, say(ctx, "Saved."))
+		<div class="flex flex-wrap items-center gap-x-5 gap-y-4">
+			if f.Nav.Logo != "" {
+				@components.BusinessLogo(f.Nav.Logo, "size-26 flex-none")
+			} else {
+				<span class="grid size-26 flex-none place-items-center rounded-xl border border-dashed border-ink-400 bg-ink-50 text-ink-500">
+					@components.Icon(TypeIcon(f.Kind), "size-9")
+				</span>
+			}
+			<div class="grid min-w-0 flex-1 basis-56 gap-2">
+				<div class="flex flex-wrap gap-2">
+					<form method="post" action="/business/logo" enctype="multipart/form-data" class="logo-send" hx-post="/business/logo" hx-encoding="multipart/form-data" hx-target="#logo-form" hx-swap="outerHTML">
+						<input id="logo" name="logo" type="file" accept="image/png,image/jpeg,image/webp" class="peer sr-only" data-logo { describe("logo", f.Errors, "logo-help")... }/>
+						<label for="logo" class="btn-secondary cursor-pointer peer-focus-visible:ring-2 peer-focus-visible:ring-brand-600">
+							@components.Icon("camera", "size-5 text-brand-600")
+							if f.Nav.Logo != "" {
+								{ say(ctx, "Change the logo") }
+							} else {
+								{ say(ctx, "Add your logo") }
+							}
+						</label>
+						<noscript><button type="submit" class="btn-secondary">{ say(ctx, "Save") }</button></noscript>
+					</form>
+					if f.Nav.Logo != "" {
+						<form method="post" action="/business/logo/remove" hx-post="/business/logo/remove" hx-target="#logo-form" hx-swap="outerHTML">
+							<button type="submit" class="btn-secondary text-stop">{ say(ctx, "Remove") }</button>
+						</form>
+					}
+				</div>
+				@fieldHelp("logo", say(ctx, "A PNG or JPG picture. Square looks best."), f.Errors)
+			</div>
+		</div>
+	</div>
+}
+
+// LogoSaved is LogoForm with the new logo, which also goes into the menu.
+templ LogoSaved(f BusinessForm) {
+	@LogoForm(f)
+	@topBrand(f.Nav, "true")
+	@sideBrand(f.Nav, "true")
 }
 
 // SharePage ends the setup, and is under "More" later. Until the email is
@@ -365,6 +451,9 @@ templ shareBody(p Share) {
 				</a>
 			</section>
 			<nav class="sheet" aria-label={ say(ctx, "Share your page") }>
+				if p.Logo == "" {
+					@moreRow("/business", "camera", say(ctx, "Add your logo"), say(ctx, "And your address, so customers find you"))
+				}
 				@moreRow("/share/poster", "ticket", say(ctx, "Print a poster"), say(ctx, "Hang it on your door or put it on the counter"))
 				@moreRow(p.Path, "eye", say(ctx, "View as customer"), say(ctx, "See what they see"))
 			</nav>
@@ -384,6 +473,9 @@ templ shareBody(p Share) {
 		<div>
 			<div class={ "ticket", templ.KV("printing", p.New) }>
 				<div class="ticket-head text-center">
+					if p.Logo != "" {
+						@components.BusinessLogo(p.Logo, "mx-auto mb-3 size-18")
+					}
 					<p class="text-xl leading-snug font-bold break-words">{ p.Name }</p>
 					<p class="mt-0.5 text-brand-100">{ say(ctx, "Scan to book online") }</p>
 				</div>
@@ -411,6 +503,9 @@ templ PosterPage(p Share) {
 			</div>
 			<main id="main" class="poster">
 				<div class="px-7 pt-9 pb-7">
+					if p.Logo != "" {
+						@components.BusinessLogo(p.Logo, "mx-auto mb-4 size-26 ring-0")
+					}
 					<h1 class="text-4xl leading-tight font-bold break-words text-ink-950">{ p.Name }</h1>
 					<p class="mt-2 text-2xl text-ink-700">{ say(ctx, "Scan to book online") }</p>
 					if len(p.Offers) > 0 {

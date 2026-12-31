@@ -97,9 +97,13 @@ templ BusinessesPage(p Businesses) {
 							aria-current="true"
 						}
 					>
-						<span class="row-icon size-12">
-							@components.Icon(TypeIcon(b.Type), "size-6")
-						</span>
+						if b.Logo != "" {
+							@components.BusinessLogo(b.Logo, "size-12 flex-none")
+						} else {
+							<span class="row-icon size-12">
+								@components.Icon(TypeIcon(b.Type), "size-6")
+							</span>
+						}
 						<span class="min-w-0 flex-1">
 							<span class="block font-semibold break-words">{ b.Name }</span>
 							<span class="block text-[0.9375rem] text-ink-600">

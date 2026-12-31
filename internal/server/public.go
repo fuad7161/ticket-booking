@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cmp"
 	"crypto/rand"
 	"errors"
 	"fmt"
@@ -47,10 +48,30 @@ func newBusiness(l i18n.Lang, p store.Provider) (business, error) {
 		return business{}, fmt.Errorf("provider %d timezone: %w", p.ID, err)
 	}
 	return business{Provider: p, loc: loc, lang: l, view: public.Business{
-		Name: p.Name, Slug: p.Slug, URL: "/" + p.Slug,
+		Name: p.Name, Slug: p.Slug, URL: "/" + p.Slug, Logo: logoURL(p),
 		Phone: phone.Display(p.Phone), Tel: "tel:" + p.Phone,
-		WhatsApp: public.WhatsApp(p.Phone, ""), Zone: public.Zone(l, p.Timezone),
+		WhatsApp: public.WhatsApp(cmp.Or(p.Whatsapp, p.Phone), ""), Zone: public.Zone(l, p.Timezone),
+		Email: p.Email, About: p.About, Address: p.Address, Directions: p.Directions, VisitNote: p.VisitNote,
+		Map: mapURL(p), Website: p.Website, WebsiteText: siteName(p.Website), Facebook: p.Facebook, Instagram: p.Instagram,
 	}}, nil
+}
+
+// mapURL opens the owner's own pin, or a search for the address.
+func mapURL(p store.Provider) string {
+	if p.MapLink != "" || p.Address == "" {
+		return p.MapLink
+	}
+	q := url.Values{"api": {"1"}, "query": {strings.Join(strings.Fields(p.Address), " ")}}
+	return "https://www.google.com/maps/search/?" + q.Encode()
+}
+
+// siteName is how people write a web address: "example.com".
+func siteName(link string) string {
+	u, err := url.Parse(link)
+	if err != nil {
+		return ""
+	}
+	return strings.TrimPrefix(u.Hostname(), "www.")
 }
 
 // findBusiness loads the business in the URL. On failure it has already
@@ -155,6 +176,7 @@ func (s *Server) businessPage(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
+	b.view.Link = s.Config.BaseURL.JoinPath(b.Slug).String()
 	s.render(w, r, http.StatusOK, public.BusinessPage(b.view, services, others))
 }
 

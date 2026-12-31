@@ -28,6 +28,12 @@ templ Logo() {
 	</span>
 }
 
+// BusinessLogo is the picture a business chose. Its name is always beside it,
+// so the picture itself needs no text.
+templ BusinessLogo(src, class string) {
+	<img src={ src } alt="" class={ "biz-logo", class } decoding="async"/>
+}
+
 // LanguageSwitch offers the other language, in that language.
 templ LanguageSwitch(class string) {
 	<form method="post" action="/language">

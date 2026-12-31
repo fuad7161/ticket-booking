@@ -40,6 +40,34 @@
     follow();
   }
 
+  // A logo is sent as soon as it is chosen. Photos are made small first: they
+  // are big, and this also turns them upright. Whatever this browser can't
+  // open goes as it is, and the server says what is wrong.
+  document.addEventListener("change", function (e) {
+    var input = e.target;
+    if (!input.matches("[data-logo]") || !input.files.length) return;
+    var file = input.files[0];
+    var send = function () { input.form.requestSubmit(); };
+    if (!window.createImageBitmap || !window.DataTransfer) { send(); return; }
+    createImageBitmap(file).then(function (picture) {
+      var by = Math.min(1, 1024 / Math.max(picture.width, picture.height));
+      var canvas = document.createElement("canvas");
+      canvas.width = Math.max(1, Math.round(picture.width * by));
+      canvas.height = Math.max(1, Math.round(picture.height * by));
+      var draw = canvas.getContext("2d");
+      draw.imageSmoothingQuality = "high";
+      draw.drawImage(picture, 0, 0, canvas.width, canvas.height);
+      return new Promise(function (done) {
+        canvas.toBlob(done, file.type === "image/jpeg" ? "image/jpeg" : "image/png", 0.92);
+      });
+    }).then(function (small) {
+      if (!small) return;
+      var files = new DataTransfer();
+      files.items.add(new File([small], "logo", { type: small.type }));
+      input.files = files.files;
+    }).catch(function () {}).then(send);
+  });
+
   // Start with the place that has the browser's timezone.
   var zone = document.querySelector("[data-detect-zone]");
   if (zone) {

@@ -8,6 +8,7 @@ type DocOptions struct {
 	Description string
 	BodyClass   string
 	Manifest    string // makes the page installable
+	URL, Image  string // full addresses, for the preview when the link is shared
 	// Scripts are classic deferred scripts; Modules are ES modules. Both
 	// run in document order after parsing, after htmx and app.js.
 	Scripts []string
@@ -31,6 +32,15 @@ templ Document(o DocOptions) {
 			<title>{ o.Title }</title>
 			if o.Description != "" {
 				<meta name="description" content={ o.Description }/>
+			}
+			if o.URL != "" {
+				<meta property="og:type" content="website"/>
+				<meta property="og:title" content={ o.Title }/>
+				<meta property="og:description" content={ o.Description }/>
+				<meta property="og:url" content={ o.URL }/>
+				if o.Image != "" {
+					<meta property="og:image" content={ o.Image }/>
+				}
 			}
 			<meta name="theme-color" content="#f4f7f5"/>
 			<link rel="icon" href="/static/favicon.svg" type="image/svg+xml"/>

@@ -186,7 +186,7 @@ func (s *Server) businessesPage(w http.ResponseWriter, r *http.Request, o owned)
 		}
 		words := owner.WordsFor(o.lang, b.BusinessType)
 		p.List = append(p.List, owner.BusinessLine{
-			Name: b.Name, Type: words.Type, Kind: words.Title,
+			Name: b.Name, Logo: biz.view.Logo, Type: words.Type, Kind: words.Title,
 			Status: s.planText(o.lang, b, biz.loc), URL: fmt.Sprintf("/dashboard?business=%d", b.ID), On: b.ID == o.ID,
 		})
 		if b.Plan == billing.Unpaid {

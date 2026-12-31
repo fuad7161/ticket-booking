@@ -25,6 +25,7 @@ type Querier interface {
 	// Emails that used the quota. One being sent now counts too.
 	CountEmails(ctx context.Context, arg CountEmailsParams) (CountEmailsRow, error)
 	CountRules(ctx context.Context, providerID int64) (int64, error)
+	CountSessions(ctx context.Context, arg CountSessionsParams) (int64, error)
 	CountSkippedEmails(ctx context.Context, since time.Time) (int64, error)
 	CountUnreadNews(ctx context.Context, providerID int64) (int64, error)
 	// Future confirmed bookings per service and person, for warnings.
@@ -46,6 +47,7 @@ type Querier interface {
 	DeleteAvailabilityRule(ctx context.Context, arg DeleteAvailabilityRuleParams) (int64, error)
 	DeleteCustomerPush(ctx context.Context, arg DeleteCustomerPushParams) error
 	DeleteExpiredSessions(ctx context.Context, now time.Time) error
+	DeleteLogo(ctx context.Context, providerID int64) error
 	DeleteOldAccountTokens(ctx context.Context, before time.Time) error
 	// System job: nothing more to say about visits long past.
 	DeleteOldBookingPush(ctx context.Context, before time.Time) error
@@ -78,6 +80,8 @@ type Querier interface {
 	// The manage token is global and secret: it identifies both the booking and
 	// its provider, so this lookup is the one not scoped by provider_id.
 	GetBookingRefByTokenHash(ctx context.Context, manageTokenHash []byte) (GetBookingRefByTokenHashRow, error)
+	// Public, found by the link like the business's page.
+	GetLogo(ctx context.Context, slug string) (GetLogoRow, error)
 	GetProvider(ctx context.Context, id int64) (Provider, error)
 	GetProviderBySlug(ctx context.Context, slug string) (Provider, error)
 	GetService(ctx context.Context, arg GetServiceParams) (Service, error)
@@ -194,6 +198,7 @@ type Querier interface {
 	ReleaseEmptyBlocksIn(ctx context.Context, arg ReleaseEmptyBlocksInParams) error
 	RenameResource(ctx context.Context, arg RenameResourceParams) (int64, error)
 	ResourceDoesService(ctx context.Context, arg ResourceDoesServiceParams) (bool, error)
+	SaveLogo(ctx context.Context, arg SaveLogoParams) error
 	// Web push addresses. A booking's customer or the business's owner asked for them.
 	SavePushSubscription(ctx context.Context, arg SavePushSubscriptionParams) error
 	// By name, phone digits or code; an empty pattern matches nothing. Same columns as GetBookingDetail.
@@ -201,12 +206,15 @@ type Querier interface {
 	SetAccountDisabled(ctx context.Context, arg SetAccountDisabledParams) error
 	SetAccountEmail(ctx context.Context, arg SetAccountEmailParams) error
 	SetAccountPassword(ctx context.Context, arg SetAccountPasswordParams) error
+	SetAccountProfile(ctx context.Context, arg SetAccountProfileParams) error
 	SetAccountProvider(ctx context.Context, arg SetAccountProviderParams) error
 	SetBookingReminded(ctx context.Context, arg SetBookingRemindedParams) error
 	SetBookingStatus(ctx context.Context, arg SetBookingStatusParams) error
 	SetEmailStatus(ctx context.Context, arg SetEmailStatusParams) error
 	SetManageTokenHash(ctx context.Context, arg SetManageTokenHashParams) error
 	SetProviderArchived(ctx context.Context, arg SetProviderArchivedParams) error
+	// The version of the picture; empty: no logo.
+	SetProviderLogo(ctx context.Context, arg SetProviderLogoParams) error
 	SetProviderPlan(ctx context.Context, arg SetProviderPlanParams) error
 	SetResourceArchived(ctx context.Context, arg SetResourceArchivedParams) (int64, error)
 	// A group service has one session per rule: end = start + duration.

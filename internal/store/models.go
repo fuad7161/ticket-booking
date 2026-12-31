@@ -69,6 +69,8 @@ type Account struct {
 	UpdatedAt    time.Time
 	ConfirmedAt  *time.Time
 	DisabledAt   *time.Time
+	Name         string
+	Phone        string
 }
 
 type AccountToken struct {
@@ -195,6 +197,24 @@ type Provider struct {
 	Plan          string
 	OpenUntil     *time.Time
 	ShownTogether bool
+	Logo          string
+	About         string
+	Whatsapp      string
+	Email         string
+	Address       string
+	Directions    string
+	MapLink       string
+	VisitNote     string
+	Website       string
+	Facebook      string
+	Instagram     string
+}
+
+type ProviderLogo struct {
+	ProviderID  int64
+	ContentType string
+	Picture     []byte
+	UpdatedAt   time.Time
 }
 
 type PushSubscription struct {

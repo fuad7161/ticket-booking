@@ -33,6 +33,9 @@ func calendarFile(l i18n.Lang, b booking.Booking, business public.Business, link
 	line("DTEND:" + b.End.UTC().Format(icsTime))
 	line("SUMMARY:" + icsText(eventTitle(l, b, business)))
 	line("DESCRIPTION:" + icsText(eventDetails(l, b, business, link)))
+	if business.Address != "" {
+		line("LOCATION:" + icsText(business.Address))
+	}
 	line("URL:" + link)
 	line("BEGIN:VALARM")
 	line("ACTION:DISPLAY")
@@ -50,6 +53,9 @@ func googleCalendarURL(l i18n.Lang, b booking.Booking, business public.Business,
 		"text":    {eventTitle(l, b, business)},
 		"dates":   {b.Start.UTC().Format(icsTime) + "/" + b.End.UTC().Format(icsTime)},
 		"details": {eventDetails(l, b, business, link)},
+	}
+	if business.Address != "" {
+		q.Set("location", business.Address)
 	}
 	return "https://calendar.google.com/calendar/render?" + q.Encode()
 }

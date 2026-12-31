@@ -47,6 +47,22 @@ func (q *Queries) CountEmails(ctx context.Context, arg CountEmailsParams) (Count
 	return i, err
 }
 
+const countSessions = `-- name: CountSessions :one
+SELECT count(*) FROM sessions WHERE account_id = $1 AND expires_at > $2
+`
+
+type CountSessionsParams struct {
+	AccountID int64
+	Now       time.Time
+}
+
+func (q *Queries) CountSessions(ctx context.Context, arg CountSessionsParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countSessions, arg.AccountID, arg.Now)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const countSkippedEmails = `-- name: CountSkippedEmails :one
 SELECT count(*) FROM email_log WHERE status = 'skipped_budget' AND created_at > $1
 `
@@ -60,7 +76,7 @@ func (q *Queries) CountSkippedEmails(ctx context.Context, since time.Time) (int6
 
 const createAccount = `-- name: CreateAccount :one
 
-INSERT INTO accounts (email, password_hash, confirmed_at) VALUES ($1, $2, $3) RETURNING id, email, password_hash, provider_id, created_at, updated_at, confirmed_at, disabled_at
+INSERT INTO accounts (email, password_hash, confirmed_at) VALUES ($1, $2, $3) RETURNING id, email, password_hash, provider_id, created_at, updated_at, confirmed_at, disabled_at, name, phone
 `
 
 type CreateAccountParams struct {
@@ -83,6 +99,8 @@ func (q *Queries) CreateAccount(ctx context.Context, arg CreateAccountParams) (A
 		&i.UpdatedAt,
 		&i.ConfirmedAt,
 		&i.DisabledAt,
+		&i.Name,
+		&i.Phone,
 	)
 	return i, err
 }
@@ -195,7 +213,7 @@ func (q *Queries) ExtendSession(ctx context.Context, arg ExtendSessionParams) er
 }
 
 const getAccount = `-- name: GetAccount :one
-SELECT id, email, password_hash, provider_id, created_at, updated_at, confirmed_at, disabled_at FROM accounts WHERE id = $1
+SELECT id, email, password_hash, provider_id, created_at, updated_at, confirmed_at, disabled_at, name, phone FROM accounts WHERE id = $1
 `
 
 func (q *Queries) GetAccount(ctx context.Context, id int64) (Account, error) {
@@ -210,12 +228,14 @@ func (q *Queries) GetAccount(ctx context.Context, id int64) (Account, error) {
 		&i.UpdatedAt,
 		&i.ConfirmedAt,
 		&i.DisabledAt,
+		&i.Name,
+		&i.Phone,
 	)
 	return i, err
 }
 
 const getAccountByEmail = `-- name: GetAccountByEmail :one
-SELECT id, email, password_hash, provider_id, created_at, updated_at, confirmed_at, disabled_at FROM accounts WHERE email = $1
+SELECT id, email, password_hash, provider_id, created_at, updated_at, confirmed_at, disabled_at, name, phone FROM accounts WHERE email = $1
 `
 
 func (q *Queries) GetAccountByEmail(ctx context.Context, email string) (Account, error) {
@@ -230,12 +250,14 @@ func (q *Queries) GetAccountByEmail(ctx context.Context, email string) (Account,
 		&i.UpdatedAt,
 		&i.ConfirmedAt,
 		&i.DisabledAt,
+		&i.Name,
+		&i.Phone,
 	)
 	return i, err
 }
 
 const getAccountByProvider = `-- name: GetAccountByProvider :one
-SELECT a.id, a.email, a.password_hash, a.provider_id, a.created_at, a.updated_at, a.confirmed_at, a.disabled_at FROM accounts a WHERE a.provider_id = $1::bigint
+SELECT a.id, a.email, a.password_hash, a.provider_id, a.created_at, a.updated_at, a.confirmed_at, a.disabled_at, a.name, a.phone FROM accounts a WHERE a.provider_id = $1::bigint
    OR a.id = (SELECT p.account_id FROM providers p WHERE p.id = $1::bigint)
 `
 
@@ -251,6 +273,8 @@ func (q *Queries) GetAccountByProvider(ctx context.Context, providerID int64) (A
 		&i.UpdatedAt,
 		&i.ConfirmedAt,
 		&i.DisabledAt,
+		&i.Name,
+		&i.Phone,
 	)
 	return i, err
 }
@@ -281,7 +305,7 @@ func (q *Queries) GetAccountToken(ctx context.Context, arg GetAccountTokenParams
 }
 
 const getSessionAccount = `-- name: GetSessionAccount :one
-SELECT accounts.id, accounts.email, accounts.password_hash, accounts.provider_id, accounts.created_at, accounts.updated_at, accounts.confirmed_at, accounts.disabled_at, sessions.expires_at, sessions.provider_id AS open_provider_id
+SELECT accounts.id, accounts.email, accounts.password_hash, accounts.provider_id, accounts.created_at, accounts.updated_at, accounts.confirmed_at, accounts.disabled_at, accounts.name, accounts.phone, sessions.expires_at, sessions.provider_id AS open_provider_id
 FROM sessions JOIN accounts ON accounts.id = sessions.account_id
 WHERE sessions.token_hash = $1 AND sessions.expires_at > $2
 `
@@ -310,6 +334,8 @@ func (q *Queries) GetSessionAccount(ctx context.Context, arg GetSessionAccountPa
 		&i.Account.UpdatedAt,
 		&i.Account.ConfirmedAt,
 		&i.Account.DisabledAt,
+		&i.Account.Name,
+		&i.Account.Phone,
 		&i.ExpiresAt,
 		&i.OpenProviderID,
 	)
@@ -372,13 +398,15 @@ func (q *Queries) ListAccountTokenTimes(ctx context.Context, arg ListAccountToke
 }
 
 const listAccountsForAdmin = `-- name: ListAccountsForAdmin :many
-SELECT a.email, a.created_at, a.confirmed_at, a.disabled_at, coalesce(p.plan, '')::text AS plan, p.open_until, coalesce(p.name, '')::text AS business, coalesce(p.slug, '')::text AS slug,
+SELECT a.email, a.name, a.phone, a.created_at, a.confirmed_at, a.disabled_at, coalesce(p.plan, '')::text AS plan, p.open_until, coalesce(p.name, '')::text AS business, coalesce(p.slug, '')::text AS slug,
        (SELECT count(*) FROM bookings b WHERE b.provider_id = p.id) AS bookings
 FROM accounts a LEFT JOIN providers p ON p.account_id = a.id OR p.id = a.provider_id ORDER BY a.id, p.id
 `
 
 type ListAccountsForAdminRow struct {
 	Email       string
+	Name        string
+	Phone       string
 	CreatedAt   time.Time
 	ConfirmedAt *time.Time
 	DisabledAt  *time.Time
@@ -401,6 +429,8 @@ func (q *Queries) ListAccountsForAdmin(ctx context.Context) ([]ListAccountsForAd
 		var i ListAccountsForAdminRow
 		if err := rows.Scan(
 			&i.Email,
+			&i.Name,
+			&i.Phone,
 			&i.CreatedAt,
 			&i.ConfirmedAt,
 			&i.DisabledAt,
@@ -421,7 +451,7 @@ func (q *Queries) ListAccountsForAdmin(ctx context.Context) ([]ListAccountsForAd
 }
 
 const lockAccount = `-- name: LockAccount :one
-SELECT id, email, password_hash, provider_id, created_at, updated_at, confirmed_at, disabled_at FROM accounts WHERE id = $1 FOR UPDATE
+SELECT id, email, password_hash, provider_id, created_at, updated_at, confirmed_at, disabled_at, name, phone FROM accounts WHERE id = $1 FOR UPDATE
 `
 
 func (q *Queries) LockAccount(ctx context.Context, id int64) (Account, error) {
@@ -436,6 +466,8 @@ func (q *Queries) LockAccount(ctx context.Context, id int64) (Account, error) {
 		&i.UpdatedAt,
 		&i.ConfirmedAt,
 		&i.DisabledAt,
+		&i.Name,
+		&i.Phone,
 	)
 	return i, err
 }
@@ -488,6 +520,21 @@ type SetAccountPasswordParams struct {
 
 func (q *Queries) SetAccountPassword(ctx context.Context, arg SetAccountPasswordParams) error {
 	_, err := q.db.Exec(ctx, setAccountPassword, arg.PasswordHash, arg.ID)
+	return err
+}
+
+const setAccountProfile = `-- name: SetAccountProfile :exec
+UPDATE accounts SET name = $1, phone = $2, updated_at = now() WHERE id = $3
+`
+
+type SetAccountProfileParams struct {
+	Name  string
+	Phone string
+	ID    int64
+}
+
+func (q *Queries) SetAccountProfile(ctx context.Context, arg SetAccountProfileParams) error {
+	_, err := q.db.Exec(ctx, setAccountProfile, arg.Name, arg.Phone, arg.ID)
 	return err
 }
 
