@@ -46,3 +46,14 @@ func TestEveryTypeHasWords(t *testing.T) {
 		}
 	}
 }
+
+// A QR code of level H can lose up to 30%; the logo must stay far below that,
+// in the middle, and off the squares in the corners (8 dots).
+func TestLogoFitsInQR(t *testing.T) {
+	for size := 21; size <= 97; size += 4 {
+		at, side := QR{Size: size}.hole()
+		if 2*at+side != size || side*side*100 > 8*size*size || at < 8 {
+			t.Errorf("%d: a hole of %d at %d", size, side, at)
+		}
+	}
+}

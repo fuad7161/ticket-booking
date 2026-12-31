@@ -38,6 +38,14 @@ func (l Lang) ShortMonth(m time.Month) string {
 	return m.String()[:3]
 }
 
+// Month is "January 2006".
+func (l Lang) Month(t time.Time) string {
+	if l == Bangla {
+		return bnMonths[t.Month()-1] + " " + l.Int(t.Year())
+	}
+	return t.Format("January 2006")
+}
+
 // Clock is "3:04 PM"; in Bangla the part of the day comes first.
 func (l Lang) Clock(t time.Time) string {
 	if l != Bangla {

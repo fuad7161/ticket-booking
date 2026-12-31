@@ -66,7 +66,7 @@ var seedData = []seedProvider{
 				params: store.CreateServiceParams{
 					Name: "Haircut", Description: "Classic cut, wash and style.", PriceMinor: price(30000),
 					DurationMinutes: 30, Capacity: 1, MaxPerBooking: 1, ReservesTime: false,
-					MinNoticeMinutes: 120, MaxAdvanceDays: 60, CancelCutoffMinutes: 1440, Preset: "appointment",
+					MinNoticeMinutes: 120, MaxAdvanceDays: 30, CancelCutoffMinutes: 1440, Preset: "appointment",
 				},
 				rules: weekly(10*60, 20*60, satToThu...),
 			},
@@ -74,7 +74,7 @@ var seedData = []seedProvider{
 				params: store.CreateServiceParams{
 					Name: "Beard trim", PriceMinor: price(15000),
 					DurationMinutes: 15, Capacity: 1, MaxPerBooking: 1, ReservesTime: false,
-					MinNoticeMinutes: 120, MaxAdvanceDays: 60, CancelCutoffMinutes: 1440, Preset: "appointment",
+					MinNoticeMinutes: 120, MaxAdvanceDays: 30, CancelCutoffMinutes: 1440, Preset: "appointment",
 				},
 				rules: weekly(10*60, 20*60, satToThu...),
 			},
@@ -89,7 +89,7 @@ var seedData = []seedProvider{
 				params: store.CreateServiceParams{
 					Name: "Morning Yoga", Description: "All levels. Bring your own mat.", PriceMinor: price(50000),
 					DurationMinutes: 60, Capacity: 20, MaxPerBooking: 5, ReservesTime: true,
-					MinNoticeMinutes: 120, MaxAdvanceDays: 60, CancelCutoffMinutes: 1440, Preset: "ticket",
+					MinNoticeMinutes: 120, MaxAdvanceDays: 30, CancelCutoffMinutes: 1440, Preset: "ticket",
 				},
 				rules: weekly(7*60, 8*60, time.Sunday, time.Tuesday, time.Thursday),
 			},
@@ -97,7 +97,7 @@ var seedData = []seedProvider{
 				params: store.CreateServiceParams{
 					Name: "Weekend Workshop: Breathing", PriceMinor: price(120000),
 					DurationMinutes: 180, Capacity: 15, MaxPerBooking: 3, ReservesTime: true,
-					MinNoticeMinutes: 120, MaxAdvanceDays: 60, CancelCutoffMinutes: 2880, Preset: "ticket",
+					MinNoticeMinutes: 120, MaxAdvanceDays: 30, CancelCutoffMinutes: 2880, Preset: "ticket",
 				},
 				oneOff: []time.Duration{15 * time.Hour, 7*24*time.Hour + 15*time.Hour}, // next two Saturdays, 15:00
 			},

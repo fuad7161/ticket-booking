@@ -255,15 +255,19 @@ func TestPlacesPerGame(t *testing.T) {
 	}
 	who, _ := e.q.ListServiceResources(e.ctx, store.ListServiceResourcesParams{ProviderID: p.ID, ServiceID: football.ID})
 	cricket := game("Cricket", 0, who[0].ID)
-	if got := e.names(p, cricket); got != "Football 1" {
+	// Both games are played there now, so "Football 1" would be confusing.
+	if got := e.names(p, cricket); got != "Ground 1" {
 		t.Errorf("cricket: %s", got)
+	}
+	if got := e.names(p, badminton); got != "Badminton 1, Badminton 2, Badminton 3, Badminton 4, Badminton 5" {
+		t.Errorf("badminton after cricket: %s", got)
 	}
 
 	// One more ground later; the ones it has stay.
 	e.save(p, football.ID, func(in *ServiceInput) {
 		in.Name, in.Minutes, in.NewPlaces, in.People = "Football", 60, 1, []int64{who[0].ID, who[1].ID}
 	}, false)
-	if got := e.names(p, football); got != "Football 1, Football 2, Football 3" {
+	if got := e.names(p, football); got != "Ground 1, Ground 2, Ground 3" {
 		t.Errorf("football after adding: %s", got)
 	}
 	for _, n := range []int{-1, 60} {

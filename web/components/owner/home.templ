@@ -2,6 +2,7 @@ package owner
 
 import (
 	"cmp"
+	"strconv"
 	"strings"
 
 	"bookingapp/internal/i18n"
@@ -365,18 +366,36 @@ templ shareBody(p Share) {
 					<p class="mt-0.5 text-brand-100">{ say(ctx, "Scan to book online") }</p>
 				</div>
 				<div class="tear"></div>
-				<div class="grid gap-4 p-5">
-					<svg viewBox={ p.QRBox } class="mx-auto w-full max-w-52 bg-white text-black" role="img" aria-label={ say(ctx, "QR code with the booking link") } shape-rendering="crispEdges"><path d={ p.QR } fill="currentColor"></path></svg>
+				<div class="grid gap-4 p-5" data-qr data-name={ p.Name } data-title={ say(ctx, "Scan to book online") } data-help={ say(ctx, "Point your phone's camera at the code.") } data-link={ p.LinkText }>
+					@qrCode(p.QR, "max-w-52")
 					<p class="text-center text-[0.9375rem] leading-snug text-ink-600">{ say(ctx, "Customers scan this, see everything you offer, and book.") }</p>
-					<a href="/share/qr.png" class="btn-secondary" download>
-						@components.Icon("save", "size-5 text-brand-600")
-						{ say(ctx, "Download the QR code") }
-					</a>
+					<div class="grid gap-1.5">
+						<a href="/share/qr.png" class="btn-secondary" download data-qr-save="small" data-qr-name={ p.slug() + "-qr.png" }>
+							@components.Icon("save", "size-5 text-brand-600")
+							{ say(ctx, "Download the QR code") }
+						</a>
+						<a href="/share/qr.png" class="text-link inline-flex min-h-11 items-center justify-self-center text-center" download data-qr-save="large" data-qr-name={ p.slug() + "-qr-print.png" }>{ say(ctx, "Big picture for printing") }</a>
+					</div>
 				</div>
 			</div>
+			<script src="/static/js/qr.js" defer></script>
 		</div>
 	</div>
 }
+
+// qrCode is the QR code with the logo in the middle.
+templ qrCode(q QR, class string) {
+	<svg viewBox={ q.Box } class={ "mx-auto w-full bg-white text-black", class } role="img" aria-label={ say(ctx, "QR code with the booking link") } shape-rendering="crispEdges">
+		<path d={ q.Path } fill="currentColor"></path>
+		if at, side := q.hole(); q.Logo != "" {
+			<rect x={ strconv.Itoa(at) } y={ strconv.Itoa(at) } width={ strconv.Itoa(side) } height={ strconv.Itoa(side) } fill="#fff"></rect>
+			<image href={ q.Logo } data-qr-logo={ q.Logo + "&print" } x={ half(at) } y={ half(at) } width={ strconv.Itoa(side - 1) } height={ strconv.Itoa(side - 1) }></image>
+		}
+	</svg>
+}
+
+// half is a little further in, so the logo doesn't touch the dots.
+func half(at int) string { return strconv.Itoa(at) + ".5" }
 
 // PosterPage fits one printed page: put it on the door or the counter.
 templ PosterPage(p Share) {
@@ -396,7 +415,7 @@ templ PosterPage(p Share) {
 					if len(p.Offers) > 0 {
 						<p class="mt-2 text-lg leading-snug font-semibold break-words text-brand-700">{ strings.Join(p.Offers, " · ") }</p>
 					}
-					<svg viewBox={ p.QRBox } class="mx-auto mt-5 w-full max-w-72 bg-white text-black" role="img" aria-label={ say(ctx, "QR code with the booking link") } shape-rendering="crispEdges"><path d={ p.QR } fill="currentColor"></path></svg>
+					@qrCode(p.QR, "mt-5 max-w-72")
 				</div>
 				<div class="border-t-2 border-dashed border-ink-300 px-5 py-5">
 					<p class="text-lg font-bold break-all text-ink-950">{ p.LinkText }</p>

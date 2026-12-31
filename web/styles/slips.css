@@ -137,6 +137,9 @@
   .choice.is-on {
     @apply bg-brand-700 text-white ring-brand-700;
   }
+  .choice.is-none {
+    @apply bg-transparent font-normal text-ink-500 ring-ink-200;
+  }
   .part {
     @apply mt-5 text-base font-semibold text-ink-600;
   }

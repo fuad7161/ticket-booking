@@ -152,6 +152,8 @@ func (s *Service) AddSession(ctx context.Context, providerID, serviceID, personI
 		return Invalid{"session": i18n.Say("There is already a session at that time.")}
 	case errors.Is(err, booking.ErrTimeTaken):
 		return Invalid{"session": i18n.Say("Something else is planned then: a booking, another session or time off.")}
+	case errors.Is(err, schedule.ErrSwitchedOff):
+		return Invalid{"session": i18n.Say("This is switched off on that day. Switch it on in the calendar first.")}
 	case errors.Is(err, schedule.ErrServiceArchived):
 		return Invalid{"session": i18n.Say("This service is hidden. Show it to customers first.")}
 	case errors.Is(err, schedule.ErrNotDoingService), errors.Is(err, schedule.ErrNotFound):

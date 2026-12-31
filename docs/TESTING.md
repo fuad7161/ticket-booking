@@ -168,6 +168,8 @@ Run this before every release.
 | ☐ | 5.7b Logo everywhere | View as customer, Share, the poster | The logo is on each. After **Remove** it is gone |
 | ☐ | 5.7c Details | Fill in every field, then view as customer and book | About, address with a map, note and links are on the page. The address and note are on the booking too |
 | ☐ | 5.7d Bad links | Website `hello`, Facebook `a b` | The tab with the problem opens with a red dot and a message, and nothing you typed is lost |
+| ☐ | 5.7e Exact spot | **Location → Choose on the map**, on a phone at the shop: **Use my location**, move the map to the door, **Use this spot**, Save. View as customer → Get directions | Far out, **Use this spot** can't be tapped. Google Maps leads to that door |
+| ☐ | 5.7f No location | Refuse when the browser asks for your location | A message says so, and moving the map still works |
 
 ### Services
 | ✓ | Test | Steps | You should see |
@@ -185,7 +187,7 @@ Run this before every release.
 | ☐ | 5.18 Ask the kind | Owner E: first service | "What do you offer?" with two cards |
 
 ### Advanced settings
-Open a service → **Advanced settings**. The usual values are: no break, 2 hours before, 60 days ahead, 24 hours to cancel or move.
+Open a service → **Advanced settings**. The usual values are: no break, 2 hours before, 30 days ahead, 24 hours to cancel or move.
 
 | ✓ | Test | Steps | You should see |
 |---|---|---|---|
@@ -215,7 +217,8 @@ Open a service → **Advanced settings**. The usual values are: no break, 2 hour
 | ☐ | 5.34 Rename | Change a name | The new name on the customer's page |
 | ☐ | 5.35 Stop | **Stop bookings**, then **Bring back** | Not offered while stopped. Bookings stay |
 | ☐ | 5.36 Two grounds | Owner C: Football with 2 grounds | Two teams can book 20:00, a third can't |
-| ☐ | 5.37 Same ground, two games | Add Cricket → **Grounds I already have** → ground 1 | Football on ground 1 at 20:00 blocks Cricket there |
+| ☐ | 5.37 Same ground, two games | Add Cricket → **Grounds I already have** → ground 1 (they are chosen and ticked from the start) | Football on ground 1 at 20:00 blocks Cricket there |
+| ☐ | 5.37a Same place, two names | Add Badminton with **New grounds**: 2. Then **Calendar** → **Join them** → "The same as…" → **Join them** | One name for each real ground, and the bookings are still there. If one ground already had two bookings at the same time, both stay, and Today lists the second one so you can contact the customer |
 
 ### Time off
 | ✓ | Test | Steps | You should see |
@@ -281,6 +284,21 @@ Bookings you add yourself may start very soon, or have started already. That mak
 | ☐ | 7.3 Search | Part of a name, the last digits of a phone, a code | The booking |
 | ☐ | 7.4 Excel | **Download all bookings (for Excel)** | A file with all bookings, readable in Bangla too |
 
+### Calendar: what is open on each day
+Use owner C with Football and Cricket on the same 3 grounds.
+
+| ✓ | Test | Steps | You should see |
+|---|---|---|---|
+| ☐ | 7.4a Month | **Calendar** | Every day shows how many grounds are open for each game. Arrows go to other months |
+| ☐ | 7.4b Some off | Tap a day. Switch off 2 grounds under Cricket and 1 under Football | That day says Football 2/3 and Cricket 1/3, in yellow. The other days don't change |
+| ☐ | 7.4c The customer | Open that day on the customer's page | "2 free" at each time for football, "1 free" for cricket |
+| ☐ | 7.4d One time | Tap a ground's name, then a time | Only that time is off. Tap again: it is back |
+| ☐ | 7.4e With a booking | Switch off a ground that is booked that day | The booking **stays**. Nobody else can book it |
+| ☐ | 7.4f By ground | **Grounds** above the list | Each ground with its games |
+| ☐ | 7.4g Other hours | **Other hours on this day**: 15:00 to 17:00 | Only that date changes |
+| ☐ | 7.4h More days | **Do the same on more days** → every such weekday this month | Those days look the same |
+| ☐ | 7.4i Next month | Go to a day more than 30 days ahead | "Customers can book this day from…". You can already switch things off |
+
 ### Phone and walk-in bookings
 | ✓ | Test | Steps | You should see |
 |---|---|---|---|
@@ -329,9 +347,9 @@ Bookings you add yourself may start very soon, or have started already. That mak
 |---|---|---|---|
 | ☐ | 8.1 Copy | **Copy link**, paste it | The right address. The button needs HTTPS or `localhost` |
 | ☐ | 8.2 WhatsApp | **Share on WhatsApp** | A ready message with the link |
-| ☐ | 8.3 QR code | **Download the QR code** | A sharp picture |
+| ☐ | 8.3 QR code | **Download the QR code**, then **Big picture for printing** | A small and a big picture: the code with your logo in the middle, and below it the name, "Scan to book online" and the link |
 | ☐ | 8.4 Poster | **Print a poster → Print** | One page: name, services, QR code, address |
-| ☐ | 8.5 Scan | Scan the **live** site's code with a phone | The booking page. A `localhost` code doesn't open on another phone |
+| ☐ | 8.5 Scan | Scan the **live** site's code with a phone | The booking page. A `localhost` code doesn't open on another phone. Try the printed poster and the downloaded picture too, with a logo |
 | ☐ | 8.6 View as customer | Tap it | The public page |
 
 ---

@@ -15,6 +15,7 @@ type OpenTime struct {
 	Start, End time.Time // UTC
 	Capacity   int
 	Left       int // spots left; 0 means full
+	Choices    int // set by AnyOf: how many people or places are free then
 }
 
 // OpenTimes lists the service's times inside the online booking window, in
@@ -128,10 +129,17 @@ func AnyOf(times []OpenTime) []OpenTime {
 	var out []OpenTime
 	for _, t := range times { // ordered by start
 		if n := len(out); n > 0 && out[n-1].Start.Equal(t.Start) {
+			choices := out[n-1].Choices
 			if t.Left > out[n-1].Left {
 				out[n-1] = t
 			}
+			if out[n-1].Choices = choices; t.Left > 0 {
+				out[n-1].Choices++
+			}
 			continue
+		}
+		if t.Choices = 0; t.Left > 0 {
+			t.Choices = 1
 		}
 		out = append(out, t)
 	}

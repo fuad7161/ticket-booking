@@ -161,6 +161,24 @@ type Customer struct {
 	AnonymizedAt *time.Time
 }
 
+type DayHour struct {
+	ProviderID  int64
+	ServiceID   int64
+	Day         time.Time
+	StartMinute int16
+	EndMinute   int16
+	CreatedAt   time.Time
+}
+
+type DayOff struct {
+	ProviderID  int64
+	ServiceID   int64
+	ResourceID  int64
+	Day         time.Time
+	StartMinute *int16
+	CreatedAt   time.Time
+}
+
 type EmailLog struct {
 	ID        int64
 	ToHash    []byte
@@ -208,6 +226,8 @@ type Provider struct {
 	Website       string
 	Facebook      string
 	Instagram     string
+	MapLat        *float64
+	MapLng        *float64
 }
 
 type ProviderLogo struct {

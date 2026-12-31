@@ -227,6 +227,26 @@
     }
   }
 
+  /* ---------- the map to choose a spot; Leaflet draws inside .map-view ---------- */
+  .map-box {
+    @apply m-0 h-dvh max-h-none w-full max-w-none flex-col bg-white text-ink-950 sm:m-auto sm:h-[min(44rem,92dvh)] sm:max-w-3xl sm:rounded-3xl;
+  }
+  .map-box[open] {
+    @apply flex;
+  }
+  .map-box::backdrop {
+    background: rgb(10 30 22 / 0.5);
+  }
+  .map-view {
+    @apply relative isolate min-h-0 flex-1 bg-ink-100;
+  }
+  .map-pin {
+    @apply pointer-events-none absolute bottom-1/2 left-1/2 z-[1100] h-12 -translate-x-1/2 fill-brand-600 stroke-white stroke-2 drop-shadow-md;
+  }
+  .map-pin circle {
+    @apply fill-white stroke-none;
+  }
+
   /* The customer's page, small, filled in while the owner types. */
   .preview {
     @apply overflow-hidden rounded-2xl border border-ink-200 bg-paper shadow-lift;
@@ -242,5 +262,194 @@
   }
   .preview .slip {
     @apply min-h-20;
+  }
+}
+
+/* Leaflet's own styles are in no layer, so these can't be either. */
+.map-box .map-view .leaflet-container {
+  font: inherit;
+}
+.map-box .map-view .leaflet-control-zoom a {
+  width: 2.75rem;
+  height: 2.75rem;
+  line-height: 2.75rem;
+  color: var(--color-ink-950);
+}
+.map-box .map-view .leaflet-control-attribution {
+  font-size: 0.875rem;
+}
+
+/* ---------- the calendar: a month, and one day with its switches ---------- */
+@layer components {
+  .split-day {
+    @apply @4xl:grid-cols-[minmax(0,1fr)_22rem];
+  }
+  .month-box {
+    @apply @container overflow-hidden rounded-xl border border-ink-200 bg-white shadow-card;
+  }
+  .month-bar {
+    @apply flex items-center justify-between gap-3 px-3 py-2.5 @xl:px-5 @xl:py-3.5;
+  }
+  .month {
+    @apply grid grid-cols-7;
+  }
+  .month-weekday {
+    @apply border-b border-ink-200 pb-1.5 text-center text-sm font-medium text-ink-600 @xl:px-2 @xl:text-left;
+  }
+  .month-day {
+    @apply relative flex min-h-16 min-w-0 flex-col items-center gap-1 border-r border-b border-ink-200 px-0.5 py-1.5 text-sm leading-tight text-ink-950 transition-colors @xl:min-h-29 @xl:items-stretch @xl:px-1.5;
+  }
+  .month-day:nth-child(7n) {
+    @apply border-r-0;
+  }
+  a.month-day:hover {
+    @apply bg-ink-50;
+  }
+  a.month-day:focus-visible {
+    @apply z-10;
+    outline-offset: -3px;
+  }
+  .month-day.is-blank {
+    @apply bg-ink-50;
+  }
+  .month-day.is-past {
+    @apply bg-ink-50 text-ink-500;
+  }
+  .month-day.is-on {
+    @apply bg-brand-50;
+    box-shadow: inset 0 0 0 2px var(--color-brand-600);
+  }
+  .month-number {
+    @apply grid size-7 flex-none place-items-center rounded-full text-base font-bold tabular-nums @xl:-ml-0.5;
+  }
+  .is-today .month-number {
+    @apply bg-brand-700 text-white;
+  }
+  .month-short {
+    @apply min-w-7 rounded-md px-1 text-center text-sm font-semibold whitespace-nowrap tabular-nums @xl:hidden;
+  }
+  .month-lines {
+    @apply hidden grid-cols-[minmax(0,1fr)] gap-0.5 @xl:grid;
+  }
+  .month-line {
+    @apply flex items-baseline justify-between gap-1 rounded-md bg-brand-50 px-1.5 py-0.5 text-brand-800;
+  }
+  .month-line b {
+    @apply flex-none font-semibold tabular-nums;
+  }
+  .is-on .month-line {
+    @apply bg-white;
+  }
+  .month-line.line-some, .is-on .month-line.line-some {
+    @apply bg-sun-100 text-sun-900;
+  }
+  .month-line.line-off, .is-on .month-line.line-off {
+    @apply bg-ink-100 text-ink-600;
+  }
+  .month-line.line-full, .is-on .month-line.line-full {
+    @apply bg-ink-700 text-white;
+  }
+  /* Customers can't book it yet. */
+  .is-later .month-short, .is-later .month-line, .tone-later {
+    @apply bg-transparent text-ink-600 ring-1 ring-ink-300 ring-inset;
+  }
+  .month-booked {
+    @apply hidden px-1.5 text-ink-600 @xl:mt-auto @xl:block;
+  }
+  .month-key {
+    @apply flex flex-wrap gap-x-4 gap-y-1 px-3 py-3 text-sm text-ink-700 @xl:px-5;
+  }
+  .month-key li {
+    @apply inline-flex items-center gap-1.5;
+  }
+  .month-key .tone {
+    @apply size-3.5 rounded;
+  }
+  .tone-open {
+    @apply bg-brand-100 text-brand-800;
+  }
+  .tone-some {
+    @apply bg-sun-300 text-sun-900;
+  }
+  .tone-full {
+    @apply bg-ink-700 text-white;
+  }
+  .tone-off {
+    @apply bg-ink-200 text-ink-700;
+  }
+  .tone-closed {
+    @apply text-ink-500;
+  }
+
+  .day-plan {
+    @apply scroll-mt-20;
+  }
+  .day-copy {
+    @apply rounded-xl border border-ink-200 bg-white px-4 py-1 shadow-card sm:px-5;
+  }
+  .day-tabs {
+    @apply grid grid-cols-2 bg-ink-50;
+  }
+  .day-tabs a {
+    @apply relative grid min-h-12 place-items-center px-2 text-center font-semibold text-ink-600 hover:text-ink-950;
+  }
+  .day-tabs [aria-current] {
+    @apply bg-white text-brand-800;
+  }
+  .day-tabs [aria-current]::after {
+    content: "";
+    @apply absolute inset-x-0 bottom-0 h-[3px] bg-brand-600;
+  }
+  .switch[aria-checked="true"] {
+    @apply bg-brand-600 before:translate-x-5;
+  }
+  /* The switch stays beside the name while the times open below both. */
+  .day-item {
+    @apply relative px-4 sm:px-5;
+  }
+  .day-item > .switch {
+    @apply absolute top-4 right-4 sm:right-5;
+  }
+  .day-item summary {
+    @apply flex min-h-15 cursor-pointer list-none items-center gap-2 py-2;
+  }
+  .day-item:has(> .switch) summary {
+    @apply pr-16;
+  }
+  .day-item-text {
+    @apply text-[0.9375rem] leading-snug text-ink-600;
+  }
+  .item-off .day-item-text, .item-closed .day-item-text {
+    @apply text-ink-500;
+  }
+  .day-item-mark {
+    @apply flex-none text-ink-500 transition-transform;
+  }
+  .day-item details[open] .day-item-mark {
+    @apply rotate-90;
+  }
+  .day-times-list {
+    @apply grid grid-cols-3 gap-1.5 pt-0.5 pb-4;
+  }
+  .day-time {
+    @apply grid min-h-13 min-w-0 place-content-center rounded-lg px-1 py-1.5 text-center text-[0.9375rem] leading-tight font-semibold tabular-nums ring-1 ring-ink-200 ring-inset;
+  }
+  .day-time small {
+    @apply mt-0.5 block truncate text-sm font-medium;
+  }
+  .day-time.is-free {
+    @apply bg-brand-50 text-brand-800 ring-brand-300 hover:bg-brand-100;
+  }
+  .day-time.is-off {
+    @apply bg-white text-ink-500 ring-ink-300 hover:bg-ink-50;
+  }
+  .day-time.is-booked {
+    @apply bg-ink-700 text-white ring-ink-700;
+  }
+  .day-time.is-taken, .day-time.is-away {
+    @apply bg-sun-100 text-sun-900 ring-sun-300;
+  }
+  .day-time.is-past, .day-time.is-cancelled {
+    @apply bg-ink-50 text-ink-500;
   }
 }

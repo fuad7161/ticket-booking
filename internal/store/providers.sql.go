@@ -78,7 +78,7 @@ const createProvider = `-- name: CreateProvider :one
 INSERT INTO providers (slug, name, timezone, currency, phone, business_type, account_id, plan, open_until)
 VALUES ($1, $2, $3, $4, $5, coalesce(nullif($6::text, ''), 'other'),
         $7, coalesce(nullif($8::text, ''), 'none'), $9)
-RETURNING id, slug, name, timezone, currency, phone, created_at, updated_at, archived_at, business_type, max_upcoming, account_id, plan, open_until, shown_together, logo, about, whatsapp, email, address, directions, map_link, visit_note, website, facebook, instagram
+RETURNING id, slug, name, timezone, currency, phone, created_at, updated_at, archived_at, business_type, max_upcoming, account_id, plan, open_until, shown_together, logo, about, whatsapp, email, address, directions, map_link, visit_note, website, facebook, instagram, map_lat, map_lng
 `
 
 type CreateProviderParams struct {
@@ -137,6 +137,8 @@ func (q *Queries) CreateProvider(ctx context.Context, arg CreateProviderParams) 
 		&i.Website,
 		&i.Facebook,
 		&i.Instagram,
+		&i.MapLat,
+		&i.MapLng,
 	)
 	return i, err
 }
@@ -298,7 +300,7 @@ func (q *Queries) GetLogo(ctx context.Context, slug string) (GetLogoRow, error) 
 }
 
 const getProvider = `-- name: GetProvider :one
-SELECT id, slug, name, timezone, currency, phone, created_at, updated_at, archived_at, business_type, max_upcoming, account_id, plan, open_until, shown_together, logo, about, whatsapp, email, address, directions, map_link, visit_note, website, facebook, instagram FROM providers WHERE id = $1
+SELECT id, slug, name, timezone, currency, phone, created_at, updated_at, archived_at, business_type, max_upcoming, account_id, plan, open_until, shown_together, logo, about, whatsapp, email, address, directions, map_link, visit_note, website, facebook, instagram, map_lat, map_lng FROM providers WHERE id = $1
 `
 
 func (q *Queries) GetProvider(ctx context.Context, id int64) (Provider, error) {
@@ -331,12 +333,14 @@ func (q *Queries) GetProvider(ctx context.Context, id int64) (Provider, error) {
 		&i.Website,
 		&i.Facebook,
 		&i.Instagram,
+		&i.MapLat,
+		&i.MapLng,
 	)
 	return i, err
 }
 
 const getProviderBySlug = `-- name: GetProviderBySlug :one
-SELECT id, slug, name, timezone, currency, phone, created_at, updated_at, archived_at, business_type, max_upcoming, account_id, plan, open_until, shown_together, logo, about, whatsapp, email, address, directions, map_link, visit_note, website, facebook, instagram FROM providers WHERE slug = $1
+SELECT id, slug, name, timezone, currency, phone, created_at, updated_at, archived_at, business_type, max_upcoming, account_id, plan, open_until, shown_together, logo, about, whatsapp, email, address, directions, map_link, visit_note, website, facebook, instagram, map_lat, map_lng FROM providers WHERE slug = $1
 `
 
 func (q *Queries) GetProviderBySlug(ctx context.Context, slug string) (Provider, error) {
@@ -369,6 +373,8 @@ func (q *Queries) GetProviderBySlug(ctx context.Context, slug string) (Provider,
 		&i.Website,
 		&i.Facebook,
 		&i.Instagram,
+		&i.MapLat,
+		&i.MapLng,
 	)
 	return i, err
 }
@@ -705,7 +711,7 @@ func (q *Queries) ListTakenSlugs(ctx context.Context, slugs []string) ([]string,
 }
 
 const lockProvider = `-- name: LockProvider :one
-SELECT id, slug, name, timezone, currency, phone, created_at, updated_at, archived_at, business_type, max_upcoming, account_id, plan, open_until, shown_together, logo, about, whatsapp, email, address, directions, map_link, visit_note, website, facebook, instagram FROM providers WHERE id = $1 FOR NO KEY UPDATE
+SELECT id, slug, name, timezone, currency, phone, created_at, updated_at, archived_at, business_type, max_upcoming, account_id, plan, open_until, shown_together, logo, about, whatsapp, email, address, directions, map_link, visit_note, website, facebook, instagram, map_lat, map_lng FROM providers WHERE id = $1 FOR NO KEY UPDATE
 `
 
 // One settings change at a time per business. NO KEY UPDATE, so bookings
@@ -740,6 +746,8 @@ func (q *Queries) LockProvider(ctx context.Context, id int64) (Provider, error) 
 		&i.Website,
 		&i.Facebook,
 		&i.Instagram,
+		&i.MapLat,
+		&i.MapLng,
 	)
 	return i, err
 }
@@ -940,9 +948,10 @@ const updateProvider = `-- name: UpdateProvider :one
 UPDATE providers
 SET name = $1, phone = $2, timezone = $3, currency = $4, business_type = $5, max_upcoming = $6,
     about = $7, whatsapp = $8, email = $9, address = $10, directions = $11, map_link = $12,
-    visit_note = $13, website = $14, facebook = $15, instagram = $16, updated_at = now()
-WHERE id = $17
-RETURNING id, slug, name, timezone, currency, phone, created_at, updated_at, archived_at, business_type, max_upcoming, account_id, plan, open_until, shown_together, logo, about, whatsapp, email, address, directions, map_link, visit_note, website, facebook, instagram
+    map_lat = $13, map_lng = $14,
+    visit_note = $15, website = $16, facebook = $17, instagram = $18, updated_at = now()
+WHERE id = $19
+RETURNING id, slug, name, timezone, currency, phone, created_at, updated_at, archived_at, business_type, max_upcoming, account_id, plan, open_until, shown_together, logo, about, whatsapp, email, address, directions, map_link, visit_note, website, facebook, instagram, map_lat, map_lng
 `
 
 type UpdateProviderParams struct {
@@ -958,6 +967,8 @@ type UpdateProviderParams struct {
 	Address      string
 	Directions   string
 	MapLink      string
+	MapLat       *float64
+	MapLng       *float64
 	VisitNote    string
 	Website      string
 	Facebook     string
@@ -979,6 +990,8 @@ func (q *Queries) UpdateProvider(ctx context.Context, arg UpdateProviderParams) 
 		arg.Address,
 		arg.Directions,
 		arg.MapLink,
+		arg.MapLat,
+		arg.MapLng,
 		arg.VisitNote,
 		arg.Website,
 		arg.Facebook,
@@ -1013,6 +1026,8 @@ func (q *Queries) UpdateProvider(ctx context.Context, arg UpdateProviderParams) 
 		&i.Website,
 		&i.Facebook,
 		&i.Instagram,
+		&i.MapLat,
+		&i.MapLng,
 	)
 	return i, err
 }

@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"regexp"
+	"strings"
 	"testing"
 
 	businesses "bookingapp/internal/business"
@@ -106,6 +107,30 @@ func TestBusinessInfo(t *testing.T) {
 	o.goesTo(o.do("POST", "/business", form), "/business?saved&tab=location")
 	s.want(o.do("GET", "/business?saved&tab=location", nil), 200, `value="location" class="sr-only" checked`)
 	s.want(o.do("GET", "/business?tab=nonsense", nil), 200, `value="profile" class="sr-only" checked`)
+}
+
+func TestMapPin(t *testing.T) {
+	s := newSite(t)
+	o, p := s.owner("a@example.com", "Pin Shop")
+	form := url.Values{"name": {"Pin Shop"}, "phone": {"01711-000010"}, "address": {"Road 2"}, "map_pin": {"23.7806,90.4193"}, "tab": {"location"}}
+	o.goesTo(o.do("POST", "/business", form), "/business?saved&tab=location")
+	s.want(s.get("/"+p.Slug), 200, "maps/dir/?api=1&amp;destination=23.7806%2C90.4193", "Get directions")
+	s.want(o.do("GET", "/business", nil), 200, `value="23.7806,90.4193"`, `data-saved="23.7806,90.4193"`, `data-start="23.8103,90.4125"`)
+	form.Set("map_pin", `1,2"><script>`)
+	s.want(o.do("POST", "/business", form), 422, "on the map again", `value="location" class="sr-only" checked`)
+
+	// Only the owner's page may load the map.
+	const tiles = "https://tile.openstreetmap.org"
+	for _, rec := range []*httptest.ResponseRecorder{o.do("GET", "/business", nil), o.do("POST", "/business", form)} {
+		if !strings.Contains(rec.Header().Get("Content-Security-Policy"), "img-src 'self' data: "+tiles+";") {
+			t.Error("the map is blocked")
+		}
+	}
+	for _, path := range []string{"/" + p.Slug, "/"} {
+		if strings.Contains(s.get(path).Header().Get("Content-Security-Policy"), tiles) {
+			t.Errorf("%s may load the map", path)
+		}
+	}
 }
 
 func TestAccountProfile(t *testing.T) {

@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -16,6 +17,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"bookingapp/internal/booking"
+	businesses "bookingapp/internal/business"
 	"bookingapp/internal/i18n"
 	"bookingapp/internal/platform/phone"
 	"bookingapp/internal/store"
@@ -52,12 +54,16 @@ func newBusiness(l i18n.Lang, p store.Provider) (business, error) {
 		Phone: phone.Display(p.Phone), Tel: "tel:" + p.Phone,
 		WhatsApp: public.WhatsApp(cmp.Or(p.Whatsapp, p.Phone), ""), Zone: public.Zone(l, p.Timezone),
 		Email: p.Email, About: p.About, Address: p.Address, Directions: p.Directions, VisitNote: p.VisitNote,
-		Map: mapURL(p), Website: p.Website, WebsiteText: siteName(p.Website), Facebook: p.Facebook, Instagram: p.Instagram,
+		Map: mapURL(p), Pinned: p.MapLat != nil, Website: p.Website, WebsiteText: siteName(p.Website), Facebook: p.Facebook, Instagram: p.Instagram,
 	}}, nil
 }
 
-// mapURL opens the owner's own pin, or a search for the address.
+// mapURL is the way to the spot chosen on the map, or the owner's own link, or
+// a search for the address.
 func mapURL(p store.Provider) string {
+	if pin := businesses.Pin(p.MapLat, p.MapLng); pin != "" {
+		return "https://www.google.com/maps/dir/?" + url.Values{"api": {"1"}, "destination": {pin}}.Encode()
+	}
 	if p.MapLink != "" || p.Address == "" {
 		return p.MapLink
 	}
@@ -214,7 +220,13 @@ func (p who) param() string {
 // times keeps the chosen person's times, or merges everyone's.
 func (p who) times(all []booking.OpenTime) []booking.OpenTime {
 	if p.chosen == nil {
-		return booking.AnyOf(all)
+		merged := booking.AnyOf(all)
+		if len(p.all) < 2 { // nothing to count
+			for i := range merged {
+				merged[i].Choices = 0
+			}
+		}
+		return merged
 	}
 	return booking.With(all, p.chosen.ID)
 }
@@ -264,7 +276,7 @@ func (s *Server) servicePage(w http.ResponseWriter, r *http.Request) {
 // day with free times when none (or nonsense) was asked for.
 func (s *Server) picker(b business, svc store.Service, who who, times []booking.OpenTime, pageURL, date string) public.Picker {
 	now := s.Clock.Now().In(b.loc)
-	with := who.param()
+	with, everyone := who.param(), times
 	times = who.times(times)
 	p := public.Picker{
 		URL: pageURL, With: with, Zone: b.view.Zone,
@@ -299,7 +311,9 @@ func (s *Server) picker(b business, svc store.Service, who who, times []booking.
 		p.Choices = append(p.Choices, public.Choice{ID: "with-any", Name: b.lang.T("Any available"), URL: pickerURL(pageURL, date, "any"), Selected: with == ""})
 		for _, r := range who.all {
 			id := strconv.FormatInt(r.ID, 10)
-			p.Choices = append(p.Choices, public.Choice{ID: "with-" + id, Name: r.Name, URL: pickerURL(pageURL, date, id), Selected: with == id})
+			p.Choices = append(p.Choices, public.Choice{ID: "with-" + id, Name: r.Name, URL: pickerURL(pageURL, date, id), Selected: with == id, None: !slices.ContainsFunc(everyone, func(t booking.OpenTime) bool {
+				return t.ResourceID == r.ID && t.Left > 0 && t.Start.In(b.loc).Format(dateFormat) == date
+			})})
 		}
 		if with == "" {
 			with = "any"
@@ -351,8 +365,11 @@ func timeOption(b business, t booking.OpenTime, serviceURL, with string, withDat
 	if withDate {
 		o.Text = b.lang.DateTime(local)
 	}
-	if t.Capacity > 1 {
+	switch {
+	case t.Capacity > 1:
 		o.Spots = spotsLeft(b.lang, t.Left)
+	case t.Choices > 0:
+		o.Spots = b.lang.F("%d free", t.Choices)
 	}
 	return o
 }

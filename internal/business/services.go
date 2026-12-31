@@ -39,7 +39,7 @@ type ServiceInput struct {
 
 // Defaults are the starting values of the two kinds of service.
 func Defaults(group bool) ServiceInput {
-	in := ServiceInput{Minutes: 30, Spots: 1, MaxPerBooking: 1, NoticeMinutes: 120, AdvanceDays: 60, CutoffMinutes: 1440}
+	in := ServiceInput{Minutes: 30, Spots: 1, MaxPerBooking: 1, NoticeMinutes: 120, AdvanceDays: 30, CutoffMinutes: 1440}
 	if group {
 		in.Group, in.Minutes, in.Spots, in.MaxPerBooking = true, 60, 20, 5
 	}
@@ -134,7 +134,7 @@ func (s *Service) SaveService(ctx context.Context, providerID, id int64, in Serv
 		}
 
 		if in.NewPlaces > 0 {
-			made, err := makePlaces(ctx, q, p, people, unused, name, in.NewPlaces)
+			made, err := makePlaces(ctx, q, p, people, unused, does, name, in.NewPlaces)
 			if err != nil {
 				return err
 			}
@@ -173,6 +173,9 @@ func (s *Service) SaveService(ctx context.Context, providerID, id int64, in Serv
 				return err
 			}
 		}
+		if err := nameShared(ctx, q, p); err != nil {
+			return err
+		}
 		return booking.AuditTx(ctx, q, providerID, booking.Provider, action, "service", svc.ID, before,
 			map[string]any{"service": svc, "people": does})
 	})
@@ -198,7 +201,7 @@ func unusedPlaceholder(ctx context.Context, q *store.Queries, p store.Provider, 
 // makePlaces adds n people or places called "Badminton 1", "Badminton 2".
 // The one a business starts with counts as the first when it is unused, and
 // gets such a name too as soon as customers could see it next to others.
-func makePlaces(ctx context.Context, q *store.Queries, p store.Provider, people []store.Resource, unused *store.Resource, service string, n int) ([]int64, error) {
+func makePlaces(ctx context.Context, q *store.Queries, p store.Provider, people []store.Resource, unused *store.Resource, does []int64, service string, n int) ([]int64, error) {
 	t := FindType(p.BusinessType)
 	all, err := q.ListResources(ctx, p.ID)
 	if err != nil {
@@ -210,12 +213,13 @@ func makePlaces(ctx context.Context, q *store.Queries, p store.Provider, people 
 	}
 	name := func(service string) string {
 		noun := t.Noun
+		if noun == "" && t.Place != "" && slices.ContainsFunc(all, func(r store.Resource) bool {
+			return slices.Contains(does, r.ID) && strings.HasPrefix(r.Name, t.Place+" ") && numbered.MatchString(r.Name)
+		}) {
+			noun = t.Place // its other places have such names, see nameShared
+		}
 		if noun == "" {
-			noun, _, _ = strings.Cut(service, ",") // "Football, 2 hours"
-			if r := []rune(noun); len(r) > 80 {
-				noun = string(r[:80])
-			}
-			noun = strings.TrimSpace(noun)
+			noun = placeNoun(service)
 		}
 		for i := 1; ; i++ {
 			candidate := strings.TrimSpace(fmt.Sprintf("%s %d", noun, i))
@@ -257,6 +261,15 @@ func makePlaces(ctx context.Context, q *store.Queries, p store.Provider, people 
 		out = append(out, r.ID)
 	}
 	return out, nil
+}
+
+// placeNoun is "Football" for "Football, 2 hours".
+func placeNoun(service string) string {
+	noun, _, _ := strings.Cut(service, ",")
+	if r := []rune(noun); len(r) > 80 {
+		noun = string(r[:80])
+	}
+	return strings.TrimSpace(noun)
 }
 
 // firstServiceOf names the oldest service a person or place does.

@@ -140,7 +140,7 @@ Reschedule is not a status: it moves the booking to another slot of the same ser
 - ⬜ Payments: none, pay at venue
 - ✅ Owners pay a monthly subscription per business; the first is free for 3 months (PLAN.md M6.5)
 - ⬜ Confirm presets: Appointment (cap 1, max 1) / Ticket (cap 20, max 5)
-- ⬜ Defaults: min notice 2h, max advance 60 days, cancel cut-off 24h, buffer 0
+- ⬜ Defaults: min notice 2h, max advance 30 days, cancel cut-off 24h, buffer 0
 - ⬜ Group tickets: one code per booking
 - ⬜ Confirm the state machine
 - ⬜ Sketch the 8 key screens
@@ -286,7 +286,7 @@ SyncAll(ctx, log)   // daily river job
 |---|---|
 | `ErrSlotFull` / `ErrTimeTaken` | "Sorry, that time was just taken. Here are the nearest free times." |
 | `ErrTooFewSpots` | "Only 3 spots left. Want to book 3?" |
-| `ErrTooLate` / `ErrTooEarly` | "Bookings for this time closed 2 hours before start." / "Booking opens 60 days ahead." |
+| `ErrTooLate` / `ErrTooEarly` | "Bookings for this time closed 2 hours before start." / "Booking opens 30 days ahead." |
 | `ErrCancelClosed` | "Online cancellation closed 24h before. Please call {phone}." |
 | `ErrTooMany` | "You can book up to 5 at a time." |
 | `ErrSlotUnavailable` | "This time is no longer offered. Here are the nearest free times." |

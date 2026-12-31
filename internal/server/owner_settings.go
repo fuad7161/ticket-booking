@@ -147,7 +147,7 @@ func (s *Server) sharePage(w http.ResponseWriter, r *http.Request, o owned) {
 		return
 	}
 	link, text := s.publicLink(o)
-	path, size, err := qrPath(link)
+	code, err := shareQR(o, link)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -168,7 +168,7 @@ func (s *Server) sharePage(w http.ResponseWriter, r *http.Request, o owned) {
 	}
 	s.render(w, r, http.StatusOK, owner.SharePage(owner.Share{
 		Nav: o.nav("share"), Next: next, Mail: mail, MailSent: sent, New: r.URL.Query().Has("new"), Name: o.Name, Logo: o.view.Logo, Link: link, LinkText: text, Path: o.view.URL,
-		QR: path, QRBox: public.QRBox(size), Several: len(all) > 1, Together: o.ShownTogether, Saved: r.URL.Query().Has("saved"),
+		QR: code, Several: len(all) > 1, Together: o.ShownTogether, Saved: r.URL.Query().Has("saved"),
 		WhatsApp: public.WhatsApp("", o.lang.F("Book %s online: %s", o.Name, link)),
 	}))
 }
@@ -180,13 +180,14 @@ func (o owned) businessForm(s *Server, d businesses.Details, upcoming string) ow
 		Nav: o.nav("business"), Details: d, Types: typeOptions(o.lang, d.Type), Upcoming: upcoming,
 		Kind:     o.BusinessType,
 		LinkText: text, Place: o.view.Zone, Currency: o.Currency,
+		SavedPin: businesses.Pin(o.MapLat, o.MapLng), MapStart: businesses.MapStart(o.Timezone),
 	}
 }
 
 func (o owned) savedForm(s *Server) owner.BusinessForm {
 	d := businesses.Details{
 		Name: o.Name, Phone: o.view.Phone, Type: o.BusinessType,
-		About: o.About, Email: o.Email, Address: o.Address, Directions: o.Directions, MapLink: o.MapLink,
+		About: o.About, Email: o.Email, Address: o.Address, Directions: o.Directions, MapLink: o.MapLink, MapPin: businesses.Pin(o.MapLat, o.MapLng),
 		VisitNote: o.VisitNote, Website: o.Website, Facebook: o.Facebook, Instagram: o.Instagram,
 	}
 	if o.Whatsapp != "" {
@@ -197,6 +198,7 @@ func (o owned) savedForm(s *Server) owner.BusinessForm {
 
 func (s *Server) businessDetails(w http.ResponseWriter, r *http.Request, o owned) {
 	f := o.savedForm(s)
+	allowMap(w)
 	f.Saved, f.Open = r.URL.Query().Has("saved"), r.URL.Query().Get("tab")
 	s.render(w, r, http.StatusOK, owner.BusinessPage(f))
 }
@@ -209,7 +211,7 @@ func (s *Server) saveBusiness(w http.ResponseWriter, r *http.Request, o owned) {
 	d := businesses.Details{
 		Name: form.Get("name"), Phone: form.Get("phone"), Type: cmp.Or(form.Get("type"), o.BusinessType),
 		About: form.Get("about"), WhatsApp: form.Get("whatsapp"), Email: form.Get("email"),
-		Address: form.Get("address"), Directions: form.Get("directions"), MapLink: form.Get("map_link"), VisitNote: form.Get("visit_note"),
+		Address: form.Get("address"), Directions: form.Get("directions"), MapLink: form.Get("map_link"), MapPin: form.Get("map_pin"), VisitNote: form.Get("visit_note"),
 		Website: form.Get("website"), Facebook: form.Get("facebook"), Instagram: form.Get("instagram"),
 	}
 	if form.Has("upcoming") { // not on the form: stays as it is
@@ -220,6 +222,7 @@ func (s *Server) saveBusiness(w http.ResponseWriter, r *http.Request, o owned) {
 	switch {
 	case errors.As(err, &invalid):
 		f := o.businessForm(s, d, form.Get("upcoming"))
+		allowMap(w)
 		f.Errors, f.Open = invalid.In(o.lang), form.Get("tab")
 		s.render(w, r, http.StatusUnprocessableEntity, owner.BusinessPage(f))
 	case err != nil:
@@ -397,11 +400,9 @@ func (s *Server) newServicePage(w http.ResponseWriter, r *http.Request, o owned)
 		s.fail(w, r, err)
 		return
 	}
-	if f.Ask == owner.AskWhere { // choosing is a decision: nothing ticked yet
-		for i := range f.People {
-			f.People[i].On = false
-		}
-	}
+	// Usually the same grounds are used for another game. Starting there also
+	// makes the mistake a small one: too few times, not two bookings at once.
+	f.UseExisting = f.Ask == owner.AskWhere
 	if t.ID == "other" {
 		f.Back = "/services/new"
 	} else if group {

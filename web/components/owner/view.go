@@ -5,6 +5,7 @@ package owner
 import (
 	"context"
 	"strconv"
+	"strings"
 
 	"bookingapp/internal/business"
 )
@@ -15,7 +16,7 @@ type Nav struct {
 	Logo     string // the business's own; empty: none
 	Words    Words  // what this type of business calls things
 	Path     string // the public page: /{slug}
-	Current  string // "today", "week", "services" or anything else, which is under "more"
+	Current  string // "today", "calendar", "week", "services" or anything else, which is under "more"
 	Date     string // the day on the screen, for "Add booking"
 	Pays     bool   // subscriptions are on: show them, and the other businesses
 }
@@ -381,6 +382,21 @@ type TimeOff struct {
 
 type TimeOffRow struct{ When, Who, Note, RemoveURL string }
 
+// QR is the code that opens a business's page.
+type QR struct {
+	Path, Box string
+	Size      int
+	Logo      string // in the middle; empty: none
+}
+
+// hole is the white square for the logo: where it starts and its side, in dots
+// of the code. About a fifth of the side hides 5% of the code, far below what
+// it can lose.
+func (q QR) hole() (at, side int) {
+	side = q.Size*22/100 | 1 // odd, like the code, so it is in the middle
+	return (q.Size - side) / 2, side
+}
+
 // Share is "Your page is ready" and the poster.
 type Share struct {
 	Nav                        Nav
@@ -391,11 +407,14 @@ type Share struct {
 	Name, Link, LinkText, Path string
 	Logo                       string
 	WhatsApp                   string
-	QR, QRBox                  string
+	QR                         QR
 	Offers                     []string // what customers can book, on the poster
 	Several                    bool     // the owner has other businesses
 	Together, Saved            bool     // they are listed on each other's pages
 }
+
+// slug names the files.
+func (p Share) slug() string { return strings.TrimPrefix(p.Path, "/") }
 
 // BusinessForm is "Business details".
 type BusinessForm struct {
@@ -407,6 +426,9 @@ type BusinessForm struct {
 	Open             string // the tab to open; empty: the first
 	Saved            bool
 	Errors           map[string]string
+
+	SavedPin string // the spot on the map that is saved
+	MapStart string // where the map opens without one
 
 	LinkText, Place, Currency string // what can't be changed
 }
@@ -509,4 +531,119 @@ func (d Day) line() string {
 		return d.Full
 	}
 	return d.Full + " · " + d.Summary
+}
+
+// Month is the owner's calendar: every day of a month with what can be
+// booked, and one of its days in detail.
+type Month struct {
+	Nav        Nav
+	Title      string // "January 2027"
+	Prev, Next string
+	Weekdays   []string
+	Days       []MonthDay
+	Later      bool   // some of it can't be booked yet
+	Unit       string // what the numbers count: "Grounds"; empty: free times
+	Day        DayPlan
+}
+
+// MonthDay is one square. A blank one only fills the first week.
+type MonthDay struct {
+	Blank, Selected, Today, Past bool
+	Later                        bool // customers can't book it yet
+	ID, URL, Number              string
+	Label                        string // all of it, read out loud
+	Tone                         string // see the Tone constants
+	Short                        string // "3", "2/3", "Full"
+	Lines                        []MonthLine
+	More                         string // "+2 more"
+	Booked                       string // "4 booked"
+}
+
+// MonthLine is one service on one day.
+type MonthLine struct{ Name, Text, Tone string }
+
+// How open a day, or a part of it, is.
+const (
+	ToneOpen   = "open"
+	ToneSome   = "some" // part of it is switched off
+	ToneOff    = "off"  // switched off, or time off
+	ToneClosed = "closed"
+	ToneFull   = "full"
+)
+
+// DayPlan is one day: every service with every person or place, and a switch
+// for each.
+type DayPlan struct {
+	Date, Title string
+	Note        string // "Customers can book this day from 3 February."
+	Shared      string // how many places there really are
+	JoinURL     string // when some of them may be the same place
+	Bookings    string // "4 bookings"
+	BookingsURL string
+	ByPlace     bool
+	Tabs        []Tab // by service or by place; empty when there is only one way
+	Groups      []DayGroup
+	All         DaySwitch
+	Copy        []Option // other days to do the same on
+	Alert, Done string
+}
+
+// DaySwitch turns something on or off.
+type DaySwitch struct {
+	Set  string // what a tap asks for; empty: nothing to switch
+	On   bool
+	What string // for people who don't see it
+}
+
+// DayGroup is one service with its places, or one place with its services.
+type DayGroup struct {
+	ID          string
+	Title, Text string
+	Switch      DaySwitch
+	Rows        []DayItem
+	Single      bool // one row that says the same: only its times are shown
+	Hours       *DayHoursOnce
+	SessionsURL string // a class: add a one-time session
+}
+
+// DayItem is one service with one person or place.
+type DayItem struct {
+	Key         string
+	Title, Text string
+	Tone        string
+	Switch      DaySwitch
+	Open        bool // its times are on the screen
+	Times       []DayTime
+}
+
+// DayTime is one start time.
+type DayTime struct {
+	ID, Text, State string
+	Kind            string // "free", "off", or anything that can't be switched
+	Set             string
+	What            string
+}
+
+// DayHoursOnce is the form for other hours on one day.
+type DayHoursOnce struct {
+	ID       string
+	From, To string
+	Special  bool // it has them now
+	Many     bool // offer to set them for every service
+	Open     bool
+}
+
+// JoinForm says which people or places are really the same one.
+type JoinForm struct {
+	Nav   Nav
+	Rows  []JoinRow
+	Error string
+	Left  []BookingLine // joined, but these clash with another booking
+}
+
+// JoinRow is one person or place.
+type JoinRow struct {
+	Field, Name string
+	Does        []string
+	Others      []Option
 }

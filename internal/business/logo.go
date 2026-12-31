@@ -21,6 +21,7 @@ const (
 	MaxLogoBytes = 5 << 20
 
 	logoSide      = 512        // pixels; enough for a poster
+	smallSide     = 192        // inside a QR code on a screen
 	maxLogoPixels = 16_000_000 // more would take too much memory to open
 	bigLogo       = 150 << 10  // photos above this are kept as JPEG
 )
@@ -67,6 +68,43 @@ func setLogoVersion(ctx context.Context, q *store.Queries, p store.Provider, ver
 	}
 	return booking.AuditTx(ctx, q, p.ID, booking.Provider, "provider.logo", "provider", p.ID,
 		map[string]any{"logo": p.Logo}, map[string]any{"logo": version})
+}
+
+// LogoForQR is a saved logo for the middle of a QR code, as a PNG: without
+// empty edges, because there is little room, and light unless it is for print.
+func LogoForQR(picture []byte, print bool) ([]byte, error) {
+	src, _, err := image.Decode(bytes.NewReader(picture))
+	if err != nil {
+		return nil, err
+	}
+	side := smallSide
+	if print {
+		side = logoSide
+	}
+	var out bytes.Buffer
+	err = png.Encode(&out, shrink(trim(src), side))
+	return out.Bytes(), err
+}
+
+// trim cuts off edges that are white or see-through.
+func trim(src image.Image) image.Image {
+	b := src.Bounds()
+	var seen image.Rectangle
+	for y := b.Min.Y; y < b.Max.Y; y++ {
+		for x := b.Min.X; x < b.Max.X; x++ {
+			r, g, bl, a := src.At(x, y).RGBA()
+			if min(r, g, bl)+0xffff-a < 0xf500 { // on white paper
+				seen = seen.Union(image.Rect(x, y, x+1, y+1))
+			}
+		}
+	}
+	part, ok := src.(interface {
+		SubImage(image.Rectangle) image.Image
+	})
+	if !ok || seen.Empty() {
+		return src
+	}
+	return part.SubImage(seen)
 }
 
 // drawLogo reads a PNG or JPEG and returns it at most logoSide wide and high.

@@ -113,7 +113,9 @@ templ place(b Business) {
 		if b.Directions != "" {
 			<p class="mt-1 whitespace-pre-line wrap-anywhere text-ink-600">{ b.Directions }</p>
 		}
-		if b.Map != "" {
+		if b.Pinned {
+			@outside(b.Map, say(ctx, "Get directions"))
+		} else if b.Map != "" {
 			@outside(b.Map, say(ctx, "Open the map"))
 		}
 	}

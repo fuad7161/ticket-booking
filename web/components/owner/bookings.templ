@@ -12,6 +12,9 @@ templ dayHeader(d Day) {
 		if !d.IsToday {
 			<a href="/dashboard" class="btn-secondary btn-sm">{ say(ctx, "Go to today") }</a>
 		}
+		if d.CanCancel {
+			<a href={ templ.SafeURL("/calendar?date=" + d.Date + "#day-plan") } class="btn-secondary btn-sm">{ say(ctx, "What's open") }</a>
+		}
 		@steps(d.Prev, d.Next, say(ctx, "Day before"), say(ctx, "Next day"))
 	}
 }
@@ -183,6 +186,7 @@ templ RemindButton(b BookingRow) {
 // WeekPage is the week at a glance, and search.
 templ WeekPage(w Week) {
 	@shell(say(ctx, "Week")+": "+w.Nav.Business, w.Nav) {
+		@monthOrWeek(false)
 		<form method="get" action="/bookings" role="search" class="relative mb-6 max-w-xl">
 			<label for="q" class="sr-only">{ say(ctx, "Find a booking") }</label>
 			<input id="q" name="q" type="search" maxlength="100" placeholder={ say(ctx, "Name, phone or code") } class="input pr-14" value={ w.Query }/>

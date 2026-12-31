@@ -846,68 +846,6 @@ func (q *Queries) ListUnblockedSessionsIn(ctx context.Context, arg ListUnblocked
 	return items, nil
 }
 
-const lockFutureRuleSlots = `-- name: LockFutureRuleSlots :many
-SELECT slots.id, slots.provider_id, slots.service_id, slots.resource_id, slots.start_time, slots.end_time, slots.busy_until, slots.capacity, slots.booked_count, slots.reserves_time, slots.status, slots.origin, slots.cancel_reason, slots.created_at, slots.updated_at, (bb.id IS NOT NULL)::boolean AS has_block
-FROM slots
-LEFT JOIN busy_blocks bb ON bb.slot_id = slots.id
-WHERE slots.provider_id = $1
-  AND slots.service_id = $2
-  AND slots.origin = 'rule'
-  AND slots.start_time > $3
-ORDER BY slots.id
-FOR UPDATE OF slots
-`
-
-type LockFutureRuleSlotsParams struct {
-	ProviderID int64
-	ServiceID  int64
-	After      time.Time
-}
-
-type LockFutureRuleSlotsRow struct {
-	Slot     Slot
-	HasBlock bool
-}
-
-// Generator: the service's future rule-made slots, locked in ID order, with
-// whether each one currently holds a busy block.
-func (q *Queries) LockFutureRuleSlots(ctx context.Context, arg LockFutureRuleSlotsParams) ([]LockFutureRuleSlotsRow, error) {
-	rows, err := q.db.Query(ctx, lockFutureRuleSlots, arg.ProviderID, arg.ServiceID, arg.After)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []LockFutureRuleSlotsRow{}
-	for rows.Next() {
-		var i LockFutureRuleSlotsRow
-		if err := rows.Scan(
-			&i.Slot.ID,
-			&i.Slot.ProviderID,
-			&i.Slot.ServiceID,
-			&i.Slot.ResourceID,
-			&i.Slot.StartTime,
-			&i.Slot.EndTime,
-			&i.Slot.BusyUntil,
-			&i.Slot.Capacity,
-			&i.Slot.BookedCount,
-			&i.Slot.ReservesTime,
-			&i.Slot.Status,
-			&i.Slot.Origin,
-			&i.Slot.CancelReason,
-			&i.Slot.CreatedAt,
-			&i.Slot.UpdatedAt,
-			&i.HasBlock,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const lockSlots = `-- name: LockSlots :many
 SELECT id, provider_id, service_id, resource_id, start_time, end_time, busy_until, capacity, booked_count, reserves_time, status, origin, cancel_reason, created_at, updated_at FROM slots
 WHERE provider_id = $1 AND id = ANY($2::bigint[])

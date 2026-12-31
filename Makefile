@@ -6,6 +6,7 @@ export
 
 TAILWIND_VERSION := v4.3.5
 HTMX_VERSION     := 2.0.11
+LEAFLET_VERSION  := 1.9.4
 ANEK_VERSION     := 5.3.1
 FONTS            := web/static/fonts/anek-latin-latin-wght-normal.woff2 web/static/fonts/anek-bangla-bengali-wght-normal.woff2
 TAILWIND         := bin/tailwindcss
@@ -24,7 +25,7 @@ help: ## Show this help
 # ---------- setup ----------
 
 .PHONY: setup
-setup: .env tools web/static/js/htmx.min.js $(FONTS) db-up generate migrate ## First-time setup: env file, tools, database, generated code
+setup: .env tools web/static/js/htmx.min.js web/static/js/leaflet.js web/static/css/leaflet.css $(FONTS) db-up generate migrate ## First-time setup: env file, tools, database, generated code
 	@echo "Setup done. Run: make dev"
 
 .env:
@@ -49,6 +50,10 @@ $(TAILWIND):
 
 web/static/js/htmx.min.js:
 	curl -sSL -o $@ https://unpkg.com/htmx.org@$(HTMX_VERSION)/dist/htmx.min.js
+
+# The map where owners choose their spot (committed; loaded when they open it).
+web/static/js/leaflet.js web/static/css/leaflet.css:
+	curl -sSLf https://unpkg.com/leaflet@$(LEAFLET_VERSION)/dist/$(@F) | sed '/^\/\/# sourceMappingURL/d' > $@
 
 # One font family for English and Bangla (committed; served by our own origin
 # because the CSP only allows 'self').

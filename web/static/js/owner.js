@@ -76,6 +76,13 @@
     if (field) setTimeout(function () { field.scrollIntoView({ block: "center" }); field.focus(); }, 0);
   });
 
+  // The calendar is drawn again after every switch: what was open stays open.
+  document.addEventListener("htmx:configRequest", function (e) {
+    var open = document.querySelectorAll("#calendar details[open][data-key]");
+    if (!open.length || !e.detail.path.startsWith("/calendar") || e.detail.verb === "get") return;
+    e.detail.parameters.set("open", Array.prototype.map.call(open, function (d) { return d.dataset.key; }).join(","));
+  });
+
   // Start with the place that has the browser's timezone.
   var zone = document.querySelector("[data-detect-zone]");
   if (zone) {

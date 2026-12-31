@@ -30,7 +30,8 @@ type Details struct {
 	Email                        string
 	Address                      string
 	Directions                   string // "Second floor, next to the pharmacy"
-	MapLink                      string // empty: a search for the address
+	MapPin                       string // the spot chosen on the map, see Pin
+	MapLink                      string // instead of a pin; neither: a search for the address
 	VisitNote                    string // what to know before coming
 	Website, Facebook, Instagram string
 }
@@ -48,7 +49,7 @@ func (s *Service) Update(ctx context.Context, providerID int64, d Details) error
 		}
 		return booking.AuditTx(ctx, q, p.ID, booking.Provider, "provider.update", "provider", p.ID, detailsAudit(store.UpdateProviderParams{
 			Name: p.Name, Phone: p.Phone, BusinessType: p.BusinessType, MaxUpcoming: p.MaxUpcoming,
-			About: p.About, Whatsapp: p.Whatsapp, Email: p.Email, Address: p.Address, Directions: p.Directions, MapLink: p.MapLink,
+			About: p.About, Whatsapp: p.Whatsapp, Email: p.Email, Address: p.Address, Directions: p.Directions, MapLink: p.MapLink, MapLat: p.MapLat, MapLng: p.MapLng,
 			VisitNote: p.VisitNote, Website: p.Website, Facebook: p.Facebook, Instagram: p.Instagram,
 		}), detailsAudit(next))
 	})
@@ -57,7 +58,7 @@ func (s *Service) Update(ctx context.Context, providerID int64, d Details) error
 func detailsAudit(p store.UpdateProviderParams) map[string]any {
 	return map[string]any{
 		"name": p.Name, "phone": p.Phone, "type": p.BusinessType, "max_upcoming": p.MaxUpcoming,
-		"about": p.About, "whatsapp": p.Whatsapp, "email": p.Email, "address": p.Address, "directions": p.Directions, "map_link": p.MapLink,
+		"about": p.About, "whatsapp": p.Whatsapp, "email": p.Email, "address": p.Address, "directions": p.Directions, "map_link": p.MapLink, "map_pin": Pin(p.MapLat, p.MapLng),
 		"visit_note": p.VisitNote, "website": p.Website, "facebook": p.Facebook, "instagram": p.Instagram,
 	}
 }
@@ -108,6 +109,16 @@ func (d Details) check(p store.Provider) (store.UpdateProviderParams, error) {
 	var ok bool
 	if out.MapLink, ok = webLink(d.MapLink); !ok {
 		v["map_link"] = i18n.Say("Paste the link from your map app. It starts with https://")
+	}
+	if out.MapLat, out.MapLng, ok = readPin(d.MapPin); !ok {
+		v["map_pin"] = i18n.Say("Choose the spot on the map again.")
+	}
+	if out.MapLat != nil && out.MapLink != "" { // only one counts: the new one
+		if out.MapLink != p.MapLink {
+			out.MapLat, out.MapLng = nil, nil
+		} else {
+			out.MapLink = ""
+		}
 	}
 	if out.Website, ok = webLink(d.Website); !ok {
 		v["website"] = i18n.Say("Enter a web address, like example.com.")

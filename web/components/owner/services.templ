@@ -107,14 +107,14 @@ templ ServicePage(f ServiceForm) {
 						case AskWhere:
 							<fieldset class="where">
 								<legend class="label">{ f.Words.People }</legend>
-								<label class="check"><input type="radio" name="where" value="new" checked?={ !f.UseExisting }/> { sayf(ctx, "New %s", strings.ToLower(f.Words.People)) }</label>
-								<div class="where-new mb-3">
-									@countField(f, f.Words.Count)
-								</div>
 								<label class="check"><input type="radio" name="where" value="have" checked?={ f.UseExisting }/> { sayf(ctx, "%s I already have", f.Words.People) }</label>
-								<div class="where-have">
+								<div class="where-have mb-3">
 									<p class="field-help">{ sayf(ctx, "Choose this if the same %s is also used for something else. It can't be booked twice at the same time.", f.Words.Person) }</p>
 									@peopleBoxes(f)
+								</div>
+								<label class="check"><input type="radio" name="where" value="new" checked?={ !f.UseExisting }/> { sayf(ctx, "New %s", strings.ToLower(f.Words.People)) }</label>
+								<div class="where-new">
+									@countField(f, f.Words.Count)
 								</div>
 								@fieldError("people", f.Errors)
 							</fieldset>
@@ -546,6 +546,9 @@ templ PeoplePage(p People) {
 					<p class="field-error" role="alert">{ p.Error }</p>
 				} else {
 					<p class="field-help">{ say(ctx, "Starts with your open hours. You can change that later.") }</p>
+				}
+				if len(p.Rows) > 1 {
+					<a href="/people/join" class="text-link mt-3 inline-flex min-h-11 items-center">{ say(ctx, "Same place, two names?") }</a>
 				}
 			</form>
 		</div>

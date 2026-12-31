@@ -22,6 +22,7 @@ type Business struct {
 	About, Address, Directions, VisitNote string
 	Email, Website, WebsiteText           string
 	Map, Facebook, Instagram              string
+	Pinned                                bool // Map is the way to the exact spot
 }
 
 // place reports that customers can be told where to go.
@@ -84,6 +85,7 @@ type Choice struct {
 	URL      string
 	Name     string
 	Selected bool
+	None     bool // nothing free on the chosen day
 }
 
 // Move is the extra state of a picker that moves a booking.

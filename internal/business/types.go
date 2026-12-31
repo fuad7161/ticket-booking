@@ -16,6 +16,9 @@ type Type struct {
 	// Noun names places made from a number: "Barber 1". Empty: the service's
 	// own name, "Badminton 1".
 	Noun string
+	// Place names places several services share, where Noun is empty:
+	// "Football 1" becomes "Ground 1" once it is used for cricket too.
+	Place string
 }
 
 // Types are the choices at setup, in order. The last one fits anything.
@@ -27,8 +30,8 @@ var Types = []Type{
 	{ID: "dentist", Noun: "Dentist", Minutes: 30, Opens: 10, Closes: 20},
 	{ID: "physio", Noun: "Therapist", Minutes: 30, Opens: 9, Closes: 20},
 	{ID: "vet", Noun: "Doctor", Minutes: 30, Opens: 10, Closes: 20},
-	{ID: "turf", OwnPlaces: true, Minutes: 60, Opens: 8, Closes: 23, Daily: true},
-	{ID: "cricket", OwnPlaces: true, Minutes: 60, Opens: 8, Closes: 23, Daily: true},
+	{ID: "turf", OwnPlaces: true, Place: "Ground", Minutes: 60, Opens: 8, Closes: 23, Daily: true},
+	{ID: "cricket", OwnPlaces: true, Place: "Ground", Minutes: 60, Opens: 8, Closes: 23, Daily: true},
 	{ID: "badminton", OwnPlaces: true, Noun: "Court", Minutes: 60, Opens: 8, Closes: 23, Daily: true},
 	{ID: "swimming", Group: true, Minutes: 60, Opens: 8, Closes: 20},
 	{ID: "yoga", Group: true, Minutes: 60, Opens: 9, Closes: 17},

@@ -38,11 +38,16 @@ templ TimePicker(p Picker) {
 							hx-get={ c.URL }
 							hx-target="#picker"
 							hx-swap="outerHTML"
-							class={ "choice", templ.KV("is-on", c.Selected) }
+							class={ "choice", templ.KV("is-on", c.Selected), templ.KV("is-none", c.None && !c.Selected) }
 							if c.Selected {
 								aria-current="true"
 							}
-						>{ c.Name }</a>
+						>
+							{ c.Name }
+							if c.None {
+								<span class="sr-only">{ say(ctx, "No free times on this day.") }</span>
+							}
+						</a>
 					}
 				</div>
 			</nav>

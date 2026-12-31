@@ -2,6 +2,7 @@ package server
 
 import (
 	"bytes"
+	"image"
 	"image/png"
 	"net/url"
 	"strings"
@@ -54,6 +55,36 @@ func TestOneQRForEverything(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.want(s.get("/"+dbox.Slug), 404)
+}
+
+// The logo is in the code, as a light copy.
+func TestLogoInQR(t *testing.T) {
+	s := newSite(t)
+	o, p := s.owner("a@example.com", "QR Shop")
+	svc := o.newService(service("one", "Haircut"))
+	s.want(o.do("POST", svc+"/hours", url.Values{"open-3": {"1"}, "from-3": {"10:00"}, "to-3": {"14:00"}}), 303)
+	s.wantNot(s.want(o.do("GET", "/share", nil), 200, "data-qr", "Scan to book online", p.Slug+"-qr.png"), "<image")
+	s.want(o.do("GET", "/share/logo", nil), 404)
+
+	var file bytes.Buffer
+	if err := png.Encode(&file, image.NewNRGBA(image.Rect(0, 0, 900, 600))); err != nil {
+		t.Fatal(err)
+	}
+	o.goesTo(o.upload(file.Bytes(), false), "/business?saved")
+	src := "/share/logo?v=" + s.business(p.Slug).Logo
+	for _, page := range []string{"/share", "/share/poster"} {
+		s.want(o.do("GET", page, nil), 200, `<image href="`+src+`"`, src+"&amp;print")
+	}
+	w := o.do("GET", src, nil)
+	size, _, err := image.DecodeConfig(w.Body)
+	if err != nil || size.Width != 192 || size.Height != 127 || !strings.Contains(w.Header().Get("Cache-Control"), "immutable") {
+		t.Errorf("got %v, %v, %v", size, err, w.Header())
+	}
+	if strings.Contains(o.do("GET", "/share/logo?v=old", nil).Header().Get("Cache-Control"), "immutable") {
+		t.Error("an old address keeps the new logo")
+	}
+	stranger := &visitor{site: s}
+	stranger.goesTo(stranger.do("GET", "/share/logo", nil), "/login?next=%2Fshare%2Flogo")
 }
 
 func TestLinkIsUnique(t *testing.T) {

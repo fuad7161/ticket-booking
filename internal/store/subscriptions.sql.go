@@ -97,7 +97,7 @@ func (q *Queries) InsertSubscriptionPayment(ctx context.Context, arg InsertSubsc
 
 const listAccountProviders = `-- name: ListAccountProviders :many
 
-SELECT p.id, p.slug, p.name, p.timezone, p.currency, p.phone, p.created_at, p.updated_at, p.archived_at, p.business_type, p.max_upcoming, p.account_id, p.plan, p.open_until, p.shown_together, p.logo, p.about, p.whatsapp, p.email, p.address, p.directions, p.map_link, p.visit_note, p.website, p.facebook, p.instagram FROM providers p JOIN accounts a ON a.id = $1::bigint AND (p.account_id = a.id OR p.id = a.provider_id)
+SELECT p.id, p.slug, p.name, p.timezone, p.currency, p.phone, p.created_at, p.updated_at, p.archived_at, p.business_type, p.max_upcoming, p.account_id, p.plan, p.open_until, p.shown_together, p.logo, p.about, p.whatsapp, p.email, p.address, p.directions, p.map_link, p.visit_note, p.website, p.facebook, p.instagram, p.map_lat, p.map_lng FROM providers p JOIN accounts a ON a.id = $1::bigint AND (p.account_id = a.id OR p.id = a.provider_id)
 ORDER BY p.id
 `
 
@@ -139,6 +139,8 @@ func (q *Queries) ListAccountProviders(ctx context.Context, accountID int64) ([]
 			&i.Website,
 			&i.Facebook,
 			&i.Instagram,
+			&i.MapLat,
+			&i.MapLng,
 		); err != nil {
 			return nil, err
 		}

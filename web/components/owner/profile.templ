@@ -50,7 +50,7 @@ func (f BusinessForm) sections(ctx context.Context) []section {
 	return openSection([]section{
 		{ID: partProfile, Icon: "briefcase", Name: say(ctx, "Profile"), Fields: []string{"name", "type", "about"}},
 		{ID: partContact, Icon: "phone", Name: say(ctx, "Contact"), Fields: []string{"phone", "whatsapp", "email", "website", "facebook", "instagram"}},
-		{ID: partLocation, Icon: "pin", Name: say(ctx, "Location"), Fields: []string{"address", "directions", "map_link", "visit_note"}},
+		{ID: partLocation, Icon: "pin", Name: say(ctx, "Location"), Fields: []string{"address", "map_pin", "directions", "map_link", "visit_note"}},
 		{ID: partBookings, Icon: "calendar", Name: say(ctx, "Bookings"), Fields: []string{"upcoming"}},
 	}, f.Open, f.Errors)
 }
@@ -160,6 +160,7 @@ templ BusinessPage(f BusinessForm) {
 			</div>
 			@profilePreview(f)
 		</div>
+		@mapBox()
 	}
 }
 
@@ -195,9 +196,10 @@ templ detailsForm(f BusinessForm) {
 			}
 			@pane(say(ctx, "Where you are"), say(ctx, "Also on every booking, so nobody gets lost.")) {
 				@textArea("address", say(ctx, "Address"), "", say(ctx, "House 12, Road 7, Gulshan 1, Dhaka"), f.Address, 300, f.Errors)
+				@pinField(f)
 				<div class="grid gap-5 @2xl:grid-cols-2">
 					@textField("directions", "door", say(ctx, "How to find you"), "", f.Directions, 300, field("text", "", say(ctx, "Second floor, next to the pharmacy")), f.Errors)
-					@textField("map_link", "pin", say(ctx, "Map link"), say(ctx, "Tap Share in your map app and copy the link. Without it we search for your address."), f.MapLink, 500, field("text", "url", "https://"), f.Errors)
+					@textField("map_link", "pin", say(ctx, "Map link"), say(ctx, "Instead of the spot on the map: tap Share in your map app and copy the link."), f.MapLink, 500, field("text", "url", "https://"), f.Errors)
 				</div>
 				<div class="border-t border-ink-200 pt-5">
 					@textArea("visit_note", say(ctx, "What to know before coming"), "", say(ctx, "Come 10 minutes early. Pay by cash or bKash. Free parking."), f.VisitNote, 600, f.Errors)
@@ -223,6 +225,63 @@ templ detailsForm(f BusinessForm) {
 		</div>
 		@foot(say(ctx, "Save changes"))
 	</form>
+}
+
+// pinField is the exact spot of the business. map.js shows it and opens the
+// map; without a script the map link does the same.
+templ pinField(f BusinessForm) {
+	<div data-map data-start={ f.MapStart } data-saved={ f.SavedPin } hidden>
+		<input id="map_pin" type="hidden" name="map_pin" value={ f.MapPin }/>
+		<div class="flex flex-wrap items-center gap-x-4 gap-y-3 rounded-xl bg-ink-50 p-4 sm:p-5">
+			<span class="row-icon size-12">
+				@components.Icon("pin", "size-6")
+			</span>
+			<div class="min-w-0 flex-1 basis-48" aria-live="polite">
+				<p class="font-bold text-ink-950">{ say(ctx, "Your exact spot") }</p>
+				<p data-pin="none" class="setting-text">{ say(ctx, "Choose it on the map, and customers get directions to your door.") }</p>
+				<p data-pin="new" class="setting-text font-semibold text-brand-700" hidden>{ say(ctx, "Spot chosen. Save your changes to keep it.") }</p>
+				<p data-pin="saved" class="setting-text" hidden>{ say(ctx, "Chosen. Customers get directions to your door.") }</p>
+			</div>
+			<div class="flex flex-wrap gap-2 max-sm:w-full">
+				<button type="button" class="btn-secondary btn-sm max-sm:flex-1" data-map-open>
+					@components.Icon("pin", "size-5 text-brand-600")
+					<span data-pin="none">{ say(ctx, "Choose on the map") }</span>
+					<span data-pin="some" hidden>{ say(ctx, "Change") }</span>
+				</button>
+				<button type="button" class="btn-secondary btn-sm text-stop" data-map-remove data-pin="some" hidden>{ say(ctx, "Remove") }</button>
+			</div>
+		</div>
+		@fieldError("map_pin", f.Errors)
+	</div>
+}
+
+// mapBox is the map to choose a spot: it moves under a pin that stays in the
+// middle, which is easier with a thumb than dragging a pin.
+templ mapBox() {
+	<dialog id="map-box" class="map-box" aria-labelledby="map-title">
+		<div class="flex items-start justify-between gap-3 p-4 sm:px-5">
+			<div class="min-w-0">
+				<h2 id="map-title" class="text-lg leading-snug font-bold">{ say(ctx, "Where is your business?") }</h2>
+				<p class="setting-text">{ say(ctx, "Move the map until the pin is on your door.") }</p>
+			</div>
+			<button type="button" class="pick-close" data-map-close aria-label={ say(ctx, "Close") }>×</button>
+		</div>
+		<div class="map-view">
+			<div class="size-full" data-map-view aria-label={ say(ctx, "Map") }></div>
+			<svg class="map-pin" viewBox="0 0 32 42" aria-hidden="true">
+				<path d="M16 41C12 33 2 26 2 16a14 14 0 0 1 28 0c0 10-10 17-14 25Z"></path>
+				<circle cx="16" cy="16" r="5"></circle>
+			</svg>
+		</div>
+		<div class="grid gap-3 p-4 sm:px-5">
+			<p class="min-h-6 leading-snug text-ink-700" role="status" data-map-note></p>
+			<div class="flex flex-wrap gap-2 sm:justify-end">
+				<button type="button" class="btn-secondary flex-1 sm:flex-none" data-map-here hidden>{ say(ctx, "Use my location") }</button>
+				<button type="button" class="btn-primary flex-1 sm:flex-none" data-map-use disabled>{ say(ctx, "Use this spot") }</button>
+			</div>
+		</div>
+	</dialog>
+	<script src="/static/js/map.js" defer></script>
 }
 
 // LogoForm is the top of the page: the logo, the name, and what is still

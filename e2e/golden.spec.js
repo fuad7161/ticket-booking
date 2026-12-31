@@ -139,6 +139,17 @@ test("a business opens, a customer books, moves and cancels, the owner runs the 
   await look("day");
   await page.goto("/bookings");
   await look("week");
+
+  // The month: switch that day off for customers, then on again.
+  await page.goto("/calendar?date=" + day);
+  await look("calendar");
+  const whole = page.locator("#day-plan .switch").first();
+  await whole.click();
+  await expect(page.locator("#day-" + day)).toContainText("Off");
+  await look("calendar-off");
+  await whole.click();
+  await expect(page.locator("#day-" + day)).not.toContainText("Off");
+  await page.goto("/bookings");
   await page.fill("#q", "karim");
   await page.press("#q", "Enter");
   await expect(page.locator("main")).toContainText("Karim");
@@ -173,9 +184,34 @@ test("a business opens, a customer books, moves and cancels, the owner runs the 
   await page.getByRole("button", { name: "Save changes" }).click();
   await page.waitForURL("**/business?saved&tab=location");
   await look("business-logo");
+
+  // The exact spot, on a stand-in for the map: tests never load the real one.
+  await page.route("https://tile.openstreetmap.org/**", (r) => r.fulfill({ path: "../web/static/icon-180.png" }));
+  await page.context().grantPermissions(["geolocation"]);
+  await page.context().setGeolocation({ latitude: 23.780573, longitude: 90.419312, accuracy: 10 });
+  await page.getByRole("button", { name: "Choose on the map" }).click();
+  await expect(page.locator("[data-map-note]")).toContainText("Zoom in"); // too far out for a door
+  await expect(page.getByRole("button", { name: "Use this spot" })).toBeDisabled();
+  await page.getByRole("button", { name: "Use my location" }).click();
+  await expect(page.getByRole("button", { name: "Use this spot" })).toBeEnabled();
+  await look("map");
+  await page.getByRole("button", { name: "Use this spot" }).click();
+  await expect(page.locator("#map_pin")).toHaveValue(/^23\.7805\d*,90\.4193\d*$/);
+  await page.getByRole("button", { name: "Save changes" }).click();
+  await expect(page.getByText("Chosen. Customers get directions")).toBeVisible();
+  await page.goto("/share");
+  await expect(page.locator("[data-qr] image")).toHaveAttribute("href", /share\/logo/);
+  for (const [name, file] of [["Download the QR code", /-qr\.png$/], ["Big picture for printing", /-qr-print\.png$/]]) {
+    const saved = page.waitForEvent("download");
+    await page.getByRole("link", { name }).click();
+    expect((await saved).suggestedFilename()).toMatch(file);
+    expect((await saved).url()).toMatch(/^blob:/); // drawn here, not the plain code
+  }
+  await look("qr");
   await customer.goto(shop.link);
   await expect(customer.locator("main img")).toBeVisible();
   await expect(customer.locator("main")).toContainText("House 12, Road 7");
+  await expect(customer.getByRole("link", { name: "Get directions" })).toHaveAttribute("href", /destination=23\.7805\d*%2C90\.4193/);
   await see("shop-logo");
 });
 

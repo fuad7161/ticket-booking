@@ -25,19 +25,6 @@ WHERE provider_id = @provider_id AND id = ANY(@ids::bigint[])
 ORDER BY id
 FOR UPDATE;
 
--- name: LockFutureRuleSlots :many
--- Generator: the service's future rule-made slots, locked in ID order, with
--- whether each one currently holds a busy block.
-SELECT sqlc.embed(slots), (bb.id IS NOT NULL)::boolean AS has_block
-FROM slots
-LEFT JOIN busy_blocks bb ON bb.slot_id = slots.id
-WHERE slots.provider_id = @provider_id
-  AND slots.service_id = @service_id
-  AND slots.origin = 'rule'
-  AND slots.start_time > @after
-ORDER BY slots.id
-FOR UPDATE OF slots;
-
 -- name: AddBookedCount :one
 -- The CHECK constraint refuses anything below 0 or above capacity.
 UPDATE slots

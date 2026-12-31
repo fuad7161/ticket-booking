@@ -5,6 +5,7 @@ import (
 	"errors"
 	"image"
 	"image/color"
+	"image/draw"
 	"image/gif"
 	"image/jpeg"
 	"image/png"
@@ -52,13 +53,13 @@ func TestDetails(t *testing.T) {
 		t.Errorf("got %+v", got)
 	}
 	bad := Details{
-		Name: "", Phone: "1", WhatsApp: "2", Email: "x", MapLink: "x", Website: "x", Facebook: "a b", Instagram: "a b", Upcoming: 101,
+		Name: "", Phone: "1", WhatsApp: "2", Email: "x", MapLink: "x", MapPin: "x", Website: "x", Facebook: "a b", Instagram: "a b", Upcoming: 101,
 		About: strings.Repeat("আ", 601), Address: "a\x00", Directions: strings.Repeat("a", 301), VisitNote: "\xff",
 	}
 	err := e.svc.Update(e.ctx, p.ID, bad)
 	var v Invalid
-	if !errors.As(err, &v) || len(v) != 13 {
-		t.Errorf("got %v, want 13 problems", err)
+	if !errors.As(err, &v) || len(v) != 14 {
+		t.Errorf("got %v, want 14 problems", err)
 	}
 	// The limit counts letters, in the database too.
 	if err := e.svc.Update(e.ctx, p.ID, Details{Name: "K", Phone: "01711-000001", WhatsApp: "01711000001", About: strings.Repeat("আ", 600)}); err != nil {
@@ -132,5 +133,32 @@ func TestLogo(t *testing.T) {
 	}
 	if _, err := e.q.GetLogo(e.ctx, p.Slug); err == nil {
 		t.Error("the logo is still there")
+	}
+}
+
+// Empty edges, white or see-through, waste the little room in a QR code.
+func TestLogoForQR(t *testing.T) {
+	for name, background := range map[string]color.Color{"see-through": color.Transparent, "white": color.White} {
+		src := image.NewNRGBA(image.Rect(0, 0, 500, 500))
+		draw.Draw(src, src.Bounds(), image.NewUniform(background), image.Point{}, draw.Src)
+		draw.Draw(src, image.Rect(50, 100, 450, 300), image.NewUniform(color.NRGBA{200, 0, 0, 255}), image.Point{}, draw.Src)
+		var file bytes.Buffer
+		if err := png.Encode(&file, src); err != nil {
+			t.Fatal(err)
+		}
+		for print, want := range map[bool]image.Point{false: {192, 96}, true: {400, 200}} {
+			got, err := LogoForQR(file.Bytes(), print)
+			if err != nil {
+				t.Fatal(err)
+			}
+			img, err := png.Decode(bytes.NewReader(got))
+			if err != nil || img.Bounds().Size() != want {
+				t.Errorf("%s, print %v: got %v, %v; want %v", name, print, img.Bounds(), err, want)
+			}
+		}
+	}
+	blank := image.NewNRGBA(image.Rect(0, 0, 30, 20))
+	if got := trim(blank).Bounds(); got != blank.Bounds() {
+		t.Errorf("a blank picture became %v", got)
 	}
 }

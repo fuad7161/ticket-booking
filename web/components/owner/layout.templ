@@ -236,7 +236,7 @@ templ shell(title string, n Nav) {
 			</div>
 			<nav class="tabs" aria-label={ say(ctx, "Menu") }>
 				@tab("/dashboard", "today", say(ctx, "Today"), n.Current == "today")
-				@tab("/bookings", "calendar", say(ctx, "Week"), n.Current == "week")
+				@tab("/calendar", "calendar", say(ctx, "Calendar"), n.Current == "calendar" || n.Current == "week")
 				<a href={ templ.SafeURL(addURL(n)) } class="tab-add">
 					@components.Icon("plus", "size-6")
 					<span class="sr-only">{ say(ctx, "Add booking") }</span>
@@ -250,7 +250,7 @@ templ shell(title string, n Nav) {
 
 // under reports a page that is reached through "More".
 func (n Nav) under() bool {
-	return n.Current != "news" && n.Current != "today" && n.Current != "week" && n.Current != "services"
+	return n.Current != "news" && n.Current != "today" && n.Current != "calendar" && n.Current != "week" && n.Current != "services"
 }
 
 func addURL(n Nav) string {
@@ -302,7 +302,8 @@ templ side(n Nav) {
 		</a>
 		<nav class="grid gap-0.5" aria-label={ say(ctx, "Side menu") }>
 			@sideLink("/dashboard", "today", say(ctx, "Today"), n.Current == "today")
-			@sideLink("/bookings", "calendar", say(ctx, "Week"), n.Current == "week")
+			@sideLink("/calendar", "calendar", say(ctx, "Calendar"), n.Current == "calendar")
+			@sideLink("/bookings", "date", say(ctx, "Week"), n.Current == "week")
 			@sideLink("/services", "list", n.Words.Many, n.Current == "services")
 			@sideLink("/share", "share", say(ctx, "Share your page"), n.Current == "share")
 			<p class="side-title">{ say(ctx, "Your business") }</p>

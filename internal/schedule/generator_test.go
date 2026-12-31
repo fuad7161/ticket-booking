@@ -44,7 +44,9 @@ func newEnv(t *testing.T) *env {
 	e := &env{t: t, ctx: context.Background(), db: db, clk: clk, gen: schedule.NewGenerator(db, clk), eng: eng, p: bookingtest.NewProvider(t, db)}
 	t.Cleanup(func() {
 		bookingtest.AssertInvariants(t, db)
-		if n := bookingtest.Count(t, db, `SELECT count(*) FROM slots WHERE status <> 'open' AND booked_count > 0 AND status <> 'cancelled'`); n != 0 {
+		// Only a switch for one day closes a time that has bookings.
+		if n := bookingtest.Count(t, db, `SELECT count(*) FROM slots s WHERE status = 'closed' AND booked_count > 0 AND NOT EXISTS (
+			SELECT 1 FROM day_offs d WHERE d.service_id = s.service_id AND d.resource_id = s.resource_id AND d.day = (s.start_time AT TIME ZONE 'Asia/Dhaka')::date)`); n != 0 {
 			t.Errorf("%d closed slots still have bookings", n)
 		}
 	})

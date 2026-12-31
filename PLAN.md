@@ -333,7 +333,7 @@ SyncAll(ctx, log)                                                               
 |---|---|
 | `ErrSlotFull` / `ErrTimeTaken` | "Sorry, that time was just taken. Here are the nearest free times." |
 | `ErrTooFewSpots` | "Only 3 spots left. Want to book 3?" |
-| `ErrTooLate` / `ErrTooEarly` | "Bookings for this time closed 2 hours before start." / "Booking opens 60 days ahead." |
+| `ErrTooLate` / `ErrTooEarly` | "Bookings for this time closed 2 hours before start." / "Booking opens 30 days ahead." |
 | `ErrCancelClosed` | "Online cancellation closed 24h before. Please call {phone}." |
 | `ErrInvalidTransition` | (provider) "This booking is already cancelled." |
 | `ErrTooMany` | "You can book up to 5 at a time." |
@@ -421,7 +421,7 @@ Recommended answers are filled in. Change any you disagree with, then tick it.
 - [ ] Payments: **no**, pay at the venue. Price shown for information only
 - [ ] Appointment preset: capacity 1, max 1, start every *duration*, reserves time when booked
 - [ ] Ticket preset: capacity 20, max 5, fixed session times, reserves time on creation
-- [ ] Default booking window: min notice **2h**, max advance **60 days**
+- [ ] Default booking window: min notice **2h**, max advance **30 days** (was 60 until 2027-01-01)
 - [ ] Default cancel cut-off: **24h** before start (provider can change it, 0 = any time)
 - [ ] Default buffer between appointments: **0 min** (editable)
 - [ ] Group tickets: **one code per booking** (admits the whole group); per-ticket codes in v2
@@ -637,7 +637,7 @@ Deploy:
 **Known limits:** someone can sign up with a second email for another 3 free months, or offer two kinds of service in one business. Not worth fighting at this size.
 
 ## M6.6: One QR code *(done 2026-12-25)*
-- [x] The QR code is on the Share page: on screen, as a picture (`/share/qr.png`) and on the poster, which lists the services
+- [x] The QR code is on the Share page: on screen, as a picture and on the poster, which lists the services. The logo is in the middle (a light copy, `/share/logo`; the code then has level H). The picture to download says what it is for and is drawn in the browser (`qr.js`), small for sending or big for printing; without scripts `/share/qr.png` gives the plain code
 - [x] It opens `/{link}`, which shows the business's services **and the owner's other open businesses**. A switch on the Share page keeps a business apart (`providers.shown_together`, both sides must have it on)
 - [x] The link is the unique name: checked while typing, with free ones to tap when it is taken (`dbox-turf`, `dbox-dhaka`, `dbox-bd`)
 - [ ] **Buy the domain before owners print QR codes.** A code holds the whole address, so printed ones stop working if the address changes
@@ -648,6 +648,20 @@ Deploy:
 - [x] A logo (`internal/business/logo.go`): drawn again at 512px at most, kept in Postgres (`provider_logos`), served at `/{link}/logo?v=…`. It is in the owner's menu, on the public pages, the Share page and the poster, and in the preview when a link is shared
 - [x] Optional details (`details.go`): about, WhatsApp number, email, address, how to find it, map link, what to know before coming, website, Facebook, Instagram. The address and the note are also on every upcoming booking, and the address is in the calendar file
 - [x] Account: the owner's own name and phone number (only the operator sees them, in `app accounts`), devices logged in, and logging out the others
+
+## M6.8: The exact spot on a map *(done 2027-01-01)*
+- [x] Business details → Location: the owner moves a map under a pin, or uses their phone's location (`map.js`, Leaflet). Only the position is kept (`providers.map_lat`, `map_lng`), so another map can replace this one
+- [x] Customers get "Get directions" to that spot. A pin and a pasted map link replace each other; without both, the address is searched as before
+- [x] The pictures are OpenStreetMap's: free, for light use, with their name shown. Only the owner's page loads them, and only when the map is opened. Move to a paid map if use grows
+- [ ] Later: search for an address on the map
+
+## M6.9: A calendar to switch days on and off *(done 2027-01-01)*
+- [x] `/calendar`: a month where each day shows what is open ("Football 2/3"), and one day with switches for the whole day, a service, a person or place, or one start time. By service or by person/place, in each business type's own words
+- [x] A switch changes **that date only** (`day_offs`); the weekly hours stay as they are. A date can also have its own hours (`day_hours`), and a day can be copied to more days of its month
+- [x] Switching off never cancels: bookings stay, nobody new can book. The engine still writes every booking; the generator (`internal/schedule/plan.go`, `switch.go`) only opens and closes times
+- [x] "Same place, two names?" (`/people/join`): joins "Football 1" and "Cricket 1" into one real ground, so 3 grounds are never offered as 6. A second game starts with the grounds that are there already
+- [x] Customers can book 30 days ahead instead of 60. Migration `00012` also moves services that still had the old 60. Owners can plan later days before they open
+- [x] Customers see how many are free at each time, and which names have nothing free that day
 
 ## M7: Pilot
 - [ ] Onboard 5–10 real providers (a mix of appointment and class/ticket style)
@@ -690,7 +704,7 @@ Deploy:
 | Email free-tier limit reached (growth, or someone spamming the reset form) | Only account emails exist, budget guard with P1 reserve, cooldowns + IP limits, alert at 80%, admin reset as fallback. Upgrade the plan when providers grow |
 | Account emails land in spam | Own sending domain with SPF/DKIM/DMARC, plain text-like templates, "check your spam folder" hint |
 | Providers find settings confusing | Plain language, presets, Advanced collapsed. Watch real users set up in M7 |
-| Many generated slots (services × days × intervals) | Fine at this scale (~10k rows per provider for 60 days). Index on (service_id, start_time). Revisit if needed |
+| Many generated slots (services × days × intervals) | Fine at this scale (~10k rows per provider for 60 days, half of that for 30). Index on (service_id, start_time). Revisit if needed |
 | Timezone/DST bugs | Wall-clock generation, fake clock, dedicated DST tests |
 
 ---

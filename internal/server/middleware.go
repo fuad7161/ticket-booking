@@ -114,10 +114,22 @@ func securityHeaders(next http.Handler) http.Handler {
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("X-Frame-Options", "DENY")
 		h.Set("Referrer-Policy", "strict-origin-when-cross-origin")
-		h.Set("Content-Security-Policy",
-			"default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'")
+		h.Set("Content-Security-Policy", contentPolicy(""))
 		next.ServeHTTP(w, r)
 	})
+}
+
+// contentPolicy lets pages use only our own files, and pictures from one more
+// place if given.
+func contentPolicy(pictures string) string {
+	return "default-src 'self'; img-src 'self' data:" + pictures + "; style-src 'self'; script-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+}
+
+// allowMap is for the page where an owner chooses their spot (map.js). The
+// pictures of the map are OpenStreetMap's, free for light use, so no page for
+// customers shows them.
+func allowMap(w http.ResponseWriter) {
+	w.Header().Set("Content-Security-Policy", contentPolicy(" https://tile.openstreetmap.org"))
 }
 
 // csrf blocks cross-site state-changing requests (POST, PUT, DELETE...)

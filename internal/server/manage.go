@@ -135,7 +135,7 @@ func (s *Server) managePage(w http.ResponseWriter, r *http.Request) {
 			v.PushKey, v.PushURL = s.Config.VAPIDPublicKey, managePath(m.token)+"/push"
 		}
 		if m.svc.Preset == "ticket" {
-			if v.QR, v.QRSize, err = qrPath(m.Code); err != nil {
+			if v.QR, v.QRSize, err = qrPath(m.Code, qr.M); err != nil {
 				s.fail(w, r, err)
 				return
 			}
@@ -179,11 +179,11 @@ func updateView(b business, u booking.Update) public.UpdateView {
 	return v
 }
 
-// qrPath draws the booking code as a QR code: one SVG path on a size×size
-// grid. It holds only the code (never the secret link), because it is shown
-// to be scanned at the door.
-func qrPath(text string) (string, int, error) {
-	c, err := qr.Encode(text, qr.M)
+// qrPath draws a QR code: one SVG path on a size×size grid. For a booking it
+// holds only the code (never the secret link), because it is shown to be
+// scanned at the door.
+func qrPath(text string, level qr.Level) (string, int, error) {
+	c, err := qr.Encode(text, level)
 	if err != nil {
 		return "", 0, err
 	}

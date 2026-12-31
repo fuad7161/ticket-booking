@@ -10,6 +10,7 @@ import (
 
 	"rsc.io/qr"
 
+	businesses "bookingapp/internal/business"
 	"bookingapp/web/components/owner"
 	"bookingapp/web/components/public"
 )
@@ -70,9 +71,54 @@ func (s *Server) offers(ctx context.Context, b business) ([]public.ServiceInfo, 
 	return out, nil
 }
 
+// shareQR is the code that opens the business's page, with its logo in the
+// middle. The logo hides some of the code, so there it gets the most spare
+// parts a QR code can have (level H).
+func shareQR(o owned, link string) (owner.QR, error) {
+	level := qr.M
+	if o.Logo != "" {
+		level = qr.H
+	}
+	path, size, err := qrPath(link, level)
+	if err != nil {
+		return owner.QR{}, err
+	}
+	code := owner.QR{Path: path, Box: public.QRBox(size), Size: size}
+	if o.Logo != "" {
+		code.Logo = "/share/logo?v=" + o.Logo
+	}
+	return code, nil
+}
+
+// qrLogo: GET /share/logo?v=1f2e3d, the logo for inside the QR code; with
+// &print a big one.
+func (s *Server) qrLogo(w http.ResponseWriter, r *http.Request, o owned) {
+	l, err := s.Queries.GetLogo(r.Context(), o.Slug)
+	if isNoRows(err) {
+		s.notFound(w, r)
+		return
+	}
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	picture, err := businesses.LogoForQR(l.Picture, r.URL.Query().Has("print"))
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	cache := "no-cache"
+	if r.URL.Query().Get("v") == l.Version {
+		cache = "private, max-age=31536000, immutable"
+	}
+	w.Header().Set("Cache-Control", cache)
+	w.Header().Set("Content-Type", "image/png")
+	_, _ = w.Write(picture)
+}
+
 func (s *Server) posterPage(w http.ResponseWriter, r *http.Request, o owned) {
 	link, text := s.publicLink(o)
-	path, size, err := qrPath(link)
+	code, err := shareQR(o, link)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -90,7 +136,7 @@ func (s *Server) posterPage(w http.ResponseWriter, r *http.Request, o owned) {
 	for _, other := range others {
 		services = append(services, other.Services...)
 	}
-	p := owner.Share{Name: o.Name, Logo: o.view.Logo, LinkText: text, QR: path, QRBox: public.QRBox(size)}
+	p := owner.Share{Name: o.Name, Logo: o.view.Logo, LinkText: text, QR: code}
 	for _, svc := range services {
 		if len(p.Offers) == 10 { // what fits on one page
 			break
@@ -100,7 +146,8 @@ func (s *Server) posterPage(w http.ResponseWriter, r *http.Request, o owned) {
 	s.render(w, r, http.StatusOK, owner.PosterPage(p))
 }
 
-// qrPicture: GET /share/qr.png, for a post, a banner or a print shop.
+// qrPicture: GET /share/qr.png, the plain code. Browsers with scripts make a
+// better picture themselves, with the logo and what it is for (qr.js).
 func (s *Server) qrPicture(w http.ResponseWriter, r *http.Request, o owned) {
 	link, _ := s.publicLink(o)
 	picture, err := qrPNG(link)

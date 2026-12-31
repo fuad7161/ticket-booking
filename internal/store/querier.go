@@ -19,9 +19,15 @@ type Querier interface {
 	// What was written to or about this customer may name them.
 	ClearCustomerMessages(ctx context.Context, arg ClearCustomerMessagesParams) error
 	ClearCustomerReasons(ctx context.Context, arg ClearCustomerReasonsParams) error
+	// service_ids and resource_ids are parallel lists. Without start_minute the
+	// whole day is cleared, single times included.
+	ClearDayOffs(ctx context.Context, arg ClearDayOffsParams) error
 	CloseEmptySlots(ctx context.Context, arg CloseEmptySlotsParams) error
 	ConfirmAccount(ctx context.Context, arg ConfirmAccountParams) error
 	CountCustomerUpcoming(ctx context.Context, arg CountCustomerUpcomingParams) (int64, error)
+	// The owner's month: per local day, service and person or place.
+	// free: times a customer could still take. one_off: one-time sessions still to come.
+	CountDayTimes(ctx context.Context, arg CountDayTimesParams) ([]CountDayTimesRow, error)
 	// Emails that used the quota. One being sent now counts too.
 	CountEmails(ctx context.Context, arg CountEmailsParams) (CountEmailsRow, error)
 	CountRules(ctx context.Context, providerID int64) (int64, error)
@@ -46,6 +52,7 @@ type Querier interface {
 	DecideSubscriptionPayment(ctx context.Context, arg DecideSubscriptionPaymentParams) (int64, error)
 	DeleteAvailabilityRule(ctx context.Context, arg DeleteAvailabilityRuleParams) (int64, error)
 	DeleteCustomerPush(ctx context.Context, arg DeleteCustomerPushParams) error
+	DeleteDayHours(ctx context.Context, arg DeleteDayHoursParams) error
 	DeleteExpiredSessions(ctx context.Context, now time.Time) error
 	DeleteLogo(ctx context.Context, providerID int64) error
 	DeleteOldAccountTokens(ctx context.Context, before time.Time) error
@@ -93,6 +100,9 @@ type Querier interface {
 	GetTimeOff(ctx context.Context, arg GetTimeOffParams) (GetTimeOffRow, error)
 	InsertAuditLog(ctx context.Context, arg InsertAuditLogParams) error
 	InsertBooking(ctx context.Context, arg InsertBookingParams) (int64, error)
+	// service_ids, resource_ids and minutes are parallel lists; minute -1: the
+	// whole day.
+	InsertDayOffs(ctx context.Context, arg InsertDayOffsParams) error
 	InsertEmailLog(ctx context.Context, arg InsertEmailLogParams) (int64, error)
 	InsertNotification(ctx context.Context, arg InsertNotificationParams) error
 	// Generator: many slots in one trip to the database. resource_ids, starts,
@@ -136,6 +146,11 @@ type Querier interface {
 	ListConfirmedInSlots(ctx context.Context, arg ListConfirmedInSlotsParams) ([]ListConfirmedInSlotsRow, error)
 	// The timeline on the customer's booking page: what the provider did.
 	ListCustomerUpdates(ctx context.Context, arg ListCustomerUpdatesParams) ([]ListCustomerUpdatesRow, error)
+	ListDayHours(ctx context.Context, arg ListDayHoursParams) ([]ListDayHoursRow, error)
+	ListDayOffs(ctx context.Context, arg ListDayOffsParams) ([]ListDayOffsRow, error)
+	// The owner's day: every time that exists, and what else is on at that
+	// person or place then.
+	ListDayTimes(ctx context.Context, arg ListDayTimesParams) ([]ListDayTimesRow, error)
 	// System job: customers of any business whose last visit was long ago.
 	ListInactiveCustomers(ctx context.Context, before time.Time) ([]ListInactiveCustomersRow, error)
 	ListOneOffSlots(ctx context.Context, arg ListOneOffSlotsParams) ([]ListOneOffSlotsRow, error)
@@ -149,6 +164,8 @@ type Querier interface {
 	ListPendingPayments(ctx context.Context) ([]ListPendingPaymentsRow, error)
 	ListProviderNews(ctx context.Context, providerID int64) ([]ListProviderNewsRow, error)
 	ListProviderPush(ctx context.Context, providerID int64) ([]PushSubscription, error)
+	// What is offered on which date (day_offs, day_hours), and the owner's month.
+	ListProviderRules(ctx context.Context, providerID int64) ([]AvailabilityRule, error)
 	// Everyone and everything that can be booked, archived ones included.
 	ListResources(ctx context.Context, providerID int64) ([]Resource, error)
 	// "Any available": the open slots of everyone who does the service at the
@@ -168,16 +185,20 @@ type Querier interface {
 	// Which of these links some business has already.
 	ListTakenSlugs(ctx context.Context, slugs []string) ([]string, error)
 	ListTimeOff(ctx context.Context, arg ListTimeOffParams) ([]ListTimeOffRow, error)
+	ListTimeOffIn(ctx context.Context, arg ListTimeOffInParams) ([]ListTimeOffInRow, error)
 	// Open sessions that should hold their time but don't, because of time off.
 	ListUnblockedSessionsIn(ctx context.Context, arg ListUnblockedSessionsInParams) ([]int64, error)
+	// Bookings still to come with one person or place, and the same time of the
+	// same service with another (0: there is none).
+	ListUpcomingAt(ctx context.Context, arg ListUpcomingAtParams) ([]ListUpcomingAtRow, error)
 	LockAccount(ctx context.Context, id int64) (Account, error)
 	// Taken after the resource and slot locks.
 	LockBooking(ctx context.Context, arg LockBookingParams) (Booking, error)
 	LockCustomer(ctx context.Context, arg LockCustomerParams) (Customer, error)
 	LockEmailBudget(ctx context.Context) error
-	// Generator: the service's future rule-made slots, locked in ID order, with
-	// whether each one currently holds a busy block.
-	LockFutureRuleSlots(ctx context.Context, arg LockFutureRuleSlotsParams) ([]LockFutureRuleSlotsRow, error)
+	// Generator: the service's slots starting in (after, before), locked in ID
+	// order, with whether each one currently holds a busy block.
+	LockFutureSlots(ctx context.Context, arg LockFutureSlotsParams) ([]LockFutureSlotsRow, error)
 	// One settings change at a time per business. NO KEY UPDATE, so bookings
 	// (which only reference the provider) are not held up.
 	LockProvider(ctx context.Context, id int64) (Provider, error)
@@ -190,6 +211,11 @@ type Querier interface {
 	// Up to the newest one the owner saw, so news arriving meanwhile stays new.
 	MarkNewsRead(ctx context.Context, arg MarkNewsReadParams) error
 	MoveBooking(ctx context.Context, arg MoveBookingParams) error
+	MoveDayOffs(ctx context.Context, arg MoveDayOffsParams) error
+	// Hours of one place's own go along, for services the other one didn't do.
+	MoveOwnHours(ctx context.Context, arg MoveOwnHoursParams) error
+	// Joining two names of one real place (business.JoinPlaces).
+	MoveServiceLinks(ctx context.Context, arg MoveServiceLinksParams) error
 	// Used by /readyz to check that queries work end to end.
 	Ping(ctx context.Context) (int32, error)
 	// Generator: apply the current service settings to empty slots and open them.
@@ -210,6 +236,7 @@ type Querier interface {
 	SetAccountProvider(ctx context.Context, arg SetAccountProviderParams) error
 	SetBookingReminded(ctx context.Context, arg SetBookingRemindedParams) error
 	SetBookingStatus(ctx context.Context, arg SetBookingStatusParams) error
+	SetDayHours(ctx context.Context, arg SetDayHoursParams) error
 	SetEmailStatus(ctx context.Context, arg SetEmailStatusParams) error
 	SetManageTokenHash(ctx context.Context, arg SetManageTokenHashParams) error
 	SetProviderArchived(ctx context.Context, arg SetProviderArchivedParams) error
@@ -224,8 +251,12 @@ type Querier interface {
 	SetSessionProvider(ctx context.Context, arg SetSessionProviderParams) (int64, error)
 	SetShownTogether(ctx context.Context, arg SetShownTogetherParams) error
 	SetSlotStatus(ctx context.Context, arg SetSlotStatusParams) error
+	// Generator: open or close slots and leave everything else as it is, also for
+	// slots with bookings: closed only means nobody else can book.
+	SetSlotsStatus(ctx context.Context, arg SetSlotsStatusParams) error
 	SlotHasBusyBlock(ctx context.Context, arg SlotHasBusyBlockParams) (bool, error)
 	UnblockPhone(ctx context.Context, arg UnblockPhoneParams) (int64, error)
+	UnlinkResource(ctx context.Context, arg UnlinkResourceParams) error
 	UnlinkServiceResource(ctx context.Context, arg UnlinkServiceResourceParams) (int64, error)
 	UnlinkServiceResources(ctx context.Context, arg UnlinkServiceResourcesParams) error
 	UpdateProvider(ctx context.Context, arg UpdateProviderParams) (Provider, error)

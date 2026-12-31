@@ -534,3 +534,33 @@ func cleanReason(s string) string {
 
 func minutes(n int32) time.Duration { return time.Duration(n) * time.Minute }
 func days(n int32) time.Duration    { return time.Duration(n) * 24 * time.Hour }
+
+// MoveUpcoming moves the bookings still to come from one person or place to
+// the same times with another, for two names of one real place. The ones that
+// can't move, because something else is on there then, stay and are returned.
+func (e *Engine) MoveUpcoming(ctx context.Context, providerID, from, to int64, by Actor) (moved int, left []Booking, err error) {
+	rows, err := store.New(e.db).ListUpcomingAt(ctx, store.ListUpcomingAtParams{ProviderID: providerID, FromID: from, ToID: to, Now: e.clock.Now()})
+	if err != nil {
+		return 0, nil, err
+	}
+	for _, r := range rows {
+		err := ErrSlotUnavailable
+		if r.OtherSlotID != 0 {
+			_, err = e.Reschedule(ctx, RescheduleInput{ProviderID: providerID, BookingID: r.ID, NewSlotID: r.OtherSlotID, Actor: by})
+		}
+		switch {
+		case err == nil:
+			moved++
+		case errors.Is(err, ErrSlotUnavailable), errors.Is(err, ErrSlotFull), errors.Is(err, ErrTooFewSpots), errors.Is(err, ErrTimeTaken),
+			errors.Is(err, ErrAlreadyStarted), errors.Is(err, ErrInvalidTransition):
+			b, err := e.Get(ctx, providerID, r.ID)
+			if err != nil {
+				return moved, left, err
+			}
+			left = append(left, b)
+		default:
+			return moved, left, err
+		}
+	}
+	return moved, left, nil
+}

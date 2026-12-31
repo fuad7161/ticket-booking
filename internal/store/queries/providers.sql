@@ -106,6 +106,7 @@ SELECT * FROM providers WHERE id = @id FOR NO KEY UPDATE;
 UPDATE providers
 SET name = @name, phone = @phone, timezone = @timezone, currency = @currency, business_type = @business_type, max_upcoming = @max_upcoming,
     about = @about, whatsapp = @whatsapp, email = @email, address = @address, directions = @directions, map_link = @map_link,
+    map_lat = @map_lat, map_lng = @map_lng,
     visit_note = @visit_note, website = @website, facebook = @facebook, instagram = @instagram, updated_at = now()
 WHERE id = @id
 RETURNING *;

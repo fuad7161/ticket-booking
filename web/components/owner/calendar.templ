@@ -1,0 +1,388 @@
+package owner
+
+import (
+	"strings"
+
+	"bookingapp/web/components"
+)
+
+// MonthPage is the calendar: which day is open for what.
+templ MonthPage(m Month) {
+	@shell(say(ctx, "Calendar")+": "+m.Nav.Business, m.Nav) {
+		@monthOrWeek(true)
+		@head(say(ctx, "Calendar"), say(ctx, "What customers can book, day by day. Tap a day to switch things on or off for that day only."))
+		@Calendar(m)
+	}
+}
+
+// monthOrWeek joins the two calendars on a phone, where the menu has one
+// button for both.
+templ monthOrWeek(month bool) {
+	<nav class="mb-4 flex gap-2 lg:hidden" aria-label={ say(ctx, "Calendar") }>
+		<a
+			href="/calendar"
+			class={ "choice flex-1 justify-center", templ.KV("is-on", month) }
+			if month {
+				aria-current="page"
+			}
+		>{ say(ctx, "Month") }</a>
+		<a
+			href="/bookings"
+			class={ "choice flex-1 justify-center", templ.KV("is-on", !month) }
+			if !month {
+				aria-current="page"
+			}
+		>{ say(ctx, "Week") }</a>
+	</nav>
+}
+
+// Calendar is the month and the chosen day. Every tap replaces both, so
+// they always say the same.
+templ Calendar(m Month) {
+	<div id="calendar" class="split split-day">
+		<section class="month-box" aria-label={ m.Title }>
+			<div class="month-bar">
+				<h2 class="text-xl font-bold text-ink-950" aria-live="polite">{ m.Title }</h2>
+				<div class="flex gap-1.5">
+					@monthStep(m.Prev, "chevron-left", say(ctx, "Month before"))
+					@monthStep(m.Next, "chevron-right", say(ctx, "Next month"))
+				</div>
+			</div>
+			<div class="month" role="list">
+				for _, w := range m.Weekdays {
+					<span class="month-weekday" aria-hidden="true">{ w }</span>
+				}
+				for _, d := range m.Days {
+					if d.Blank {
+						<span class="month-day is-blank" aria-hidden="true"></span>
+					} else {
+						@monthDay(d)
+					}
+				}
+			</div>
+			<ul class="month-key">
+				<li><i class="tone tone-open"></i>{ say(ctx, "Open") }</li>
+				<li><i class="tone tone-some"></i>{ say(ctx, "Partly off") }</li>
+				<li><i class="tone tone-full"></i>{ say(ctx, "Full") }</li>
+				<li><i class="tone tone-off"></i>{ say(ctx, "Off or closed") }</li>
+				if m.Later {
+					<li><i class="tone tone-later"></i>{ say(ctx, "Not open for customers yet") }</li>
+				}
+				if m.Unit != "" {
+					<li class="w-full">{ sayf(ctx, "The number: %s open that day.", strings.ToLower(m.Unit)) }</li>
+				} else {
+					<li class="hidden w-full @xl:flex">{ say(ctx, "The number: free times that day.") }</li>
+				}
+			</ul>
+		</section>
+		@dayPlan(m.Day)
+	</div>
+}
+
+templ monthStep(url, icon, text string) {
+	if url != "" {
+		<a href={ templ.SafeURL(url) } id={ "step-" + icon } class="day-step" aria-label={ text } hx-get={ url } hx-target="#calendar" hx-swap="outerHTML" hx-replace-url="true">
+			@components.Icon(icon, "size-5")
+		</a>
+	}
+}
+
+templ monthDay(d MonthDay) {
+	<a
+		id={ d.ID }
+		href={ templ.SafeURL(d.URL + "#day-plan") }
+		class={ "month-day", templ.KV("is-on", d.Selected), templ.KV("is-today", d.Today), templ.KV("is-past", d.Past), templ.KV("is-later", d.Later) }
+		role="listitem"
+		aria-label={ d.Label }
+		if d.Selected {
+			aria-current="date"
+		}
+		hx-get={ d.URL }
+		hx-target="#calendar"
+		hx-swap="outerHTML"
+		hx-replace-url="true"
+	>
+		<span class="month-number">{ d.Number }</span>
+		if !d.Past {
+			<span class={ "month-short tone", "tone-" + d.Tone }>
+				if d.Short != "" {
+					{ d.Short }
+				} else {
+					–
+				}
+			</span>
+			<span class="month-lines">
+				if len(d.Lines) == 0 {
+					<span class="text-ink-500">{ say(ctx, "Closed") }</span>
+				}
+				for _, l := range d.Lines {
+					<span class={ "month-line", "line-" + l.Tone }>
+						<span class="truncate">{ l.Name }</span>
+						<b>{ l.Text }</b>
+					</span>
+				}
+				if d.More != "" {
+					<span class="text-ink-600">{ d.More }</span>
+				}
+			</span>
+		}
+		if d.Booked != "" {
+			<span class="month-booked">{ d.Booked }</span>
+		}
+	</a>
+}
+
+templ dayPlan(p DayPlan) {
+	<section id="day-plan" class="day-plan" aria-labelledby="day-title">
+		<div class="sheet">
+			<div class="px-4 py-4 sm:px-5">
+				<div class="flex items-start justify-between gap-3">
+					<h2 id="day-title" class="text-xl leading-snug font-bold text-ink-950">{ p.Title }</h2>
+					if p.All.Set != "" {
+						@switchForm(p) {
+							@switchButton("switch-all", p.All)
+						}
+					}
+				</div>
+				if p.Note != "" {
+					<p class="mt-1 text-[0.9375rem] text-ink-600">{ p.Note }</p>
+				}
+				if p.Shared != "" {
+					<p class="mt-1 text-[0.9375rem] text-ink-600">
+						{ p.Shared }
+						if p.JoinURL != "" {
+							<a href={ templ.SafeURL(p.JoinURL) } class="text-link">{ say(ctx, "Join them") }</a>
+						}
+					</p>
+				}
+				if p.Bookings != "" {
+					<a href={ templ.SafeURL(p.BookingsURL) } class="text-link mt-1 inline-flex min-h-11 items-center gap-1">
+						{ p.Bookings }
+						@components.Icon("chevron-right", "size-4")
+					</a>
+				}
+				if p.Alert != "" {
+					<p class="alert mt-3" role="alert">{ p.Alert }</p>
+				}
+				if p.Done != "" {
+					<p class="alert alert-ok mt-3" role="status">{ p.Done }</p>
+				}
+			</div>
+			if len(p.Tabs) > 0 {
+				<nav class="day-tabs" aria-label={ say(ctx, "Show by") }>
+					for i, t := range p.Tabs {
+						<a
+							id={ "by-" + string(rune('0'+i)) }
+							href={ templ.SafeURL(t.URL + "#day-plan") }
+							hx-get={ t.URL }
+							hx-target="#calendar"
+							hx-swap="outerHTML"
+							hx-replace-url="true"
+							if t.On {
+								aria-current="true"
+							}
+						>{ t.Name }</a>
+					}
+				</nav>
+			}
+		</div>
+		for _, g := range p.Groups {
+			@dayGroup(p, g)
+		}
+		if len(p.Groups) == 0 {
+			@empty("calendar", say(ctx, "Nothing to book yet"), "") {
+				<a href="/services" class="btn-secondary">{ say(ctx, "Add what customers can book, or show a hidden one again.") }</a>
+			}
+		}
+		if len(p.Copy) > 0 {
+			<details class="more day-copy" data-key="copy">
+				<summary>{ say(ctx, "Do the same on more days") }</summary>
+				<form method="post" action="/calendar/copy" class="mt-1 grid gap-3 pb-3" hx-post="/calendar/copy" hx-target="#calendar" hx-swap="outerHTML">
+					@dayFields(p)
+					<select name="to" class="input" aria-label={ say(ctx, "Which days?") }>
+						for _, o := range p.Copy {
+							<option value={ o.Value }>{ o.Text }</option>
+						}
+					</select>
+					<p class="field-help">{ say(ctx, "What you set on those days before is replaced. Bookings stay.") }</p>
+					<button type="submit" class="btn-secondary w-full">{ say(ctx, "Copy this day") }</button>
+				</form>
+			</details>
+		}
+	</section>
+}
+
+// dayFields says which day a form is about, and how it is shown.
+templ dayFields(p DayPlan) {
+	<input type="hidden" name="date" value={ p.Date }/>
+	if p.ByPlace {
+		<input type="hidden" name="by" value="place"/>
+	}
+}
+
+// switchForm sends whichever switch inside it is tapped.
+templ switchForm(p DayPlan) {
+	<form method="post" action="/calendar" hx-post="/calendar" hx-target="#calendar" hx-swap="outerHTML">
+		@dayFields(p)
+		{ children... }
+	</form>
+}
+
+templ switchButton(id string, s DaySwitch) {
+	if s.Set != "" {
+		<button id={ id } type="submit" name="set" value={ s.Set } role="switch" aria-checked={ onOff(s.On) } aria-label={ s.What } class="switch"></button>
+	}
+}
+
+func onOff(on bool) string {
+	if on {
+		return "true"
+	}
+	return "false"
+}
+
+templ dayGroup(p DayPlan, g DayGroup) {
+	<div class="sheet">
+		@switchForm(p) {
+			<div class="flex items-center justify-between gap-3 px-4 py-3 sm:px-5">
+				<div class="min-w-0">
+					<h3 class="card-title break-words">{ g.Title }</h3>
+					if g.Text != "" {
+						<p class="text-[0.9375rem] leading-snug text-ink-600">{ g.Text }</p>
+					}
+				</div>
+				@switchButton("switch-"+g.ID, g.Switch)
+			</div>
+			<ul class="divide-y divide-ink-200 border-t border-ink-200">
+				for _, it := range g.Rows {
+					@dayItem(it, g.Single)
+				}
+			</ul>
+		}
+		if g.Hours != nil {
+			@hoursOnce(p, g)
+		}
+		if g.SessionsURL != "" {
+			<a href={ templ.SafeURL(g.SessionsURL) } class="text-link flex min-h-12 items-center border-t border-ink-200 px-4 sm:px-5">{ say(ctx, "Add a one-time session") }</a>
+		}
+	</div>
+}
+
+// dayItem is a row with its own switch. Tapping the name shows every time.
+templ dayItem(it DayItem, single bool) {
+	<li class={ "day-item", "item-" + it.Tone }>
+		if len(it.Times) > 0 {
+			<details data-key={ it.Key } open?={ it.Open }>
+				<summary>
+					<span class="min-w-0">
+						if !single {
+							<span class="block font-semibold break-words text-ink-950">{ it.Title }</span>
+						}
+						<span class="day-item-text">{ it.Text }</span>
+					</span>
+					@components.Icon("chevron-right", "size-4 day-item-mark")
+				</summary>
+				<div class="day-times-list">
+					for _, t := range it.Times {
+						if t.Set != "" {
+							<button id={ t.ID } type="submit" name="set" value={ t.Set } class={ "day-time", "is-" + t.Kind } aria-pressed={ onOff(t.Kind == "free") } aria-label={ t.What }>
+								{ t.Text }
+								<small>{ t.State }</small>
+							</button>
+						} else {
+							<span class={ "day-time", "is-" + t.Kind }>
+								{ t.Text }
+								<small>{ t.State }</small>
+							</span>
+						}
+					}
+				</div>
+			</details>
+		} else {
+			<div class="min-w-0 py-3">
+				if !single {
+					<span class="block font-semibold break-words text-ink-950">{ it.Title }</span>
+				}
+				<span class="day-item-text">{ it.Text }</span>
+			</div>
+		}
+		if !single {
+			@switchButton("switch-"+it.Key, it.Switch)
+		}
+	</li>
+}
+
+templ hoursOnce(p DayPlan, g DayGroup) {
+	<details class="more border-t border-ink-200 px-4 py-1 sm:px-5" data-key={ "hours-" + g.Hours.ID } open?={ g.Hours.Open }>
+		<summary>
+			if g.Hours.Special {
+				{ say(ctx, "This day has its own hours") }
+			} else {
+				{ say(ctx, "Other hours on this day") }
+			}
+		</summary>
+		<form method="post" action="/calendar/hours" class="mt-1 grid gap-3 pb-3" hx-post="/calendar/hours" hx-target="#calendar" hx-swap="outerHTML">
+			@dayFields(p)
+			<input type="hidden" name="service" value={ g.Hours.ID }/>
+			@timePairNamed(g.Title, g.Hours.From, g.Hours.To)
+			if g.Hours.Many {
+				<label class="check"><input type="checkbox" name="all" value="1"/> { say(ctx, "For everything I offer") }</label>
+			}
+			<div class="flex flex-wrap gap-2">
+				<button type="submit" class="btn-secondary flex-1">{ say(ctx, "Save hours") }</button>
+				if g.Hours.Special {
+					<button type="submit" name="weekly" value="1" class="btn-secondary flex-1">{ say(ctx, "Use the weekly hours") }</button>
+				}
+			</div>
+		</form>
+	</details>
+}
+
+templ timePairNamed(what, from, to string) {
+	<div class="pair">
+		<input type="time" name="from" value={ from } aria-label={ sayf(ctx, "%s: opens", what) } class="input input-time"/>
+		<span aria-hidden="true">–</span>
+		<input type="time" name="to" value={ to } aria-label={ sayf(ctx, "%s: closes", what) } class="input input-time"/>
+	</div>
+}
+
+// JoinPage is for one real place with two names: "Football 1" and "Cricket 1".
+templ JoinPage(f JoinForm) {
+	@shell(say(ctx, "Same place, two names?"), f.Nav) {
+		@back("/people", f.Nav.Words.People)
+		@head(say(ctx, "Same place, two names?"), sayf(ctx, "Do two names here mean one real %s? Join them. When it is booked for one thing, it is then taken for everything else.", f.Nav.Words.Person))
+		<div class="max-w-2xl">
+			@alert(f.Error)
+			if len(f.Left) > 0 {
+				<div class="mb-5 grid gap-3">
+					<p class="alert" role="status">{ say(ctx, "Joined. But these bookings are at the same time as another one there. Call these customers to find another time.") }</p>
+					@bookingLines(f.Left)
+				</div>
+			}
+			if len(f.Rows) < 2 {
+				@empty("door", say(ctx, "Nothing to join."), "")
+			} else if len(f.Left) == 0 {
+				<form method="post" action="/people/join" class="card grid gap-0" data-once>
+					<ul class="divide-y divide-ink-200">
+						for _, r := range f.Rows {
+							<li class="grid gap-2 py-4 first:pt-0 sm:grid-cols-2 sm:items-center">
+								<span class="min-w-0">
+									<span id={ r.Field + "-name" } class="block font-semibold break-words text-ink-950">{ r.Name }</span>
+									<span class="block text-[0.9375rem] break-words text-ink-600">{ strings.Join(r.Does, ", ") }</span>
+								</span>
+								<select name={ r.Field } class="input" aria-labelledby={ r.Field + "-name" }>
+									<option value="">{ say(ctx, "Its own place") }</option>
+									for _, o := range r.Others {
+										<option value={ o.Value } selected?={ o.On }>{ o.Text }</option>
+									}
+								</select>
+							</li>
+						}
+					</ul>
+					<p class="field-help mb-4">{ say(ctx, "Bookings go along to the same time, and customers see the new name on their page.") }</p>
+					@foot(say(ctx, "Join them"))
+				</form>
+			}
+		</div>
+	}
+}
