@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -196,7 +197,7 @@ func (o owned) savedForm(s *Server) owner.BusinessForm {
 
 func (s *Server) businessDetails(w http.ResponseWriter, r *http.Request, o owned) {
 	f := o.savedForm(s)
-	f.Saved = r.URL.Query().Has("saved")
+	f.Saved, f.Open = r.URL.Query().Has("saved"), r.URL.Query().Get("tab")
 	s.render(w, r, http.StatusOK, owner.BusinessPage(f))
 }
 
@@ -219,12 +220,16 @@ func (s *Server) saveBusiness(w http.ResponseWriter, r *http.Request, o owned) {
 	switch {
 	case errors.As(err, &invalid):
 		f := o.businessForm(s, d, form.Get("upcoming"))
-		f.Errors = invalid.In(o.lang)
+		f.Errors, f.Open = invalid.In(o.lang), form.Get("tab")
 		s.render(w, r, http.StatusUnprocessableEntity, owner.BusinessPage(f))
 	case err != nil:
 		s.ownerError(w, r, err)
 	default:
-		redirect(w, r, "/business?saved")
+		back := "/business?saved"
+		if tab := form.Get("tab"); tab != "" { // stay on the same tab
+			back += "&tab=" + url.QueryEscape(tab)
+		}
+		redirect(w, r, back)
 	}
 }
 

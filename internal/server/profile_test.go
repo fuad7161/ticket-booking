@@ -100,7 +100,12 @@ func TestBusinessInfo(t *testing.T) {
 	s.want(o.do("GET", "/business", nil), 200, "House 1, Road 2", `value="https://info.example"`)
 	form.Set("website", "javascript:alert(1)")
 	form.Set("address", "Kept as typed")
-	s.want(o.do("POST", "/business", form), 422, "web address", "Kept as typed")
+	form.Set("tab", "location") // the tab with the problem opens instead
+	s.want(o.do("POST", "/business", form), 422, "web address", "Kept as typed", `value="contact" class="sr-only" checked`, "tab-bad")
+	form.Set("website", "")
+	o.goesTo(o.do("POST", "/business", form), "/business?saved&tab=location")
+	s.want(o.do("GET", "/business?saved&tab=location", nil), 200, `value="location" class="sr-only" checked`)
+	s.want(o.do("GET", "/business?tab=nonsense", nil), 200, `value="profile" class="sr-only" checked`)
 }
 
 func TestAccountProfile(t *testing.T) {

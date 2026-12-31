@@ -31,6 +31,7 @@
         var field = at.dataset.show && document.getElementById(at.dataset.show);
         if (!field) return;
         var text = field.options ? field.options[field.selectedIndex].text : field.value.trim();
+        at.classList.toggle("is-empty", !text);
         at.textContent = text ? (at.dataset.before || "") + text : at.dataset.empty;
       });
     };
@@ -66,6 +67,13 @@
       files.items.add(new File([small], "logo", { type: small.type }));
       input.files = files.files;
     }).catch(function () {}).then(send);
+  });
+
+  // What is missing on "Business details": its tab opens, then go to the field.
+  document.addEventListener("click", function (e) {
+    var go = e.target.closest("[data-go]");
+    var field = go && go.dataset.go && document.getElementById(go.dataset.go);
+    if (field) setTimeout(function () { field.scrollIntoView({ block: "center" }); field.focus(); }, 0);
   });
 
   // Start with the place that has the browser's timezone.

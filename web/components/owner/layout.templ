@@ -184,21 +184,6 @@ templ head(title, text string) {
 	</div>
 }
 
-// setting is one part of a settings page: what it is, and its fields.
-templ setting(title, text string) {
-	<section class="setting">
-		<div>
-			<h2 class="card-title">{ title }</h2>
-			if text != "" {
-				<p class="setting-text">{ text }</p>
-			}
-		</div>
-		<div class="grid min-w-0 gap-4">
-			{ children... }
-		</div>
-	</section>
-}
-
 // empty is a list with nothing in it. Its children say what to do about it.
 templ empty(icon, title, text string) {
 	<div class="empty">
@@ -545,37 +530,6 @@ templ selectField(name, label, help string, options []Option, errs map[string]st
 		}
 		@fieldError(name, errs)
 	</div>
-}
-
-// textField is one line of text. attrs are for the kind of keyboard.
-templ textField(name, label, help, value string, max int, attrs templ.Attributes, errs map[string]string) {
-	<div>
-		<label for={ name } class="label">{ label }</label>
-		<input id={ name } name={ name } maxlength={ strconv.Itoa(max) } class="input" value={ value } { attrs... } { describe(name, errs, helpID(name, help))... }/>
-		@fieldHelp(name, help, errs)
-	</div>
-}
-
-templ textArea(name, label, help, value string, max int, errs map[string]string) {
-	<div>
-		<label for={ name } class="label">{ label }</label>
-		<textarea id={ name } name={ name } rows="3" maxlength={ strconv.Itoa(max) } class="input input-area" { describe(name, errs, helpID(name, help))... }>{ value }</textarea>
-		@fieldHelp(name, help, errs)
-	</div>
-}
-
-templ fieldHelp(name, help string, errs map[string]string) {
-	if help != "" && errs[name] == "" {
-		<p id={ helpID(name, help) } class="field-help">{ help }</p>
-	}
-	@fieldError(name, errs)
-}
-
-func helpID(name, help string) string {
-	if help == "" {
-		return ""
-	}
-	return name + "-help"
 }
 
 templ numberField(name, label, help, value string, errs map[string]string) {

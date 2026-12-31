@@ -1,0 +1,551 @@
+package owner
+
+import (
+	"cmp"
+	"context"
+	"slices"
+	"strconv"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+
+	"bookingapp/web/components"
+)
+
+// Business details and Account: who it is at the top, then tabs. The tabs are
+// radio buttons (see .tabset), so changing tab keeps what was typed and needs
+// no script.
+
+// section is one tab. Its fields decide where a problem is shown.
+type section struct {
+	ID, Icon, Name string
+	Fields         []string
+	On, Bad        bool
+}
+
+// openSection opens the first tab with a problem, or else the one asked for,
+// or else the first.
+func openSection(list []section, asked string, errs map[string]string) []section {
+	on := max(0, slices.IndexFunc(list, func(s section) bool { return s.ID == asked }))
+	for i := len(list) - 1; i >= 0; i-- {
+		for _, field := range list[i].Fields {
+			if errs[field] != "" {
+				list[i].Bad, on = true, i
+			}
+		}
+	}
+	list[on].On = true
+	return list
+}
+
+// The parts of "Business details".
+const (
+	partProfile  = "profile"
+	partContact  = "contact"
+	partLocation = "location"
+	partBookings = "bookings"
+)
+
+func (f BusinessForm) sections(ctx context.Context) []section {
+	return openSection([]section{
+		{ID: partProfile, Icon: "briefcase", Name: say(ctx, "Profile"), Fields: []string{"name", "type", "about"}},
+		{ID: partContact, Icon: "phone", Name: say(ctx, "Contact"), Fields: []string{"phone", "whatsapp", "email", "website", "facebook", "instagram"}},
+		{ID: partLocation, Icon: "pin", Name: say(ctx, "Location"), Fields: []string{"address", "directions", "map_link", "visit_note"}},
+		{ID: partBookings, Icon: "calendar", Name: say(ctx, "Bookings"), Fields: []string{"upcoming"}},
+	}, f.Open, f.Errors)
+}
+
+// The parts of "Account".
+const (
+	PartYou      = "you"
+	PartEmail    = "email"
+	PartPassword = "password"
+	PartDevices  = "devices"
+)
+
+func (f PasswordForm) sections(ctx context.Context) []section {
+	list := []section{{ID: PartYou, Icon: "user", Name: say(ctx, "Profile"), Fields: []string{"name", "phone"}}}
+	if f.MailOn {
+		list = append(list, section{ID: PartEmail, Icon: "mail", Name: say(ctx, "Email"), Fields: []string{"email", "email_password"}})
+	}
+	list = append(list,
+		section{ID: PartPassword, Icon: "lock", Name: say(ctx, "Password"), Fields: []string{"current", "password"}},
+		section{ID: PartDevices, Icon: "shield", Name: say(ctx, "Devices")})
+	return openSection(list, f.Open, f.Errors)
+}
+
+// tabset is the row of tabs. The panes after it, in .panes, are in the same
+// order.
+templ tabset(label string, list []section) {
+	<div class="tabset" role="radiogroup" aria-label={ label }>
+		for _, s := range list {
+			<label for={ "tab-" + s.ID }>
+				<input id={ "tab-" + s.ID } type="radio" name="tab" value={ s.ID } class="sr-only" checked?={ s.On } autocomplete="off"/>
+				@components.Icon(s.Icon, "size-5 flex-none")
+				<span>{ s.Name }</span>
+				if s.Bad {
+					<span class="tab-bad"><span class="sr-only">{ say(ctx, "Please check the marked fields.") }</span></span>
+				}
+			</label>
+		}
+	</div>
+}
+
+// pane is what one tab shows.
+templ pane(title, text string) {
+	<section class="pane">
+		<h2 class="text-xl leading-snug font-bold text-ink-950">{ title }</h2>
+		if text != "" {
+			<p class="setting-text">{ text }</p>
+		}
+		<div class="mt-5 grid gap-5">
+			{ children... }
+		</div>
+	</section>
+}
+
+// cover is the green top of a profile card; its children lie over the edge.
+templ cover() {
+	<div class="scene scene-dark h-20 bg-brand-700 sm:h-24">
+		@components.Wave("tr")
+	</div>
+	<div class="relative px-4 pb-5 sm:px-5">
+		{ children... }
+	</div>
+}
+
+// missing is one thing customers look for that isn't there yet: what its
+// button opens, and the field to go to then.
+type missing struct{ Open, Field, Name string }
+
+const pageParts = 5
+
+// missing lists what would make the page better.
+func (f BusinessForm) missing(ctx context.Context) []missing {
+	var out []missing
+	add := func(have bool, open, field, name string) {
+		if !have {
+			out = append(out, missing{open, field, name})
+		}
+	}
+	add(f.Nav.Logo != "", "logo", "", say(ctx, "Logo"))
+	add(f.About != "", "tab-"+partProfile, "about", say(ctx, "A few words about you"))
+	add(f.Address != "", "tab-"+partLocation, "address", say(ctx, "Address"))
+	add(f.VisitNote != "", "tab-"+partLocation, "visit_note", say(ctx, "What to know before coming"))
+	add(f.Website+f.Facebook+f.Instagram != "", "tab-"+partContact, "website", say(ctx, "Website or Facebook"))
+	return out
+}
+
+// initial is the letter that stands for a person without a picture.
+func initial(texts ...string) string {
+	r, _ := utf8.DecodeRuneInString(strings.TrimSpace(cmp.Or(texts...)))
+	if r == utf8.RuneError {
+		return ""
+	}
+	return string(unicode.ToUpper(r))
+}
+
+templ BusinessPage(f BusinessForm) {
+	@shell(say(ctx, "Business details"), f.Nav) {
+		@back("/more", say(ctx, "More"))
+		@head(say(ctx, "Business details"), say(ctx, "What customers see on your booking page."))
+		<div class="split">
+			<div class="@container">
+				@saved(f.Saved, say(ctx, "Saved."))
+				if len(f.Errors) > 0 {
+					@alert(say(ctx, "Please check the marked fields."))
+				}
+				@LogoForm(f.still())
+				@detailsForm(f)
+			</div>
+			@profilePreview(f)
+		</div>
+	}
+}
+
+// detailsForm is one form, so Save keeps every tab.
+templ detailsForm(f BusinessForm) {
+	<form method="post" action="/business" class="tabbed" data-once novalidate>
+		@tabset(say(ctx, "Business details"), f.sections(ctx))
+		<div class="panes">
+			@pane(say(ctx, "Your business"), say(ctx, "The first thing people read.")) {
+				<div class="grid gap-5 @2xl:grid-cols-2">
+					@textField("name", "", say(ctx, "Business name"), "", f.Name, 100, field("text", "", ""), f.Errors)
+					@selectField("type", say(ctx, "What do you run?"), "", f.Types, f.Errors)
+				</div>
+				@textArea("about", say(ctx, "About your business"), say(ctx, "A few sentences: what you do, and what you are known for."), say(ctx, "Classic cuts and shaves since 1998. Walk in or book ahead."), f.About, 600, f.Errors)
+			}
+			@pane(say(ctx, "Contact"), say(ctx, "Only the phone number is needed.")) {
+				<div class="grid gap-5 @2xl:grid-cols-2">
+					@textField("phone", "phone", say(ctx, "Business phone number"), "", f.Phone, 40, field("tel", "tel", ""), f.Errors)
+					@textField("whatsapp", "chat", say(ctx, "WhatsApp number"), say(ctx, "Only if it is another number."), f.WhatsApp, 40, field("tel", "tel", ""), f.Errors)
+				</div>
+				@textField("email", "mail", say(ctx, "Business email"), say(ctx, "Everyone can see it. It isn't the one you log in with."), f.Email, 254, field("email", "email", ""), f.Errors)
+				<div class="grid gap-5 border-t border-ink-200 pt-5">
+					<div>
+						<h3 class="card-title">{ say(ctx, "Your other pages") }</h3>
+						<p class="setting-text">{ say(ctx, "Paste the link, or type only the page's name.") }</p>
+					</div>
+					@textField("website", "globe", say(ctx, "Website"), "", f.Website, 500, field("text", "url", "example.com"), f.Errors)
+					<div class="grid gap-5 @2xl:grid-cols-2">
+						@textField("facebook", "link", "Facebook", "", f.Facebook, 500, field("text", "url", "facebook.com/yourpage"), f.Errors)
+						@textField("instagram", "camera", "Instagram", "", f.Instagram, 500, field("text", "url", "@yourpage"), f.Errors)
+					</div>
+				</div>
+			}
+			@pane(say(ctx, "Where you are"), say(ctx, "Also on every booking, so nobody gets lost.")) {
+				@textArea("address", say(ctx, "Address"), "", say(ctx, "House 12, Road 7, Gulshan 1, Dhaka"), f.Address, 300, f.Errors)
+				<div class="grid gap-5 @2xl:grid-cols-2">
+					@textField("directions", "door", say(ctx, "How to find you"), "", f.Directions, 300, field("text", "", say(ctx, "Second floor, next to the pharmacy")), f.Errors)
+					@textField("map_link", "pin", say(ctx, "Map link"), say(ctx, "Tap Share in your map app and copy the link. Without it we search for your address."), f.MapLink, 500, field("text", "url", "https://"), f.Errors)
+				</div>
+				<div class="border-t border-ink-200 pt-5">
+					@textArea("visit_note", say(ctx, "What to know before coming"), "", say(ctx, "Come 10 minutes early. Pay by cash or bKash. Free parking."), f.VisitNote, 600, f.Errors)
+				</div>
+			}
+			@pane(say(ctx, "Booking limit"), say(ctx, "Stops one phone number from taking all your times. Bookings you add yourself don't count.")) {
+				<div class="max-w-sm">
+					@numberField("upcoming", say(ctx, "Most upcoming bookings for one customer"), "", f.Upcoming, f.Errors)
+				</div>
+				<div class="rounded-xl bg-ink-50 p-4 sm:p-5">
+					<h3 class="card-title flex items-center gap-2">
+						@components.Icon("lock", "size-4.5 flex-none text-ink-500")
+						{ say(ctx, "Can't be changed") }
+					</h3>
+					<p class="setting-text">{ say(ctx, "Customers have your link, and your bookings have their times and prices.") }</p>
+					<dl class="facts mt-4">
+						<div class="col-span-full"><dt>{ say(ctx, "Booking link") }</dt><dd class="break-all">{ f.LinkText }</dd></div>
+						<div><dt>{ say(ctx, "Times") }</dt><dd>{ f.Place }</dd></div>
+						<div><dt>{ say(ctx, "Currency") }</dt><dd>{ f.Currency }</dd></div>
+					</dl>
+				</div>
+			}
+		</div>
+		@foot(say(ctx, "Save changes"))
+	</form>
+}
+
+// LogoForm is the top of the page: the logo, the name, and what is still
+// missing. It sends a picture as soon as it is chosen, and replaces only
+// itself. owner.js makes big photos small first.
+templ LogoForm(f BusinessForm) {
+	<section id="logo-form" class="profile" aria-label={ f.Nav.Business }>
+		@cover() {
+			<div class="flex flex-wrap items-end gap-x-5 gap-y-3">
+				<label for="logo" class="profile-picture" title={ say(ctx, "Change the logo") }>
+					if f.Nav.Logo != "" {
+						<img src={ f.Nav.Logo } alt="" class="size-full object-contain p-1.5"/>
+					} else {
+						<span class="grid size-full place-items-center bg-brand-50 text-brand-700">
+							@components.Icon(TypeIcon(f.Kind), "size-11")
+						</span>
+					}
+				</label>
+				<div class="min-w-0 flex-1 basis-36 pt-3">
+					<p class="text-2xl leading-tight font-bold wrap-anywhere text-ink-950">{ f.Nav.Business }</p>
+					<p class="mt-0.5 wrap-anywhere text-ink-600">{ f.LinkText }</p>
+				</div>
+				<a href={ templ.SafeURL(f.Nav.Path) } class="btn-secondary btn-sm lg:hidden">
+					@components.Icon("eye", "size-5 text-brand-600")
+					{ say(ctx, "View as customer") }
+				</a>
+			</div>
+			<div class="mt-4 flex flex-wrap items-center gap-2">
+				<form method="post" action="/business/logo" enctype="multipart/form-data" hx-post="/business/logo" hx-encoding="multipart/form-data" hx-target="#logo-form" hx-swap="outerHTML">
+					<input id="logo" name="logo" type="file" accept="image/png,image/jpeg,image/webp" class="peer sr-only" data-logo { describe("logo", f.Errors, "logo-help")... }/>
+					<label for="logo" class="btn-secondary btn-sm cursor-pointer peer-focus-visible:ring-2 peer-focus-visible:ring-brand-600">
+						@components.Icon("camera", "size-5 text-brand-600")
+						if f.Nav.Logo != "" {
+							{ say(ctx, "Change the logo") }
+						} else {
+							{ say(ctx, "Add your logo") }
+						}
+					</label>
+					<noscript><button type="submit" class="btn-secondary btn-sm">{ say(ctx, "Save") }</button></noscript>
+				</form>
+				if f.Nav.Logo != "" {
+					<form method="post" action="/business/logo/remove" hx-post="/business/logo/remove" hx-target="#logo-form" hx-swap="outerHTML">
+						<button type="submit" class="btn-secondary btn-sm text-stop">{ say(ctx, "Remove") }</button>
+					</form>
+				}
+				<div class="min-w-0 text-[0.9375rem] leading-snug" aria-live="polite">
+					if f.Saved {
+						<p class="flex items-center gap-1.5 font-semibold text-brand-700" data-logo-saved>
+							@components.Icon("check", "size-4.5 flex-none")
+							{ say(ctx, "Saved.") }
+						</p>
+					} else if f.Errors["logo"] != "" {
+						<p id="logo-error" class="font-semibold text-stop">{ f.Errors["logo"] }</p>
+					} else {
+						<p id="logo-help" class="text-ink-600">{ say(ctx, "PNG or JPG. Square looks best.") }</p>
+					}
+				</div>
+			</div>
+		}
+		@todo(f.missing(ctx))
+	</section>
+}
+
+// todo shows how complete the page is; each missing part opens its tab.
+templ todo(left []missing) {
+	<div class="border-t border-ink-200 bg-ink-50 px-4 py-4 sm:px-5">
+		if len(left) == 0 {
+			<p class="flex items-center gap-2 font-semibold text-brand-800">
+				@components.Icon("check", "size-5 flex-none")
+				{ say(ctx, "Your page has everything customers look for.") }
+			</p>
+		} else {
+			<div class="flex items-baseline justify-between gap-3">
+				<p class="font-bold text-ink-950">{ say(ctx, "Make your page better") }</p>
+				<p class="flex-none text-[0.9375rem] text-ink-600">{ sayf(ctx, "%d of %d done", pageParts-len(left), pageParts) }</p>
+			</div>
+			<div class="mt-2 flex gap-1.5" aria-hidden="true">
+				for i := range pageParts {
+					<span class={ "h-2 flex-1 rounded-full", templ.KV("bg-brand-600", i < pageParts-len(left)), templ.KV("bg-ink-200", i >= pageParts-len(left)) }></span>
+				}
+			</div>
+			<div class="mt-3 flex flex-wrap gap-2">
+				for _, m := range left {
+					<label for={ m.Open } class="todo" data-go={ m.Field }>
+						@components.Icon("plus", "size-4 flex-none text-brand-600")
+						{ m.Name }
+					</label>
+				}
+			</div>
+		}
+	</div>
+}
+
+// LogoSaved is LogoForm with the new logo, which also goes into the menu and
+// the preview.
+templ LogoSaved(f BusinessForm) {
+	@LogoForm(f)
+	@topBrand(f.Nav, "true")
+	@sideBrand(f.Nav, "true")
+	@previewLogo(f.Nav, "true")
+}
+
+templ previewLogo(n Nav, swap string) {
+	<span id="preview-logo" class="flex-none empty:hidden" { oob(swap)... }>
+		if n.Logo != "" {
+			@components.BusinessLogo(n.Logo, "size-13")
+		}
+	</span>
+}
+
+// follow is a text on the preview that changes with a field (owner.js).
+templ follow(field, value, empty, class string) {
+	<span class={ class, templ.KV("is-empty", value == "") } data-show={ field } data-empty={ empty }>{ cmp.Or(value, empty) }</span>
+}
+
+// profilePreview is the customer's page, on a wide screen.
+templ profilePreview(f BusinessForm) {
+	<div class="split-stay @max-4xl:hidden">
+		<div class="flex items-end justify-between gap-3">
+			<div>
+				<p class="card-title">{ say(ctx, "What customers see") }</p>
+				<p class="setting-text">{ say(ctx, "It changes as you type.") }</p>
+			</div>
+		</div>
+		<div class="preview" aria-hidden="true">
+			<div class="preview-bar">
+				@components.Icon("lock", "size-3.5 flex-none")
+				<span class="truncate">{ f.LinkText }</span>
+			</div>
+			<div class="preview-head">
+				<div class="flex items-center gap-3">
+					@previewLogo(f.Nav, "")
+					@follow("name", f.Name, say(ctx, "Business name"), "min-w-0 text-xl leading-snug font-bold wrap-anywhere")
+				</div>
+				<p class="mt-3 flex items-start gap-1.5 text-sm text-brand-100">
+					@components.Icon("pin", "mt-0.5 size-4 flex-none")
+					@follow("address", f.Address, say(ctx, "Your address"), "line-clamp-2 wrap-anywhere")
+				</p>
+			</div>
+			<div class="grid gap-4 p-4 text-[0.9375rem] leading-snug">
+				@follow("about", f.About, say(ctx, "A few words about you"), "line-clamp-5 whitespace-pre-line wrap-anywhere text-ink-800")
+				@previewLine("door", "directions", f.Directions, say(ctx, "How to find you"))
+				@previewLine("info", "visit_note", f.VisitNote, say(ctx, "What to know before coming"))
+				@previewLine("phone", "phone", f.Phone, say(ctx, "Phone number"))
+				<span class="rounded-[0.625rem] bg-brand-600 py-2.5 text-center font-semibold text-white">{ say(ctx, "Book") }</span>
+			</div>
+		</div>
+	</div>
+}
+
+templ previewLine(icon, field, value, empty string) {
+	<p class="flex items-start gap-2">
+		@components.Icon(icon, "mt-px size-4.5 flex-none text-brand-600")
+		@follow(field, value, empty, "line-clamp-3 whitespace-pre-line wrap-anywhere text-ink-800")
+	</p>
+}
+
+templ AccountPage(n Nav, f PasswordForm) {
+	if n.Business == "" {
+		@setup(say(ctx, "Account"), 0, "max-w-4xl") {
+			@back("/setup", say(ctx, "Back"))
+			@accountBody(n, f)
+		}
+	} else {
+		@shell(say(ctx, "Account"), n) {
+			@back("/more", say(ctx, "More"))
+			@accountBody(n, f)
+		}
+	}
+}
+
+templ accountBody(n Nav, f PasswordForm) {
+	@head(say(ctx, "Account"), say(ctx, "How you log in. Customers never see this."))
+	<div class="split">
+		<div class="@container">
+			@saved(f.Done != "", f.Done)
+			<section class="profile" aria-label={ say(ctx, "About you") }>
+				@cover() {
+					<div class="flex flex-wrap items-end gap-x-5 gap-y-3">
+						<span class="profile-picture grid place-items-center rounded-full bg-sun-400 text-5xl font-bold text-ink-950" aria-hidden="true">{ initial(f.SavedName, f.Email) }</span>
+						<div class="min-w-0 flex-1 basis-36 pt-3">
+							<p class="text-2xl leading-tight font-bold wrap-anywhere text-ink-950">{ cmp.Or(f.SavedName, say(ctx, "Your account")) }</p>
+							<p class="mt-0.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-ink-600">
+								<span class="wrap-anywhere">{ f.Email }</span>
+								if f.MailOn && f.Confirmed {
+									<span class="status-pill status-done">{ say(ctx, "Confirmed") }</span>
+								}
+							</p>
+						</div>
+					</div>
+				}
+			</section>
+			<div class="tabbed">
+				@tabset(say(ctx, "Account"), f.sections(ctx))
+				<div class="panes">
+					@pane(say(ctx, "About you"), say(ctx, "Only we see this, to help you when you write to us. You can leave it empty.")) {
+						<form method="post" action="/account/profile" class="grid gap-5" data-once novalidate>
+							<div class="grid gap-5 @2xl:grid-cols-2">
+								@textField("name", "user", say(ctx, "Your name"), "", f.Name, 100, templ.Attributes{"type": "text", "autocomplete": "name"}, f.Errors)
+								@textField("phone", "phone", say(ctx, "Your phone number"), "", f.Phone, 40, templ.Attributes{"type": "tel", "inputmode": "tel", "autocomplete": "tel"}, f.Errors)
+							</div>
+							@foot(say(ctx, "Save changes"))
+						</form>
+					}
+					if f.MailOn {
+						@pane(say(ctx, "Change email"), say(ctx, "We send a link there. Your email changes once you tap it.")) {
+							if !f.Confirmed {
+								<form method="post" action="/account/confirm" class="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-sun-100 p-4" data-once>
+									<p class="font-semibold text-ink-950">{ say(ctx, "Your email isn't confirmed yet.") }</p>
+									<button type="submit" class="btn-secondary btn-sm">{ say(ctx, "Send the confirmation link") }</button>
+								</form>
+							}
+							<form method="post" action="/account/email" class="grid gap-5" data-once novalidate>
+								<div class="grid gap-5 @2xl:grid-cols-2">
+									@textField("email", "mail", say(ctx, "New email"), "", f.NewEmail, 254, emailField(f.Open == PartEmail), f.Errors)
+									@textField("email_password", "lock", say(ctx, "Your password"), "", "", 200, templ.Attributes{"type": "password", "autocomplete": "current-password", "required": true}, f.Errors)
+								</div>
+								@foot(say(ctx, "Send the link"))
+							</form>
+						}
+					}
+					@pane(say(ctx, "Change password"), say(ctx, "Your other devices are logged out when you change it.")) {
+						<form method="post" action="/account/password" class="grid gap-5" data-once novalidate>
+							<input type="hidden" name="username" autocomplete="username" value={ f.Email }/>
+							<div class="grid gap-5 @2xl:grid-cols-2">
+								@textField("current", "lock", say(ctx, "Current password"), "", "", 200, templ.Attributes{"type": "password", "autocomplete": "current-password", "required": true}, f.Errors)
+								@textField("password", "lock", say(ctx, "New password"), say(ctx, "At least 8 characters."), "", 200, templ.Attributes{"type": "password", "autocomplete": "new-password", "required": true}, f.Errors)
+							</div>
+							@foot(say(ctx, "Change password"))
+						</form>
+					}
+					@pane(say(ctx, "Devices"), say(ctx, "Lost a phone, or logged in on someone else's? Log out there from here.")) {
+						<div class="flex flex-wrap items-center gap-4 rounded-xl bg-ink-50 p-4 sm:p-5">
+							<span class="row-icon size-12">
+								@components.Icon("shield", "size-6")
+							</span>
+							if f.Devices > 1 {
+								<p class="min-w-0 flex-1 basis-40 font-semibold text-ink-950">{ sayf(ctx, "Logged in on %d devices", f.Devices) }</p>
+								<form method="post" action="/account/devices" class="max-sm:w-full" data-once>
+									<button type="submit" class="btn-secondary w-full">{ say(ctx, "Log out the others") }</button>
+								</form>
+							} else {
+								<p class="min-w-0 flex-1 font-semibold text-ink-950">{ say(ctx, "Logged in on this device only") }</p>
+							}
+						</div>
+					}
+				</div>
+			</div>
+		</div>
+		<div>
+			if n.Business != "" {
+				<nav class="sheet" aria-label={ say(ctx, "Your business") }>
+					@moreRow("/business", "briefcase", say(ctx, "Business details"), say(ctx, "What customers see"))
+					@moreRow("/dashboard/news", "bell", say(ctx, "News"), say(ctx, "Turn notifications on or off"))
+					if n.Pays {
+						@moreRow("/business/subscription", "ticket", say(ctx, "Subscription"), say(ctx, "What you pay, and until when"))
+					}
+				</nav>
+			}
+			if f.Contact != "" {
+				<section class="card">
+					<h2 class="card-title">{ say(ctx, "Need help?") }</h2>
+					<p class="mt-1 text-ink-600">{ say(ctx, "Ask us anything, or tell us if you want to close your account.") }</p>
+					<a href={ templ.SafeURL("mailto:" + f.Contact) } class="text-link mt-2 inline-flex min-h-11 items-center wrap-anywhere">{ f.Contact }</a>
+				</section>
+			}
+		</div>
+	</div>
+}
+
+func emailField(open bool) templ.Attributes {
+	a := field("email", "email", "")
+	a["required"], a["autocomplete"], a["autofocus"] = true, "off", open
+	return a
+}
+
+// field is the kind of keyboard a phone shows, and an example.
+func field(kind, keyboard, example string) templ.Attributes {
+	a := templ.Attributes{"type": kind}
+	if keyboard != "" {
+		a["inputmode"] = keyboard
+	}
+	if keyboard == "url" || keyboard == "email" {
+		a["autocapitalize"], a["spellcheck"] = "none", "false"
+	}
+	if example != "" {
+		a["placeholder"] = example
+	}
+	return a
+}
+
+// textField is one line of text. An empty icon shows none.
+templ textField(name, icon, label, help, value string, max int, attrs templ.Attributes, errs map[string]string) {
+	<div>
+		<label for={ name } class="label">{ label }</label>
+		<div class="relative">
+			if icon != "" {
+				@components.Icon(icon, "pointer-events-none absolute top-1/2 left-3.5 size-5 -translate-y-1/2 text-ink-500")
+			}
+			<input id={ name } name={ name } maxlength={ strconv.Itoa(max) } class={ "input", templ.KV("pl-11", icon != "") } value={ value } { attrs... } { describe(name, errs, helpID(name, help))... }/>
+		</div>
+		@fieldHelp(name, help, errs)
+	</div>
+}
+
+templ textArea(name, label, help, example, value string, max int, errs map[string]string) {
+	<div>
+		<label for={ name } class="label">{ label }</label>
+		<textarea id={ name } name={ name } rows="3" maxlength={ strconv.Itoa(max) } placeholder={ example } class="input input-area" { describe(name, errs, helpID(name, help))... }>{ value }</textarea>
+		@fieldHelp(name, help, errs)
+	</div>
+}
+
+templ fieldHelp(name, help string, errs map[string]string) {
+	if help != "" && errs[name] == "" {
+		<p id={ helpID(name, help) } class="field-help">{ help }</p>
+	}
+	@fieldError(name, errs)
+}
+
+func helpID(name, help string) string {
+	if help == "" {
+		return ""
+	}
+	return name + "-help"
+}

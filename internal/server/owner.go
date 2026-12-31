@@ -265,17 +265,23 @@ func (s *Server) ownerNav(r *http.Request, l login, current string) (owner.Nav, 
 }
 
 func (s *Server) accountPage(w http.ResponseWriter, r *http.Request, l login) {
-	f := owner.PasswordForm{OpenEmail: r.URL.Query().Has("email")}
+	var f owner.PasswordForm
 	switch q := r.URL.Query(); {
 	case q.Has("saved"):
 		f.Done = lang(r).T("Saved.")
+	case q.Has("email"):
+		f.Open = owner.PartEmail
 	case q.Has("others"):
+		f.Open = owner.PartDevices
 		f.Done = lang(r).T("Every other device was logged out.")
 	case q.Has("changed"):
+		f.Open = owner.PartPassword
 		f.Done = lang(r).T("Password changed. Other devices were logged out.")
 	case q.Has("sent"):
+		f.Open = owner.PartEmail
 		f.Done = lang(r).T("We sent a link to your new email address. Tap it to finish.")
 	case q.Has("confirmed"):
+		f.Open = owner.PartEmail
 		f.Done = lang(r).T("Your new email address is saved.")
 	}
 	s.showAccount(w, r, l, http.StatusOK, f)
@@ -291,6 +297,7 @@ func (s *Server) showAccount(w http.ResponseWriter, r *http.Request, l login, st
 		s.fail(w, r, err)
 		return
 	}
+	f.SavedName = l.Name
 	f.Email, f.MailOn, f.Confirmed, f.Contact = l.Email, s.Auth.MailOn(), l.ConfirmedAt != nil, s.Config.ContactEmail
 	if f.Errors["name"] == "" && f.Errors["phone"] == "" {
 		f.Name, f.Phone = l.Name, ""

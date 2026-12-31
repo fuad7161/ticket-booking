@@ -167,7 +167,7 @@ Run this before every release.
 | ☐ | 5.7a Logo | **Business details → Add your logo**: a big photo, a see-through PNG, then a PDF | The menu changes at once, and what you typed below stays. The PDF is refused |
 | ☐ | 5.7b Logo everywhere | View as customer, Share, the poster | The logo is on each. After **Remove** it is gone |
 | ☐ | 5.7c Details | Fill in every field, then view as customer and book | About, address with a map, note and links are on the page. The address and note are on the booking too |
-| ☐ | 5.7d Bad links | Website `hello`, Facebook `a b` | A message at each field, and nothing you typed is lost |
+| ☐ | 5.7d Bad links | Website `hello`, Facebook `a b` | The tab with the problem opens with a red dot and a message, and nothing you typed is lost |
 
 ### Services
 | ✓ | Test | Steps | You should see |

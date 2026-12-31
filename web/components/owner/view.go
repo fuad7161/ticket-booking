@@ -67,7 +67,8 @@ type PasswordForm struct {
 	Errors    map[string]string // "name", "phone", "current", "password", "email", "email_password"
 	MailOn    bool              // the email address can be changed
 	NewEmail  string            // as typed
-	OpenEmail bool              // came to change the email
+	Open      string            // the tab to open; empty: the first
+	SavedName string            // the name before any typing
 }
 
 // Push is what the browser needs to turn on notifications. An empty Key
@@ -403,6 +404,7 @@ type BusinessForm struct {
 	business.Details        // as typed
 	Upcoming         string // most upcoming bookings per customer, as typed
 	Kind             string // the type that is saved, for the icon
+	Open             string // the tab to open; empty: the first
 	Saved            bool
 	Errors           map[string]string
 

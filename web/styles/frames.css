@@ -36,10 +36,6 @@
   .split-stay {
     @apply @4xl:sticky @4xl:top-24;
   }
-  /* A setting: what it is on the left, its fields on the right. */
-  .setting {
-    @apply grid gap-4 border-t border-ink-200 py-7 first:border-t-0 first:pt-0 last:pb-0 @4xl:grid-cols-[17rem_minmax(0,1fr)] @4xl:gap-10;
-  }
   .setting-text {
     @apply mt-1 text-[0.9375rem] leading-snug text-ink-600;
   }
@@ -178,6 +174,59 @@
     @apply mb-6 justify-start;
   }
 
+  /* ---------- a profile: a green top with the picture over its edge ---------- */
+  .profile {
+    @apply overflow-hidden rounded-xl border border-ink-200 bg-white shadow-card;
+  }
+  .profile-picture {
+    @apply -mt-12 size-26 flex-none overflow-hidden rounded-2xl bg-white shadow-lift ring-4 ring-white sm:-mt-14 sm:size-30;
+  }
+  label.profile-picture {
+    @apply cursor-pointer;
+  }
+  .todo {
+    @apply inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-full border border-ink-300 bg-white px-3.5 text-[0.9375rem] leading-tight font-semibold text-ink-900 transition-colors hover:border-brand-600 hover:bg-brand-50 lg:min-h-9;
+  }
+
+  /* ---------- tabs: radio buttons and the panes they open ---------- */
+  .tabbed {
+    @apply @container overflow-hidden rounded-xl border border-ink-200 bg-white shadow-card;
+  }
+  .tabset {
+    @apply grid auto-cols-fr grid-flow-col border-b border-ink-200 bg-ink-50;
+  }
+  .tabset > label {
+    @apply relative flex min-h-16 min-w-0 cursor-pointer flex-col items-center justify-center gap-1 px-1 py-2.5 text-center text-sm leading-tight font-semibold text-ink-600 transition-colors hover:text-ink-950 @xl:min-h-14 @xl:flex-row @xl:gap-2 @xl:text-base;
+  }
+  .tabset > label:has(:checked) {
+    @apply bg-white text-brand-800;
+  }
+  .tabset > label:has(:checked)::after {
+    content: "";
+    @apply absolute inset-x-0 bottom-0 h-[3px] bg-brand-600;
+  }
+  .tabset > label:has(:focus-visible) {
+    @apply outline-3 -outline-offset-3 outline-brand-500;
+  }
+  .tab-bad {
+    @apply absolute top-2 right-2 size-2.5 rounded-full bg-stop;
+  }
+  .pane {
+    @apply p-4 sm:p-5;
+  }
+  .tabbed > .foot {
+    @apply mx-0 mb-0;
+  }
+  /* Browsers without :has() show every pane, one after the other. */
+  @supports selector(:has(*)) {
+    .tabbed:has(.tabset > :nth-child(1) :checked) .pane:not(:nth-child(1)),
+    .tabbed:has(.tabset > :nth-child(2) :checked) .pane:not(:nth-child(2)),
+    .tabbed:has(.tabset > :nth-child(3) :checked) .pane:not(:nth-child(3)),
+    .tabbed:has(.tabset > :nth-child(4) :checked) .pane:not(:nth-child(4)) {
+      @apply hidden;
+    }
+  }
+
   /* The customer's page, small, filled in while the owner types. */
   .preview {
     @apply overflow-hidden rounded-2xl border border-ink-200 bg-paper shadow-lift;
@@ -187,6 +236,9 @@
   }
   .preview-head {
     @apply bg-brand-700 px-4 py-5 text-white;
+  }
+  .preview .is-empty {
+    @apply italic opacity-60;
   }
   .preview .slip {
     @apply min-h-20;

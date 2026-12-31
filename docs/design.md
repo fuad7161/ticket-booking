@@ -5,7 +5,7 @@
 > - **Type:** Anek Latin + Anek Bangla, one family for both languages. Never below 14px.
 > - **Surfaces:** radius 0.75rem for cards, 0.625rem for buttons and fields. Two depths: `shadow-card` (lying on the page) and `shadow-lift` (above it). Use the tokens, never a new shadow or radius.
 > - **Frame** (`frames.css`): a white bar on top, the owner's menu at the side in groups (at the thumb on a phone). Pages are at most 72rem wide.
-> - **Every page starts with `head`:** title, one line of text, and the page's main action at the right. Then `split`: the work on the left, what helps with it on the right (one column on a phone). Settings use `setting`: what it is on the left, its fields on the right. Forms end with `foot`. A list with nothing in it uses `empty`, and says what to do.
+> - **Every page starts with `head`:** title, one line of text, and the page's main action at the right. Then `split`: the work on the left, what helps with it on the right (one column on a phone). Settings (`profile.templ`) start with `cover`, a green top with the picture over its edge, then tabs: `tabset` and one `pane` each. The tabs are radio buttons, so what was typed stays and no script is needed; a tab with a problem opens and has a red dot. Forms end with `foot`. A list with nothing in it uses `empty`, and says what to do.
 > - **Lists** are one white sheet with lines (`sheet`, `agenda`), not a pile of boxes. The week is a list on a phone and seven columns on a computer.
 > - **Setup** (`setup`, `rail`): the five steps by name at the side, one form, and `preview`: the customer's page, filled in while the owner types (`data-show` in `owner.js`).
 > - **One main button per view.** Others are white. Rare things are under "More" or closed until tapped.

@@ -164,13 +164,14 @@ test("a business opens, a customer books, moves and cancels, the owner runs the 
   await look("business");
 
   // A logo and an address, for customers too.
+  await page.locator("label[for=tab-location]").first().click();
   await page.fill("#address", "House 12, Road 7");
   await page.setInputFiles("#logo", "../web/static/icon-512.png");
   await expect(page.locator("#logo-form img")).toBeVisible();
   await expect(page.locator("#top-brand img")).toBeVisible();
   await expect(page.locator("#address")).toHaveValue("House 12, Road 7");
-  await page.getByRole("button", { name: "Save", exact: true }).click();
-  await page.waitForURL("**/business?saved");
+  await page.getByRole("button", { name: "Save changes" }).click();
+  await page.waitForURL("**/business?saved&tab=location");
   await look("business-logo");
   await customer.goto(shop.link);
   await expect(customer.locator("main img")).toBeVisible();
