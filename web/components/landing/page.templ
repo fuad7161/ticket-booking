@@ -4,13 +4,14 @@ import (
 	"context"
 
 	"bookingapp/internal/i18n"
+	"bookingapp/web/articles"
 	"bookingapp/web/components"
 	"bookingapp/web/components/owner"
 )
 
 // Page is the public homepage. member: the visitor seems to be logged in.
 // price is a month's subscription; empty: nobody pays.
-templ Page(meta components.Meta, member bool, price string) {
+templ Page(meta components.Meta, member bool, price string, news []articles.Article) {
 	@components.Document(components.DocOptions{
 		Title:   sayf(ctx, "Online booking for salons, doctors and turfs | %s", Brand),
 		Meta:    about(ctx, meta),
@@ -25,6 +26,7 @@ templ Page(meta components.Meta, member bool, price string) {
 			@day()
 			@who(owner.AllWords(i18n.From(ctx)))
 			@questions(price)
+			@blog(news)
 			@last()
 		</main>
 		@footer()
@@ -282,6 +284,7 @@ templ footer() {
 				{ Brand }
 			</p>
 			<nav class="flex flex-wrap items-center gap-x-5" aria-label={ say(ctx, "Footer") }>
+				@footLink("/blog", say(ctx, "Blog"))
 				@footLink("/login", say(ctx, "Log in"))
 				@footLink("/signup", say(ctx, "Sign up"))
 				@footLink("/privacy", say(ctx, "Privacy"))

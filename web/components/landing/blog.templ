@@ -1,0 +1,157 @@
+package landing
+
+import (
+	"bookingapp/internal/i18n"
+	"bookingapp/web/articles"
+	"bookingapp/web/components"
+)
+
+// blog is the homepage's section with the newest articles.
+templ blog(list []articles.Article) {
+	<section class="scene scene-leaf py-14 lg:py-20" aria-labelledby="blog-title">
+		@components.Wave("br")
+		@components.Dots("top-8 right-6 max-xl:hidden")
+		<div class="home-wide relative">
+			<h2 id="blog-title" class="home-heading text-center">{ say(ctx, "From our blog") }</h2>
+			<div class="mt-8">
+				@articleList(list[:min(2, len(list))], "h3")
+			</div>
+			<p class="mt-5 text-center">
+				<a href="/blog" class="text-link inline-flex min-h-11 items-center">{ say(ctx, "All articles") }</a>
+			</p>
+		</div>
+	</section>
+}
+
+// articleList shows articles as slips, with the day on the stub.
+templ articleList(list []articles.Article, heading string) {
+	<ul class="grid gap-3.5 lg:grid-cols-2">
+		for _, a := range list {
+			<li class="grid">
+				<a href={ templ.SafeURL(a.Path()) } class="slip">
+					<div class="slip-stub">
+						<span class="slip-time text-3xl">{ i18n.From(ctx).Int(a.Date.Day()) }</span>
+						<span class="slip-part">{ i18n.From(ctx).ShortMonth(a.Date.Month()) }</span>
+					</div>
+					<div class="slip-body py-5">
+						if heading == "h3" {
+							<h3 class="slip-name">{ a.Title }</h3>
+						} else {
+							<h2 class="slip-name">{ a.Title }</h2>
+						}
+						<p class="mt-1 text-ink-600">{ a.Description }</p>
+						<p class="mt-2 text-[0.9375rem] font-semibold text-brand-700">{ sayf(ctx, "%d min read", a.Minutes) }</p>
+					</div>
+				</a>
+			</li>
+		}
+	</ul>
+}
+
+// page frames the blog's pages like the homepage.
+templ page(title string, meta components.Meta, member bool) {
+	@components.Document(components.DocOptions{Title: title, Meta: meta}) {
+		@components.SkipLink()
+		<div class="flex min-h-screen flex-col">
+			@header(member)
+			<main id="main" class="flex-1">
+				{ children... }
+			</main>
+			@footer()
+		</div>
+	}
+}
+
+// BlogPage lists all articles.
+templ BlogPage(meta components.Meta, member bool, list []articles.Article) {
+	@page(meta.Title, meta, member) {
+		<section class="scene scene-dark hero">
+			@components.Wave("tr")
+			<div class="home-wide relative py-10 lg:py-14">
+				<h1 class="home-heading text-white">{ say(ctx, "Blog") }</h1>
+				<p class="mt-2 max-w-xl text-lg text-brand-100">{ say(ctx, "Short guides for people who give out serials.") }</p>
+			</div>
+		</section>
+		<div class="home-wide py-10 lg:py-14">
+			@articleList(list, "h2")
+		</div>
+	}
+}
+
+// ArticlePage is one article, with the way to sign up next to it.
+templ ArticlePage(meta components.Meta, member bool, a articles.Article, others []articles.Article) {
+	@page(a.Title, meta, member) {
+		<div class="home-wide grid gap-10 pt-5 pb-14 lg:grid-cols-[minmax(0,1fr)_19rem] lg:gap-16 lg:pt-8 lg:pb-20">
+			<article class="article">
+				<a href="/blog" class="back-link">
+					@components.Icon("chevron-left", "size-5")
+					{ say(ctx, "Blog") }
+				</a>
+				<h1>{ a.Title }</h1>
+				<p class="article-by">
+					<time datetime={ a.Date.Format("2006-01-02") }>{ i18n.From(ctx).PlainDate(a.Date) }</time>
+					· { sayf(ctx, "%d min read", a.Minutes) }
+				</p>
+				for _, b := range a.Blocks {
+					switch b.Kind {
+						case "h2":
+							<h2>
+								@spans(b.Lines[0])
+							</h2>
+						case "ul":
+							<ul>
+								@items(b.Lines)
+							</ul>
+						case "ol":
+							<ol>
+								@items(b.Lines)
+							</ol>
+						default:
+							for _, line := range b.Lines {
+								<p>
+									@spans(line)
+								</p>
+							}
+					}
+				}
+			</article>
+			<aside class="grid content-start gap-5 lg:pt-12">
+				<div class="rounded-2xl bg-sun-400 p-5 text-ink-950">
+					<p class="text-xl leading-snug font-bold">{ say(ctx, "Get your own booking page") }</p>
+					<p class="mt-1">{ say(ctx, "Free for 3 months. Ready in about 5 minutes.") }</p>
+					<a href="/signup" class="btn-primary mt-4 w-full bg-ink-950 hover:bg-brand-900">{ say(ctx, "Create your booking page") }</a>
+				</div>
+				if len(others) > 0 {
+					<nav aria-labelledby="more-title">
+						<h2 id="more-title" class="section-heading">{ say(ctx, "Read next") }</h2>
+						<ul class="sheet mt-2">
+							for _, o := range others {
+								<li><a href={ templ.SafeURL(o.Path()) } class="row font-semibold hover:bg-ink-50">{ o.Title }</a></li>
+							}
+						</ul>
+					</nav>
+				}
+			</aside>
+		</div>
+	}
+}
+
+templ items(lines [][]articles.Span) {
+	for _, line := range lines {
+		<li>
+			@spans(line)
+		</li>
+	}
+}
+
+templ spans(line []articles.Span) {
+	for _, s := range line {
+		if s.URL != "" {
+			<a href={ templ.SafeURL(s.URL) }>{ s.Text }</a>
+		} else if s.Bold {
+			<strong>{ s.Text }</strong>
+		} else {
+			{ s.Text }
+		}
+	}
+}

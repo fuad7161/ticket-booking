@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"bookingapp/web"
+	"bookingapp/web/articles"
 	"bookingapp/web/components/landing"
 )
 
@@ -38,7 +39,31 @@ func (s *Server) readyz(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) home(w http.ResponseWriter, r *http.Request) {
-	s.render(w, r, http.StatusOK, landing.Page(s.homeMeta(lang(r)), s.Auth != nil && s.sessionToken(r) != "", s.monthly(lang(r))))
+	s.render(w, r, http.StatusOK, landing.Page(s.homeMeta(lang(r)), s.member(r), s.monthly(lang(r)), articles.All(lang(r))))
+}
+
+// member: the visitor seems to be logged in. Only for what a page shows.
+func (s *Server) member(r *http.Request) bool { return s.Auth != nil && s.sessionToken(r) != "" }
+
+// blog: GET /blog
+func (s *Server) blog(w http.ResponseWriter, r *http.Request) {
+	s.render(w, r, http.StatusOK, landing.BlogPage(s.blogMeta(lang(r)), s.member(r), articles.All(lang(r))))
+}
+
+// article: GET /blog/{article}
+func (s *Server) article(w http.ResponseWriter, r *http.Request) {
+	a, ok := articles.Find(lang(r), r.PathValue("article"))
+	if !ok {
+		s.notFound(w, r)
+		return
+	}
+	var others []articles.Article
+	for _, o := range articles.All(lang(r)) {
+		if o.Slug != a.Slug && len(others) < 4 {
+			others = append(others, o)
+		}
+	}
+	s.render(w, r, http.StatusOK, landing.ArticlePage(s.articleMeta(a, lang(r)), s.member(r), a, others))
 }
 
 // serviceWorker is served from the top, because a service worker only covers

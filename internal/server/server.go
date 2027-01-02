@@ -84,6 +84,8 @@ func New(d Deps) http.Handler {
 	mux.HandleFunc("GET /sitemap.xml", s.sitemap)
 
 	mux.HandleFunc("GET /{$}", s.home)
+	mux.HandleFunc("GET /blog", s.blog)
+	mux.HandleFunc("GET /blog/{article}", s.article)
 	mux.HandleFunc("GET /privacy", s.privacyPage)
 	mux.HandleFunc("GET /terms", s.termsPage)
 	mux.HandleFunc("POST /language", s.setLanguage)

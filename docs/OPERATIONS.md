@@ -86,7 +86,9 @@ Setting `BASE_URL` also lets search engines in. At an `onrender.com` address eve
 1. https://search.google.com/search-console → Add property → **Domain** → `bookmyserial.site`.
 2. Add the TXT record it shows at the domain seller, then Verify.
 3. Sitemaps → enter `https://bookmyserial.site/sitemap.xml` → Submit.
-4. URL inspection → the homepage → Request indexing. It takes days to weeks before pages show up.
+4. URL inspection → paste an address → Request indexing. Do it for the homepage, `/blog` and each article, and again with `?lang=bn` at the end. It takes days to weeks before pages show up.
+
+Only our own pages are offered. The pages of businesses say `noindex`.
 
 **Change to another domain later:** add it to the same service, change `BASE_URL`, and **keep renewing the old one and leave it connected**. Its visitors are sent on, so printed codes keep working. Then use "Change of address" in Search Console. Everyone has to log in and turn on notifications again.
 

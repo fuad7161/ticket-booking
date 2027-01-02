@@ -7,23 +7,30 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
-	"time"
 
-	businesses "bookingapp/internal/business"
 	"bookingapp/internal/i18n"
-	"bookingapp/internal/platform/money"
-	"bookingapp/internal/store"
+	"bookingapp/web/articles"
 	"bookingapp/web/components"
 	"bookingapp/web/components/landing"
 	"bookingapp/web/components/owner"
 	"bookingapp/web/components/public"
 )
 
-// What search engines are told. Only the homepage, the pages of real
-// businesses and their services are meant to be found; every other page says
-// "noindex" by itself (components.DocOptions.Index). Nothing is offered to
-// them before the site has its own domain (Config.OwnDomain): a page that is
-// known at a temporary address is hard to move.
+// What search engines are told. Only the site's own pages (ownPages) are meant
+// to be found. The pages of businesses are not: their customers come by a link
+// or a QR code, and being on Google is the owner's choice, not ours. Every
+// page says "noindex" by itself (components.Meta.Index). Nothing is offered
+// before the site has its own domain (Config.OwnDomain): a page that is known
+// at a temporary address is hard to move.
+
+// ownPages are the pages in the sitemap, each in both languages.
+func ownPages() []string {
+	pages := []string{"/", "/blog"}
+	for _, a := range articles.All(i18n.English) {
+		pages = append(pages, a.Path())
+	}
+	return pages
+}
 
 // canonicalHost sends visitors who come by an old address, or with "www.", to
 // the site's own one. Forms still work where they were opened, and the probes
@@ -50,23 +57,19 @@ func (s *Server) canonicalHost(next http.Handler) http.Handler {
 	})
 }
 
-// robots: GET /robots.txt
+// robots: GET /robots.txt. Nothing is closed here: a page has to be read for
+// its "noindex" to be seen.
 func (s *Server) robots(w http.ResponseWriter, _ *http.Request) {
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	w.Header().Set("Cache-Control", "public, max-age=3600")
-	if !s.Config.OwnDomain { // they may look, and read "noindex" on every page
-		fmt.Fprint(w, "User-agent: *\nAllow: /\n")
-		return
+	fmt.Fprint(w, "User-agent: *\nAllow: /\n")
+	if s.Config.OwnDomain {
+		fmt.Fprintf(w, "\nSitemap: %s\n", s.Config.BaseURL.JoinPath("sitemap.xml"))
 	}
-	// Each day, person and time has an address of its own. Reading them all
-	// would only keep the site busy.
-	fmt.Fprintf(w, "User-agent: *\nDisallow: /*/services/*/book\nDisallow: /*?*date=\nDisallow: /*?*with=\n\nSitemap: %s\n",
-		s.Config.BaseURL.JoinPath("sitemap.xml"))
 }
 
 type sitemapURL struct {
-	Loc     string `xml:"loc"`
-	LastMod string `xml:"lastmod,omitempty"`
+	Loc string `xml:"loc"`
 }
 
 // sitemap: GET /sitemap.xml
@@ -75,36 +78,15 @@ func (s *Server) sitemap(w http.ResponseWriter, r *http.Request) {
 		s.notFound(w, r)
 		return
 	}
-	rows, err := s.Queries.ListPublicServices(r.Context())
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
 	set := struct {
 		XMLName xml.Name     `xml:"urlset"`
 		NS      string       `xml:"xmlns,attr"`
 		URLs    []sitemapURL `xml:"url"`
 	}{NS: "http://www.sitemaps.org/schemas/sitemap/0.9"}
-	add := func(changed time.Time, path ...string) {
+	for _, path := range ownPages() {
 		for _, l := range []i18n.Lang{i18n.English, i18n.Bangla} {
-			u := sitemapURL{Loc: components.InLanguage(s.Config.BaseURL.JoinPath(path...).String(), l)}
-			if !changed.IsZero() {
-				u.LastMod = changed.UTC().Format(dateFormat)
-			}
-			set.URLs = append(set.URLs, u)
+			set.URLs = append(set.URLs, sitemapURL{components.InLanguage(s.Config.BaseURL.JoinPath(path).String(), l)})
 		}
-	}
-	add(time.Time{}, "/")
-	var last int64
-	for _, row := range rows {
-		if !s.open(row.Provider) {
-			continue
-		}
-		if row.Provider.ID != last {
-			last = row.Provider.ID
-			add(row.Provider.UpdatedAt, row.Provider.Slug)
-		}
-		add(row.ServiceUpdatedAt, row.Provider.Slug, "services", fmt.Sprint(row.ServiceID))
 	}
 	w.Header().Set("Content-Type", "application/xml; charset=utf-8")
 	w.Header().Set("Cache-Control", "public, max-age=3600")
@@ -112,23 +94,9 @@ func (s *Server) sitemap(w http.ResponseWriter, r *http.Request) {
 	_ = xml.NewEncoder(w).Encode(set)
 }
 
-// listed reports that a business may be found in search engines. The demo
-// businesses have no account: nobody can visit them.
-func (s *Server) listed(p store.Provider) bool { return s.Config.OwnDomain && p.AccountID != nil }
-
 // schema is structured data, https://schema.org: the same facts as on the
 // page, in a form search engines read.
 type schema = map[string]any
-
-// schemaTypes is the closest type for a kind of business. They all are kinds
-// of LocalBusiness, which is the word for the rest.
-var schemaTypes = map[string]string{
-	"barber": "HairSalon", "beauty": "BeautySalon", "spa": "DaySpa",
-	"doctor": "MedicalClinic", "dentist": "Dentist", "physio": "MedicalClinic",
-	"turf": "SportsActivityLocation", "cricket": "SportsActivityLocation", "badminton": "SportsActivityLocation",
-	"swimming": "SportsActivityLocation", "yoga": "SportsActivityLocation", "gym": "ExerciseGym",
-	"consultant": "ProfessionalService",
-}
 
 func (s *Server) homeMeta(l i18n.Lang) public.Meta {
 	home := s.Config.BaseURL.JoinPath("/").String()
@@ -142,7 +110,27 @@ func (s *Server) homeMeta(l i18n.Lang) public.Meta {
 	}
 }
 
-// businessTitle is how a business is called in search results.
+func (s *Server) blogMeta(l i18n.Lang) public.Meta {
+	m := s.homeMeta(l)
+	m.URL, m.Data = s.Config.BaseURL.JoinPath("blog").String(), nil
+	m.Title = l.F("Blog: taking bookings and giving serials | %s", landing.Brand)
+	m.Description = l.T("Short guides on online booking and serials for salons, doctors' chambers, turfs and classes.")
+	return m
+}
+
+func (s *Server) articleMeta(a articles.Article, l i18n.Lang) public.Meta {
+	m := s.homeMeta(l)
+	us := schema{"@type": "Organization", "@id": m.URL + "#us", "name": landing.Brand, "url": m.URL}
+	m.URL, m.Title, m.Description = s.Config.BaseURL.JoinPath(a.Path()).String(), a.Title, a.Description
+	m.Data = schema{
+		"@context": "https://schema.org", "@type": "BlogPosting", "headline": a.Title, "description": a.Description, "image": m.Image,
+		"datePublished": a.Date.Format(dateFormat), "inLanguage": string(l), "mainEntityOfPage": components.InLanguage(m.URL, l),
+		"author": us, "publisher": us,
+	}
+	return m
+}
+
+// businessTitle is how a business is called when its link is shared.
 func businessTitle(b business) string {
 	kind := ""
 	if b.BusinessType != "other" {
@@ -165,7 +153,7 @@ func whereabouts(b business) string {
 func (s *Server) businessMeta(b business, services []public.ServiceInfo) public.Meta {
 	m := public.Meta{
 		URL: s.Config.BaseURL.JoinPath(b.Slug).String(), Image: s.picture(b),
-		Index: s.listed(b.Provider) && len(services) > 0, Title: businessTitle(b),
+		Title: businessTitle(b),
 	}
 	switch about := oneLine(b.About); {
 	case about != "":
@@ -179,80 +167,16 @@ func (s *Server) businessMeta(b business, services []public.ServiceInfo) public.
 	default:
 		m.Description = b.lang.T("Book online in under a minute. No account needed.")
 	}
-	if m.Index {
-		m.Data = s.businessSchema(b, m, services)
-	}
 	return m
 }
 
-func (s *Server) businessSchema(b business, m public.Meta, services []public.ServiceInfo) schema {
-	d := schema{
-		"@context": "https://schema.org", "@type": cmp.Or(schemaTypes[b.BusinessType], "LocalBusiness"), "@id": m.URL + "#business",
-		"name": b.Name, "url": m.URL, "telephone": b.Phone,
-	}
-	for key, v := range map[string]string{"description": oneLine(b.About), "image": m.Image, "logo": m.Image, "email": b.Email, "hasMap": b.view.Map} {
-		if v != "" {
-			d[key] = v
-		}
-	}
-	if b.Address != "" {
-		address := schema{"@type": "PostalAddress", "streetAddress": oneLine(b.Address)}
-		if country := businesses.Country(b.Timezone); country != "" {
-			address["addressCountry"] = country
-		}
-		d["address"] = address
-	}
-	if b.MapLat != nil && b.MapLng != nil {
-		d["geo"] = schema{"@type": "GeoCoordinates", "latitude": *b.MapLat, "longitude": *b.MapLng}
-	}
-	var same []string
-	for _, link := range []string{b.Website, b.Facebook, b.Instagram} {
-		if link != "" {
-			same = append(same, link)
-		}
-	}
-	if same != nil {
-		d["sameAs"] = same
-	}
-	var offers []schema
-	for _, svc := range services {
-		offers = append(offers, s.offer(b, svc))
-	}
-	d["makesOffer"] = offers
-	return d
-}
-
-func (s *Server) offer(b business, svc public.ServiceInfo) schema {
-	item := schema{"@type": "Service", "name": svc.Name, "url": s.Config.BaseURL.JoinPath(svc.URL).String()}
-	if text := oneLine(svc.Description); text != "" {
-		item["description"] = text
-	}
-	return schema{"@type": "Offer", "price": cmp.Or(money.Input(svc.PriceMinor, b.Currency), "0"), "priceCurrency": b.Currency, "itemOffered": item}
-}
-
 func (s *Server) serviceMeta(b business, svc public.ServiceInfo) public.Meta {
-	m := public.Meta{
-		URL: s.Config.BaseURL.JoinPath(svc.URL).String(), Image: s.picture(b), Index: s.listed(b.Provider),
+	return public.Meta{
+		URL: s.Config.BaseURL.JoinPath(svc.URL).String(), Image: s.picture(b),
 		Title: b.lang.F("%s at %s: book online", svc.Name, b.Name),
 		Description: shorten(cmp.Or(oneLine(svc.Description),
 			b.lang.F("%s at %s: %s, %s. See the free times and book in under a minute, no account needed.", svc.Name, whereabouts(b), svc.Duration, svc.Price))),
 	}
-	if !m.Index {
-		return m
-	}
-	shop := s.Config.BaseURL.JoinPath(b.Slug).String()
-	offer := s.offer(b, svc)
-	item := offer["itemOffered"].(schema)
-	delete(offer, "itemOffered")
-	item["offers"] = offer
-	item["provider"] = schema{"@type": cmp.Or(schemaTypes[b.BusinessType], "LocalBusiness"), "@id": shop + "#business", "name": b.Name, "url": shop}
-	m.Data = schema{"@context": "https://schema.org", "@graph": []schema{item, {
-		"@type": "BreadcrumbList", "itemListElement": []schema{
-			{"@type": "ListItem", "position": 1, "name": b.Name, "item": shop},
-			{"@type": "ListItem", "position": 2, "name": svc.Name, "item": m.URL},
-		},
-	}}}
-	return m
 }
 
 // picture is the logo's full address.
@@ -265,8 +189,7 @@ func (s *Server) picture(b business) string {
 
 func oneLine(text string) string { return strings.Join(strings.Fields(text), " ") }
 
-// shorten cuts a description after a whole word. Search engines show about
-// 160 letters.
+// shorten cuts a description after a whole word.
 func shorten(text string) string {
 	const most = 200
 	r := []rune(text)

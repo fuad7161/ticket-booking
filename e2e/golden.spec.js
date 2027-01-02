@@ -239,9 +239,9 @@ test("a class with several spots", async ({ page, browser }) => {
 
 test("plain pages", async ({ page }) => {
   const look = watch(page);
-  for (const path of ["/login", "/reset", "/privacy", "/terms", "/"]) {
+  for (const path of ["/login", "/reset", "/privacy", "/terms", "/blog", "/blog/turf-booking", "/"]) {
     await page.goto(path);
-    await look("page" + path.replace("/", "-"));
+    await look("page" + path.replaceAll("/", "-"));
   }
 });
 

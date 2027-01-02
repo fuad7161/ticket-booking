@@ -9,9 +9,6 @@ import (
 	"regexp"
 	"strings"
 	"testing"
-
-	businesses "bookingapp/internal/business"
-	"bookingapp/web/components/owner"
 )
 
 // ownDomain is the site at its real address, https://book.example.
@@ -55,76 +52,59 @@ func (s *site) data(body string) map[string]any {
 func TestSearchEngines(t *testing.T) {
 	s := newSite(t)
 	s.ownDomain()
-	v := &visitor{site: s}
-	v.goesTo(v.do("POST", "/signup", creds("a@example.com", "a long password")), "/setup")
-	form := about("Karim's </script> Cuts", "karims-cuts")
-	form.Set("type", "barber")
-	v.goesTo(v.do("POST", "/setup", form), "/services/new")
-
-	// Nothing to book yet: not worth finding.
-	s.want(s.get("/karims-cuts"), 200, `name="robots" content="noindex"`)
+	v, p := s.owner("a@example.com", "Karim's </title> Cuts")
 	svc := v.newService(service("one", "Haircut"))
-	if _, err := s.db.Exec(t.Context(), `UPDATE providers SET address = E'House 12,\nRoad 7', facebook = 'https://facebook.com/karim', map_lat = 23.8, map_lng = 90.4 WHERE slug = 'karims-cuts'`); err != nil {
+	if _, err := s.db.Exec(t.Context(), `UPDATE providers SET address = E'House 12,\nRoad 7' WHERE id = $1`, p.ID); err != nil {
 		t.Fatal(err)
 	}
 
-	body := s.want(s.get("/karims-cuts"), 200,
-		`<link rel="canonical" href="https://book.example/karims-cuts">`,
-		`hreflang="bn" href="https://book.example/karims-cuts?lang=bn"`, `hreflang="x-default" href="https://book.example/karims-cuts"`,
-		"Barber shop: book online</title>", "Book Haircut online at Karim", "House 12, Road 7")
+	// The site's own page.
+	body := s.want(s.get("/"), 200, `<link rel="canonical" href="https://book.example/">`,
+		`hreflang="bn" href="https://book.example/?lang=bn"`, `hreflang="x-default" href="https://book.example/"`, `content="https://book.example/static/share.png"`)
 	s.wantNot(body, "noindex")
-	d := s.data(body)
-	if d["@type"] != "HairSalon" || d["name"] != "Karim's </script> Cuts" || d["url"] != "https://book.example/karims-cuts" {
-		t.Errorf("business: %v", d)
-	}
-	if a := d["address"].(map[string]any); a["streetAddress"] != "House 12, Road 7" || a["addressCountry"] != "BD" {
-		t.Errorf("address: %v", a)
-	}
-	offer := d["makesOffer"].([]any)[0].(map[string]any)
-	if offer["price"] != "500" || offer["priceCurrency"] != "BDT" {
-		t.Errorf("offer: %v", offer)
+	if graph := s.data(body)["@graph"].([]any); len(graph) != 2 {
+		t.Errorf("data: %v", graph)
 	}
 
-	// A service, whichever day is open on it.
-	page := "/karims-cuts" + svc
-	body = s.want(s.get(page+"?date=2026-03-04&with=1"), 200, `<link rel="canonical" href="https://book.example`+page+`">`, "Haircut at Karim", ": 1 hr, BDT 500")
-	if kind := s.data(body)["@graph"].([]any)[1].(map[string]any)["@type"]; kind != "BreadcrumbList" {
-		t.Errorf("second: %v", kind)
-	}
-
-	// The homepage, and pages that are nobody's business.
-	s.data(s.want(s.get("/"), 200, `<link rel="canonical" href="https://book.example/">`, `content="https://book.example/static/share.png"`))
-	for _, path := range []string{"/login", "/signup", "/karims-cuts/find", "/nothing-here", "/privacy"} {
-		if body := s.get(path).Body.String(); !strings.Contains(body, `content="noindex"`) || strings.Contains(body, "canonical") {
+	// Everything else stays out, real businesses too.
+	for _, path := range []string{"/" + p.Slug, "/" + p.Slug + svc, "/" + p.Slug + "/find", "/" + s.p.Provider.Slug, "/login", "/signup", "/privacy", "/nothing-here"} {
+		if body := s.get(path).Body.String(); !strings.Contains(body, `content="noindex, nofollow"`) || strings.Contains(body, "canonical") || strings.Contains(body, "ld+json") {
 			t.Errorf("%s can be found", path)
 		}
 	}
-	// The test's own business has no account, like the demo ones.
-	s.want(s.get("/"+s.p.Provider.Slug), 200, `content="noindex"`)
+	// A shared link still shows what it is.
+	s.want(s.get("/"+p.Slug), 200, `property="og:url" content="https://book.example/`+p.Slug+`"`, "Book Haircut online at Karim", "House 12, Road 7")
+	s.want(s.get("/"+p.Slug+svc), 200, `property="og:title" content="Haircut at Karim`, ": 1 hr, BDT 500")
 
-	w := s.get("/sitemap.xml")
-	body = s.want(w, 200, "<loc>https://book.example/</loc>", "<loc>https://book.example/karims-cuts</loc>", "<loc>https://book.example"+page+"?lang=bn</loc>")
-	s.wantNot(body, s.p.Provider.Slug+"<", "/login")
 	var set struct {
 		URLs []struct {
 			Loc string `xml:"loc"`
 		} `xml:"url"`
 	}
-	if err := xml.Unmarshal([]byte(body), &set); err != nil || len(set.URLs) != 6 {
-		t.Errorf("%d addresses, %v", len(set.URLs), err)
+	if err := xml.Unmarshal([]byte(s.want(s.get("/sitemap.xml"), 200)), &set); err != nil || len(set.URLs) != 8 ||
+		set.URLs[0].Loc != "https://book.example/" || set.URLs[1].Loc != "https://book.example/?lang=bn" || set.URLs[7].Loc != "https://book.example/blog/turf-booking?lang=bn" {
+		t.Errorf("sitemap: %v, %v", set.URLs, err)
 	}
-	s.want(s.get("/robots.txt"), 200, "Sitemap: https://book.example/sitemap.xml", "Disallow: /*?*date=")
+	// Nothing may be closed: "noindex" has to be read to work.
+	s.wantNot(s.want(s.get("/robots.txt"), 200, "Sitemap: https://book.example/sitemap.xml"), "Disallow")
+}
 
-	// What is gone or not confirmed isn't listed.
-	for _, change := range []string{
-		`UPDATE accounts SET confirmed_at = NULL`, `UPDATE accounts SET confirmed_at = now(), disabled_at = now()`,
-		`UPDATE accounts SET disabled_at = NULL; UPDATE services SET archived_at = now()`,
-	} {
-		if _, err := s.db.Exec(t.Context(), change); err != nil {
-			t.Fatal(err)
-		}
-		s.wantNot(s.want(s.get("/sitemap.xml"), 200), "karims-cuts")
+func TestBlog(t *testing.T) {
+	s := newSite(t)
+	s.ownDomain()
+	s.want(s.get("/"), 200, `href="/blog"`, `href="/blog/turf-booking"`)
+	s.wantNot(s.want(s.get("/blog"), 200, `<link rel="canonical" href="https://book.example/blog">`, `href="/blog/turf-booking"`, `href="/blog/online-booking-guide"`), "noindex")
+
+	body := s.want(s.get("/blog/turf-booking"), 200, `<link rel="canonical" href="https://book.example/blog/turf-booking">`, "<strong>real ground</strong>", `<a href="/signup">Create a page for your turf</a>`, "2 January 2027")
+	s.wantNot(body, "noindex")
+	if d := s.data(body); d["@type"] != "BlogPosting" || d["datePublished"] != "2027-01-02" || d["inLanguage"] != "en" {
+		t.Errorf("data: %v", d)
 	}
+	body = s.want(s.get("/blog/turf-booking?lang=bn"), 200, `<html lang="bn">`, `<link rel="canonical" href="https://book.example/blog/turf-booking?lang=bn">`, "ডাবল বুকিং", "২ জানুয়ারি")
+	if d := s.data(body); d["inLanguage"] != "bn" {
+		t.Errorf("data: %v", d)
+	}
+	s.want(s.get("/blog/nothing"), 404, "noindex")
 }
 
 // At a temporary address nothing is offered to search engines.
@@ -133,7 +113,7 @@ func TestNotFoundBeforeTheDomain(t *testing.T) {
 	v, p := s.owner("a@example.com", "Karim")
 	svc := v.newService(service("one", "Haircut"))
 	for _, path := range []string{"/", "/" + p.Slug, "/" + p.Slug + svc} {
-		s.wantNot(s.want(s.get(path), 200, `name="robots" content="noindex"`, `property="og:url"`), "canonical")
+		s.wantNot(s.want(s.get(path), 200, `name="robots" content="noindex, nofollow"`, `property="og:url"`), "canonical")
 	}
 	s.want(s.get("/sitemap.xml"), 404)
 	s.wantNot(s.want(s.get("/robots.txt"), 200, "Allow: /"), "Sitemap")
@@ -192,17 +172,5 @@ func TestShorten(t *testing.T) {
 	got := []rune(shorten(oneLine(long)))
 	if len(got) > 201 || got[len(got)-1] != '…' || shorten("short") != "short" {
 		t.Errorf("%d letters: %s", len(got), string(got))
-	}
-}
-
-func TestSchemaTypes(t *testing.T) {
-	known := map[string]bool{}
-	for _, b := range businesses.Types {
-		known[b.ID] = true
-	}
-	for id := range schemaTypes {
-		if !known[id] || owner.WordsFor("en", id).Title == "" {
-			t.Errorf("no such kind of business: %s", id)
-		}
 	}
 }

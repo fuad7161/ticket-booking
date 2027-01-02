@@ -69,6 +69,44 @@
     @apply pointer-events-none absolute h-24 w-28 max-sm:hidden;
     background: radial-gradient(circle, var(--dot) 2px, transparent 2.5px) 0 0 / 16px 16px;
   }
+  /* A text to read: the blog. */
+  .article {
+    @apply min-w-0 max-w-[42rem] text-lg leading-relaxed text-ink-800;
+  }
+  .article h1 {
+    @apply text-3xl leading-tight font-bold tracking-tight break-words text-ink-950 sm:text-[2.625rem];
+  }
+  .article h2 {
+    @apply mt-10 text-2xl leading-snug font-bold text-ink-950;
+  }
+  html:lang(bn) .article h1 {
+    @apply leading-[1.35] tracking-normal;
+  }
+  .article-by {
+    @apply mt-3 mb-7 text-base text-ink-600;
+  }
+  .article p:not(.article-by) {
+    @apply mt-4;
+  }
+  .article ul,
+  .article ol {
+    @apply mt-4 grid gap-2.5 pl-6;
+  }
+  .article ul {
+    @apply list-disc marker:text-brand-500;
+  }
+  .article ol {
+    @apply list-decimal marker:font-bold marker:text-brand-700;
+  }
+  html:lang(bn) .article ol {
+    list-style-type: bengali;
+  }
+  .article strong {
+    @apply font-bold text-ink-950;
+  }
+  .article p a {
+    @apply font-semibold text-brand-700 underline decoration-brand-300 decoration-2 underline-offset-4 hover:text-brand-900;
+  }
   .lift {
     box-shadow: 0 1px 2px rgb(11 43 32 / 0.08), 0 4px 12px rgb(11 43 32 / 0.07);
   }

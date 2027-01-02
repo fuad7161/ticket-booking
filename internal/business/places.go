@@ -46,12 +46,6 @@ var Places = []Place{
 	{"America/Los_Angeles", "United States (Pacific)", "US", "USD", 34.0522, -118.2437},
 }
 
-// Country is the ISO country of a business with this timezone; empty: unknown.
-func Country(zone string) string {
-	p, _ := findPlace(zone)
-	return p.Region
-}
-
 func findPlace(zone string) (Place, bool) {
 	for _, p := range Places {
 		if p.Zone == zone {

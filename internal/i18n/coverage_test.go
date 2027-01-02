@@ -34,7 +34,7 @@ var keyArgs = map[string][]int{
 var sentence = regexp.MustCompile(`^[A-Z“][a-z'’]+([ ,.?!:-]|$)`)
 
 // notText are literals that look like one but aren't.
-var notText = regexp.MustCompile(`^(Content-|Cache-|X-|Accept|Retry-|Referrer-|Vary$|Cookie|Location|Asia/|Referer|Origin|Connection|Set-|(Organization|Offer)$)|/`) // the last two: schema.org
+var notText = regexp.MustCompile(`^(Content-|Cache-|X-|Accept|Retry-|Referrer-|Vary$|Cookie|Location|Asia/|Referer|Origin|Connection|Set-|Organization$)|/`) // the last one: schema.org
 
 func texts(t *testing.T) map[string]string {
 	t.Helper()

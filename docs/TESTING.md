@@ -358,10 +358,11 @@ Works only on the site's own domain, after `BASE_URL` is set (`docs/OPERATIONS.m
 | ✓ | Test | Steps | You should see |
 |---|---|---|---|
 | ☐ | 8.20 Old address | Open the `onrender.com` address, and `www.` | You land on the same page of the new domain |
-| ☐ | 8.21 Sitemap | Open `/sitemap.xml` | The homepage, your real businesses and their services, in two languages. No demo businesses |
+| ☐ | 8.21 Sitemap | Open `/sitemap.xml` | The homepage, the blog and its articles, in two languages, and no business |
 | ☐ | 8.22 Bangla address | A private window: add `?lang=bn` to a business's address | The page is in Bangla, and so are the next ones |
 | ☐ | 8.23 Preview | Send the homepage link to yourself on WhatsApp | A picture, a title and a line of text |
-| ☐ | 8.24 Google's check | Put a business's address in https://search.google.com/test/rich-results | The business is found without errors |
+| ☐ | 8.24 Businesses stay out | Open a business's page → view the page source → search for `noindex` | It is there |
+| ☐ | 8.25 Blog | Homepage → **From our blog** → an article, then change the language | The same article in the other language, with the other article under "Read next" |
 
 ---
 

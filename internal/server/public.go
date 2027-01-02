@@ -151,7 +151,6 @@ func serviceInfo(b business, svc store.Service) public.ServiceInfo {
 		Name:        svc.Name,
 		Description: svc.Description,
 		Price:       public.Money(b.lang, svc.PriceMinor, b.Currency),
-		PriceMinor:  svc.PriceMinor,
 		Free:        public.Free(svc.PriceMinor),
 		Duration:    public.Duration(b.lang, int(svc.DurationMinutes)),
 		Button:      b.lang.T("Book this time"),

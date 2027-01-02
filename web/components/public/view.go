@@ -51,7 +51,6 @@ type ServiceInfo struct {
 	Name        string
 	Description string
 	Price       string // "BDT 500", "BDT 500 each" or "Free"
-	PriceMinor  *int64
 	Free        bool
 	Duration    string
 	Button      string // "Book this time" / "Get tickets"
