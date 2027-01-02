@@ -1,6 +1,6 @@
 package public
 
-import "strings"
+import "bookingapp/web/components"
 
 // View structs: everything is already formatted for display, in the
 // business's timezone.
@@ -16,7 +16,7 @@ type Business struct {
 	Zone     string // "Dhaka time"
 	Closed   bool   // the subscription ended: no new bookings
 	Logo     string // empty: none
-	Link     string // full address, on the business's own page only
+	Meta     Meta   // on pages that can be shared and found
 
 	// What the owner added about the business; each may be empty.
 	About, Address, Directions, VisitNote string
@@ -36,13 +36,8 @@ func (b Business) info() bool {
 	return b.About != "" || b.VisitNote != "" || b.place() || b.online()
 }
 
-// picture is the logo's full address.
-func (b Business) picture() string {
-	if b.Logo == "" {
-		return ""
-	}
-	return strings.TrimSuffix(b.Link, b.URL) + b.Logo
-}
+// Meta is what search engines and link previews get to know about a page.
+type Meta = components.Meta
 
 // OtherBusiness is another business of the same owner, on the business page.
 type OtherBusiness struct {
@@ -56,6 +51,7 @@ type ServiceInfo struct {
 	Name        string
 	Description string
 	Price       string // "BDT 500", "BDT 500 each" or "Free"
+	PriceMinor  *int64
 	Free        bool
 	Duration    string
 	Button      string // "Book this time" / "Get tickets"

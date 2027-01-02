@@ -352,6 +352,17 @@ Use owner C with Football and Cricket on the same 3 grounds.
 | ☐ | 8.5 Scan | Scan the **live** site's code with a phone | The booking page. A `localhost` code doesn't open on another phone. Try the printed poster and the downloaded picture too, with a logo |
 | ☐ | 8.6 View as customer | Tap it | The public page |
 
+### Google and shared links
+Works only on the site's own domain, after `BASE_URL` is set (`docs/OPERATIONS.md` §9).
+
+| ✓ | Test | Steps | You should see |
+|---|---|---|---|
+| ☐ | 8.20 Old address | Open the `onrender.com` address, and `www.` | You land on the same page of the new domain |
+| ☐ | 8.21 Sitemap | Open `/sitemap.xml` | The homepage, your real businesses and their services, in two languages. No demo businesses |
+| ☐ | 8.22 Bangla address | A private window: add `?lang=bn` to a business's address | The page is in Bangla, and so are the next ones |
+| ☐ | 8.23 Preview | Send the homepage link to yourself on WhatsApp | A picture, a title and a line of text |
+| ☐ | 8.24 Google's check | Put a business's address in https://search.google.com/test/rich-results | The business is found without errors |
+
 ---
 
 ## 9. Subscription and several businesses

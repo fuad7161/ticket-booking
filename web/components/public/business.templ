@@ -5,7 +5,7 @@ import "bookingapp/web/components"
 // BusinessPage is a business's public page: /{slug}. The QR code opens it, so
 // it shows everything the owner offers.
 templ BusinessPage(b Business, services []ServiceInfo, others []OtherBusiness) {
-	@frame(sayf(ctx, "%s: book online", b.Name), &b) {
+	@frame(b.Name, &b) {
 		<main id="main" class="flex-1">
 			<div class="scene scene-dark bg-brand-700 text-white">
 				@components.Wave("tr")

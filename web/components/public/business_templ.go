@@ -348,7 +348,7 @@ func BusinessPage(b Business, services []ServiceInfo, others []OtherBusiness) te
 			}
 			return nil
 		})
-		templ_7745c5c3_Err = frame(sayf(ctx, "%s: book online", b.Name), &b).Render(templ.WithChildren(ctx, templ_7745c5c3_Var2), templ_7745c5c3_Buffer)
+		templ_7745c5c3_Err = frame(b.Name, &b).Render(templ.WithChildren(ctx, templ_7745c5c3_Var2), templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}

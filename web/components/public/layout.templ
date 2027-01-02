@@ -1,12 +1,6 @@
 package public
 
-import (
-	"cmp"
-	"context"
-	"strings"
-
-	"bookingapp/web/components"
-)
+import "bookingapp/web/components"
 
 // shell frames every customer page. The business's name is the only menu.
 templ shell(title string, b *Business) {
@@ -17,17 +11,14 @@ templ shell(title string, b *Business) {
 	}
 }
 
-// docOptions adds what WhatsApp and others show when a business's link is
-// shared.
-func docOptions(ctx context.Context, title string, b *Business) components.DocOptions {
+func docOptions(title string, b *Business) components.DocOptions {
 	o := components.DocOptions{
 		Manifest: "/static/booking.webmanifest",
 		Title:    title,
 		Scripts:  []string{"/static/js/booking.js", "/static/js/pick.js", "/static/js/push.js"},
 	}
-	if b != nil && b.Link != "" {
-		o.URL, o.Image = b.Link, b.picture()
-		o.Description = cmp.Or(strings.Join(strings.Fields(b.About), " "), say(ctx, "Book online in under a minute. No account needed."))
+	if b != nil {
+		o.Meta = b.Meta
 	}
 	return o
 }
@@ -35,7 +26,7 @@ func docOptions(ctx context.Context, title string, b *Business) components.DocOp
 // frame is a customer page without its middle, for pages that use the whole
 // width.
 templ frame(title string, b *Business) {
-	@components.Document(docOptions(ctx, title, b)) {
+	@components.Document(docOptions(title, b)) {
 		@components.SkipLink()
 		<div class="flex min-h-screen flex-col">
 			<header class="bar">

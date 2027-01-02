@@ -179,3 +179,15 @@ DELETE FROM provider_logos WHERE provider_id = @provider_id;
 SELECT p.logo AS version, l.content_type, l.picture
 FROM providers p JOIN provider_logos l ON l.provider_id = p.id
 WHERE p.slug = @slug AND p.archived_at IS NULL AND p.logo <> '';
+
+-- name: ListPublicServices :many
+-- For the sitemap only: what anyone can already see, of every business that
+-- has an owner with a confirmed account. Demo businesses have no account.
+SELECT sqlc.embed(p), s.id AS service_id, s.updated_at AS service_updated_at
+FROM providers p
+JOIN accounts a ON a.id = p.account_id
+JOIN services s ON s.provider_id = p.id
+WHERE p.archived_at IS NULL AND s.archived_at IS NULL
+  AND a.confirmed_at IS NOT NULL AND a.disabled_at IS NULL
+ORDER BY p.id, s.id
+LIMIT 20000; -- each is listed in two languages, and a sitemap holds 50000

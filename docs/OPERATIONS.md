@@ -72,8 +72,23 @@ When an owner pays, an alert says so (section 4; without a webhook, look at `app
 
 Do it the same day: a new business stays closed until you confirm. Render's free plan has no shell, so run the command on your computer with the production `DATABASE_URL`.
 
-## 9. QR codes and the address
-A QR code holds the full address, such as `https://bookmyserial.com/dbox`. Set the final domain (`BASE_URL`) **before** owners print codes. If the domain ever changes, keep the old one and redirect it, or every printed code stops working.
+## 9. The address, QR codes and Google
+A QR code holds the full address, such as `https://bookmyserial.site/dbox`. Set the final domain (`BASE_URL`) **before** owners print codes.
+
+**Connect a domain**
+1. Render: the service → Settings → Custom Domains → add it. Use one service only: two with the same database share Render's free hours, and links from one may not open on the other.
+2. At the domain seller: an A record for `@` to `216.24.57.1` and a CNAME for `www` to the service's `onrender.com` address, or what Render shows. Remove the seller's parking records.
+3. When `https://` works on the new domain, set `BASE_URL=https://bookmyserial.site` in Render. **Not earlier:** from then on every visitor is sent to that address. If it doesn't open, remove `BASE_URL` again.
+
+Setting `BASE_URL` also lets search engines in. At an `onrender.com` address every page says `noindex`.
+
+**Google Search Console** (free)
+1. https://search.google.com/search-console → Add property → **Domain** → `bookmyserial.site`.
+2. Add the TXT record it shows at the domain seller, then Verify.
+3. Sitemaps → enter `https://bookmyserial.site/sitemap.xml` → Submit.
+4. URL inspection → the homepage → Request indexing. It takes days to weeks before pages show up.
+
+**Change to another domain later:** add it to the same service, change `BASE_URL`, and **keep renewing the old one and leave it connected**. Its visitors are sent on, so printed codes keep working. Then use "Change of address" in Search Console. Everyone has to log in and turn on notifications again.
 
 ## 10. Customer data
 A customer's name and phone number are removed 24 months after their last visit (`RETENTION_MONTHS`, 0 = never), or at once with "Delete this customer's data" on a booking. Backups keep them until the backup file is deleted. Have a lawyer read `/privacy` and `/terms` before you rely on them.

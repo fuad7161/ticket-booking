@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -41,7 +42,7 @@ var _ store.Querier = fakeQueries{}
 
 func newTestHandler(dbErr error) http.Handler {
 	return New(Deps{
-		Config:  config.Config{Env: config.EnvDev, RequestTimeout: 5 * time.Second},
+		Config:  config.Config{Env: config.EnvDev, BaseURL: &url.URL{Scheme: "http", Host: "localhost"}, RequestTimeout: 5 * time.Second},
 		Logger:  slog.New(slog.NewTextHandler(io.Discard, nil)),
 		Clock:   clock.NewFake(time.Date(2026, 1, 1, 9, 0, 0, 0, time.UTC)),
 		DB:      fakeDB{err: dbErr},

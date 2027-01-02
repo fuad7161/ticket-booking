@@ -25,7 +25,7 @@ Toolchain: Go 1.25 (system). Dev tools are pinned in `tools/go.mod` and built in
 - `internal/billing`: subscriptions, one per business (PLAN.md M6.5). Off without `SUBSCRIPTION_PAY_TO`. An owner may have several businesses; `ownerOf` gives the one open in this browser
 - `internal/notify`: web push, reminders, budgeted email. Jobs go in the caller's transaction, on a queue per `APP_ENV`. The in-site news itself is written by the engine
 - `internal/maintenance`: nightly check, clean-up and anonymizing. `internal/platform/alert`: errors to a webhook
-- `internal/server`: HTTP handlers + middleware (thin: parse → call domain → render). `day.go`: the owner's bookings; `account.go`: email links, push, legal; `month.go`: the calendar with its switches; `join.go`: one place that has two names; `share.go`: QR codes, and one page for all of an owner's businesses; `flow.go`: the setup steps and "what is next", ask it instead of deciding in a page
+- `internal/server`: HTTP handlers + middleware (thin: parse → call domain → render). `day.go`: the owner's bookings; `account.go`: email links, push, legal; `month.go`: the calendar with its switches; `join.go`: one place that has two names; `share.go`: QR codes, and one page for all of an owner's businesses; `seo.go`: what search engines and link previews get, `robots.txt`, the sitemap, and sending old addresses to `BASE_URL`; `flow.go`: the setup steps and "what is next", ask it instead of deciding in a page
 - `internal/i18n`: English and Bangla. The English text is the key; the Bangla is in `bn.go` (scripts: `web/static/js/bn.js`). Dates, times and digits too
 - `internal/store`: sqlc output; queries in `internal/store/queries/*.sql`
 - `internal/platform/{config,clock,phone,db}`: plumbing; `db/dbtest` gives tests an isolated migrated schema
@@ -55,6 +55,7 @@ Toolchain: Go 1.25 (system). Dev tools are pinned in `tools/go.mod` and built in
 - Mobile first: check every screen at 360px width, in both languages.
 - **Every text goes through** `say(ctx, "…")` / `sayf(ctx, "…%s", x)` in templates, `lang(r).T/F` in handlers, `i18n.Say` in domain packages and `say("…")` in scripts, with its Bangla added in the same change. Tests in `internal/i18n` fail otherwise. Only `%s` and `%d`; Bangla may reorder with `%[2]s`.
 - Dates and times: a plain `<input type="date">` or `"time"` is enough, `web/static/js/pick.js` turns it into the tap-friendly picker. A script that sets its value dispatches `pick:refresh`.
+- A page is `noindex` unless its `components.Meta.Index` is set. Set it only for pages meant to be found, and add them to the sitemap (`seo.go`).
 - Look: `docs/design.md` (top). Shared parts are in `web/styles/pages.css` and `slips.css`; use them before adding classes.
 
 ## Testing

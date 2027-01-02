@@ -6,6 +6,8 @@
 @import "./types.css";
 
 @source "../components";
+/* Tools for writing the code, not part of the site. */
+@source not "../../.claude";
 
 /* ---------- Design tokens ----------
    The idea: a "serial" is the paper slip you get at the counter. Bookings

@@ -151,6 +151,7 @@ func serviceInfo(b business, svc store.Service) public.ServiceInfo {
 		Name:        svc.Name,
 		Description: svc.Description,
 		Price:       public.Money(b.lang, svc.PriceMinor, b.Currency),
+		PriceMinor:  svc.PriceMinor,
 		Free:        public.Free(svc.PriceMinor),
 		Duration:    public.Duration(b.lang, int(svc.DurationMinutes)),
 		Button:      b.lang.T("Book this time"),
@@ -182,7 +183,7 @@ func (s *Server) businessPage(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	b.view.Link = s.Config.BaseURL.JoinPath(b.Slug).String()
+	b.view.Meta = s.businessMeta(b, services)
 	s.render(w, r, http.StatusOK, public.BusinessPage(b.view, services, others))
 }
 
@@ -269,6 +270,7 @@ func (s *Server) servicePage(w http.ResponseWriter, r *http.Request) {
 		s.render(w, r, http.StatusOK, public.TimePicker(p))
 		return
 	}
+	b.view.Meta = s.serviceMeta(b, info)
 	s.render(w, r, http.StatusOK, public.ServicePage(b.view, info, p))
 }
 

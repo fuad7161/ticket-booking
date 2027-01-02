@@ -84,9 +84,9 @@ var bangla = map[string]string{
 	"Evening":         "সন্ধ্যা ও রাত",
 
 	// Homepage
-	"%s: online booking for small businesses": "%s: ছোট ব্যবসার জন্য অনলাইন বুকিং",
-	"Online booking for small businesses":     "ছোট ব্যবসার জন্য অনলাইন বুকিং",
-	"A booking page for your business in about 5 minutes. Customers book in under a minute, with no account and no app, and you're never double-booked.": "প্রায় ৫ মিনিটে আপনার ব্যবসার বুকিং পেজ। কাস্টমার এক মিনিটেরও কম সময়ে বুক করেন, অ্যাকাউন্ট বা অ্যাপ লাগে না। একই সময় দুজনকে দেওয়া হয় না।",
+	"Online booking for salons, doctors and turfs | %s": "সেলুন, ডাক্তার ও টার্ফের অনলাইন সিরিয়াল বুকিং | %s",
+	"Online booking for small businesses":               "ছোট ব্যবসার জন্য অনলাইন বুকিং",
+	"Free times, online booking and serials for your salon, clinic, turf or class. Your page is ready in about 5 minutes. Customers need no account and no app.": "আপনার সেলুন, চেম্বার, টার্ফ বা ক্লাসের ফাঁকা সময়, অনলাইন বুকিং ও সিরিয়াল এক জায়গায়। প্রায় ৫ মিনিটে পেজ তৈরি। কাস্টমারের অ্যাকাউন্ট বা অ্যাপ লাগে না।",
 	"My dashboard":   "আমার ড্যাশবোর্ড",
 	"Log in":         "লগ ইন",
 	"Sign up":        "সাইন আপ",
@@ -561,8 +561,12 @@ var bangla = map[string]string{
 	"Book %s online: %s":            "%s-এ অনলাইনে বুক করুন: %s",
 
 	// The customer's side
-	"%s: book online": "%s: অনলাইনে বুক করুন",
-	"Book online in under a minute. No account needed.": "এক মিনিটেরও কম সময়ে অনলাইনে বুক করুন। অ্যাকাউন্ট লাগবে না।",
+	"%s: book online":       "%s: অনলাইনে বুক করুন",
+	"%s, %s: book online":   "%s, %s: অনলাইনে বুক করুন",
+	"%s at %s: book online": "%[2]s-এ %[1]s: অনলাইনে বুক করুন",
+	"Book %s online at %s. See the free times and book in under a minute, no account needed.": "%[2]s: %[1]s অনলাইনে বুক করুন। ফাঁকা সময় দেখে এক মিনিটের কম সময়ে বুক করা যায়, অ্যাকাউন্ট লাগে না।",
+	"%s at %s: %s, %s. See the free times and book in under a minute, no account needed.":     "%[2]s: %[1]s, %[3]s, %[4]s। ফাঁকা সময় দেখে এক মিনিটের কম সময়ে বুক করা যায়, অ্যাকাউন্ট লাগে না।",
+	"Book online in under a minute. No account needed.":                                       "এক মিনিটেরও কম সময়ে অনলাইনে বুক করুন। অ্যাকাউন্ট লাগবে না।",
 	"Questions?":                   "কিছু জানতে চান?",
 	"Made with %s":                 "%s দিয়ে তৈরি",
 	"My bookings":                  "আমার বুকিং",

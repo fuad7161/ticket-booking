@@ -1,14 +1,48 @@
 package components
 
-import "bookingapp/internal/i18n"
+import (
+	"cmp"
+	"encoding/json"
+
+	"bookingapp/internal/i18n"
+)
+
+// Meta is what search engines and link previews get to know about a page.
+type Meta struct {
+	URL         string // full address, without a language
+	Title       string // for search results; empty: the page's own
+	Description string
+	Image       string // full address; may be empty
+	WideImage   bool   // a picture made for previews, not a logo
+	Index       bool   // may be found in search engines; off unless set
+	Data        any    // structured data, https://schema.org
+}
+
+// InLanguage is the address of a page in one language. English has the plain
+// one, which also follows the visitor's browser.
+func InLanguage(url string, l i18n.Lang) string {
+	if l == i18n.English {
+		return url
+	}
+	return url + "?lang=" + string(l)
+}
+
+// structured is a block of data, not a script: browsers don't run it, so the
+// content policy has nothing to allow. json.Marshal escapes < and >.
+func structured(data any) string {
+	b, err := json.Marshal(data)
+	if err != nil {
+		return ""
+	}
+	return `<script type="application/ld+json">` + string(b) + `</script>`
+}
 
 // DocOptions configures the HTML document shell shared by every page.
 type DocOptions struct {
-	Title       string
-	Description string
-	BodyClass   string
-	Manifest    string // makes the page installable
-	URL, Image  string // full addresses, for the preview when the link is shared
+	Title     string
+	Meta      Meta
+	BodyClass string
+	Manifest  string // makes the page installable
 	// Scripts are classic deferred scripts; Modules are ES modules. Both
 	// run in document order after parsing, after htmx and app.js.
 	Scripts []string
@@ -29,18 +63,35 @@ templ Document(o DocOptions) {
 				name="htmx-config"
 				content='{"includeIndicatorStyles":false,"allowEval":false,"responseHandling":[{"code":"204","swap":false},{"code":"[23]..","swap":true},{"code":"422","swap":true},{"code":"[45]..","swap":false,"error":true}]}'
 			/>
-			<title>{ o.Title }</title>
-			if o.Description != "" {
-				<meta name="description" content={ o.Description }/>
+			<title>{ cmp.Or(o.Meta.Title, o.Title) }</title>
+			if o.Meta.Description != "" {
+				<meta name="description" content={ o.Meta.Description }/>
 			}
-			if o.URL != "" {
+			if o.Meta.Index {
+				<link rel="canonical" href={ InLanguage(o.Meta.URL, i18n.From(ctx)) }/>
+				<link rel="alternate" hreflang="en" href={ InLanguage(o.Meta.URL, i18n.English) }/>
+				<link rel="alternate" hreflang="bn" href={ InLanguage(o.Meta.URL, i18n.Bangla) }/>
+				<link rel="alternate" hreflang="x-default" href={ o.Meta.URL }/>
+			} else {
+				<meta name="robots" content="noindex"/>
+			}
+			if o.Meta.URL != "" {
 				<meta property="og:type" content="website"/>
-				<meta property="og:title" content={ o.Title }/>
-				<meta property="og:description" content={ o.Description }/>
-				<meta property="og:url" content={ o.URL }/>
-				if o.Image != "" {
-					<meta property="og:image" content={ o.Image }/>
+				<meta property="og:site_name" content={ Brand }/>
+				<meta property="og:title" content={ cmp.Or(o.Meta.Title, o.Title) }/>
+				<meta property="og:description" content={ o.Meta.Description }/>
+				<meta property="og:url" content={ o.Meta.URL }/>
+				if o.Meta.Image != "" {
+					<meta property="og:image" content={ o.Meta.Image }/>
 				}
+				if o.Meta.WideImage {
+					<meta property="og:image:width" content="1200"/>
+					<meta property="og:image:height" content="630"/>
+					<meta name="twitter:card" content="summary_large_image"/>
+				}
+			}
+			if o.Meta.Data != nil {
+				@templ.Raw(structured(o.Meta.Data))
 			}
 			<meta name="theme-color" content="#f4f7f5"/>
 			<link rel="icon" href="/static/favicon.svg" type="image/svg+xml"/>

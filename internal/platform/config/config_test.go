@@ -109,3 +109,23 @@ func TestMailSettings(t *testing.T) {
 		}
 	}
 }
+
+func TestOwnDomain(t *testing.T) {
+	for _, tt := range []struct {
+		env, base string
+		want      bool
+	}{
+		{"prod", "https://book.example.com", true},
+		{"prod", "", false}, // Render's own address
+		{"prod", "https://app.onrender.com", false},
+		{"dev", "https://book.example.com", false},
+	} {
+		cfg, err := LoadFrom(env(map[string]string{
+			"APP_ENV": tt.env, "BASE_URL": tt.base, "RENDER_EXTERNAL_URL": "https://app.onrender.com",
+			"DATABASE_URL": "postgres://x", "SESSION_SECRET": strings.Repeat("s", 32),
+		}))
+		if err != nil || cfg.OwnDomain != tt.want {
+			t.Errorf("%s %q: %v, %v", tt.env, tt.base, cfg.OwnDomain, err)
+		}
+	}
+}

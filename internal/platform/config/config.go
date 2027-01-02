@@ -23,10 +23,13 @@ const (
 
 // Config holds every setting the app needs. Load it once at startup.
 type Config struct {
-	Env      Env
-	Addr     string // listen address, e.g. ":8082"
-	BaseURL  *url.URL
-	LogLevel slog.Level
+	Env     Env
+	Addr    string // listen address, e.g. ":8082"
+	BaseURL *url.URL
+	// OwnDomain: BaseURL is the site's real address, not a temporary one. Only
+	// then are other addresses sent to it, and search engines let in.
+	OwnDomain bool
+	LogLevel  slog.Level
 
 	DatabaseURL    string
 	DBMaxConns     int32
@@ -90,6 +93,7 @@ func LoadFrom(getenv func(string) string) (Config, error) {
 	// Render sets RENDER_EXTERNAL_URL (https://<service>.onrender.com), so
 	// BASE_URL is only needed there for a custom domain.
 	cfg.BaseURL = r.url("BASE_URL", r.str("RENDER_EXTERNAL_URL", "http://localhost:8082"))
+	cfg.OwnDomain = cfg.IsProd() && r.str("BASE_URL", "") != "" && cfg.BaseURL != nil && !strings.HasSuffix(cfg.BaseURL.Hostname(), ".onrender.com")
 	cfg.LogLevel = r.logLevel("LOG_LEVEL", "info")
 
 	if cfg.Env != EnvDev && cfg.Env != EnvProd {

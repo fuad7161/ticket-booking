@@ -663,6 +663,16 @@ Deploy:
 - [x] Customers can book 30 days ahead instead of 60. Migration `00012` also moves services that still had the old 60. Owners can plan later days before they open
 - [x] Customers see how many are free at each time, and which names have nothing free that day
 
+## M6.10: Found on Google *(code done 2027-01-02; Search Console open)*
+- [x] `internal/server/seo.go`: `/robots.txt`, `/sitemap.xml`, and for the homepage, each business and each service a title, a description, one canonical address and structured data (schema.org). Every other page says `noindex`
+- [x] Bangla has an address of its own, `?lang=bn`, because search engines only ever see English without it. What the visitor chose before is stronger than the address
+- [x] Only on the site's own domain (`BASE_URL`, not `onrender.com`). Old addresses and `www.` are sent there, so links and QR codes keep working
+- [x] Demo businesses, unconfirmed or closed ones, and pages with nothing to book are not offered to search engines
+- [x] A picture for shared homepage links (`web/static/share.png`)
+- [x] `bookmyserial.site` connected and `BASE_URL` set
+- [ ] Release, then add the site to Google Search Console (`docs/OPERATIONS.md` §9)
+- [ ] Later: a page for each main kind of business ("online booking for turfs"), written by hand, with real examples
+
 ## M7: Pilot
 - [ ] Onboard 5–10 real providers (a mix of appointment and class/ticket style)
 - [ ] Watch 2–3 of them set up in person (or over a call) and note every hesitation

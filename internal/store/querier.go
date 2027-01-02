@@ -166,6 +166,9 @@ type Querier interface {
 	ListProviderPush(ctx context.Context, providerID int64) ([]PushSubscription, error)
 	// What is offered on which date (day_offs, day_hours), and the owner's month.
 	ListProviderRules(ctx context.Context, providerID int64) ([]AvailabilityRule, error)
+	// For the sitemap only: what anyone can already see, of every business that
+	// has an owner with a confirmed account. Demo businesses have no account.
+	ListPublicServices(ctx context.Context) ([]ListPublicServicesRow, error)
 	// Everyone and everything that can be booked, archived ones included.
 	ListResources(ctx context.Context, providerID int64) ([]Resource, error)
 	// "Any available": the open slots of everyone who does the service at the

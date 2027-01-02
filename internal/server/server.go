@@ -80,6 +80,9 @@ func New(d Deps) http.Handler {
 
 	mux.HandleFunc("GET /sw.js", s.serviceWorker)
 
+	mux.HandleFunc("GET /robots.txt", s.robots)
+	mux.HandleFunc("GET /sitemap.xml", s.sitemap)
+
 	mux.HandleFunc("GET /{$}", s.home)
 	mux.HandleFunc("GET /privacy", s.privacyPage)
 	mux.HandleFunc("GET /terms", s.termsPage)
@@ -192,7 +195,8 @@ func New(d Deps) http.Handler {
 
 	return chain(mux,
 		requestID(d.Logger),
-		language,
+		s.canonicalHost,
+		s.language,
 		accessLog,
 		recoverPanic,
 		securityHeaders,

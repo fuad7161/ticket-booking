@@ -9,7 +9,8 @@ import (
 )
 
 // The language of the pages: the visitor's own choice, kept in a cookie, or
-// else what their browser asks for.
+// else the one in the address (?lang=bn, which is how search engines find the
+// Bangla pages), or else what their browser asks for.
 
 const langCookie = "lang"
 
@@ -18,17 +19,23 @@ const oops = "Something went wrong on our side. Please try again."
 
 func lang(r *http.Request) i18n.Lang { return i18n.From(r.Context()) }
 
-func language(next http.Handler) http.Handler {
+func (s *Server) language(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(r.URL.Path, "/static/") {
 			next.ServeHTTP(w, r)
 			return
 		}
-		l := i18n.FromBrowser(r.Header.Get("Accept-Language"))
+		l, chosen := i18n.English, false
 		if c, err := r.Cookie(langCookie); err == nil {
-			if chosen, ok := i18n.Parse(c.Value); ok {
-				l = chosen
+			l, chosen = i18n.Parse(c.Value)
+		}
+		if !chosen && r.Method == http.MethodGet {
+			if l, chosen = i18n.Parse(r.URL.Query().Get("lang")); chosen {
+				s.keepLanguage(w, l) // the next pages are in it too
 			}
+		}
+		if !chosen {
+			l = i18n.FromBrowser(r.Header.Get("Accept-Language"))
 		}
 		w.Header().Add("Vary", "Cookie, Accept-Language")
 		w.Header().Set("Content-Language", string(l))
@@ -56,12 +63,16 @@ func (s *Server) setLanguage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if l, ok := i18n.Parse(r.PostForm.Get("lang")); ok {
-		http.SetCookie(w, &http.Cookie{
-			Name: langCookie, Value: string(l), Path: "/", MaxAge: 365 * 24 * 3600,
-			HttpOnly: true, Secure: s.Config.IsProd(), SameSite: http.SameSiteLaxMode,
-		})
+		s.keepLanguage(w, l)
 	}
 	redirect(w, r, localPath(r.PostForm.Get("to")))
+}
+
+func (s *Server) keepLanguage(w http.ResponseWriter, l i18n.Lang) {
+	http.SetCookie(w, &http.Cookie{
+		Name: langCookie, Value: string(l), Path: "/", MaxAge: 365 * 24 * 3600,
+		HttpOnly: true, Secure: s.Config.IsProd(), SameSite: http.SameSiteLaxMode,
+	})
 }
 
 // localPath keeps redirects on this site.
